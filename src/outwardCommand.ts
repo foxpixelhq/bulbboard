@@ -1949,15 +1949,35 @@ export function shellSnapshot(text: string, into: SessionShell = { aliases: new 
 /** How strong a function's kind is: a later snapshot keeps the strongest. */
 const FUNCTION_RANK = { plain: 0, git: 1, gh: 1, outward: 2 } as const;
 
-/** A file as text for outwardIn: null when it cannot be read or is too large, 'binary' when it holds a NUL. */
+/**
+ * A file as text for outwardIn: null when it cannot be read or is too large, 'binary' when it holds a NUL or,
+ * of any size, starts as a compiled program. node from nodejs.org, nvm, fnm, asdf or a CI runner is one of about
+ * 100 MB (Homebrew's links a library and is small), and a shell runs it as itself, never as a script.
+ */
 export function readScript(file: string): string | 'binary' | null {
   try {
     const s = statSync(file);
-    if (!s.isFile() || s.size > MAX_TEXT) return null;
+    if (!s.isFile()) return null;
+    if (s.size > MAX_TEXT) return compiled(file) ? 'binary' : null;
     const buffer = readFileSync(file);
     return buffer.includes(0) ? 'binary' : buffer.toString('utf8');
   } catch {
     return null;
+  }
+}
+
+/** Mach-O (thin, either byte order, or universal) and ELF: the kernel runs these itself. */
+const PROGRAM_MAGIC = [[0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf], [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe], [0xca, 0xfe, 0xba, 0xbf], [0x7f, 0x45, 0x4c, 0x46]];
+
+/** Whether a file starts as a compiled program: only its first bytes are read. */
+function compiled(file: string): boolean {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const head = Buffer.alloc(4);
+    const n = readSync(fd, head, 0, 4, 0);
+    return n === 4 && PROGRAM_MAGIC.some((m) => m.every((b, i) => head[i] === b));
+  } finally {
+    closeSync(fd);
   }
 }
 

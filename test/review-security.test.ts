@@ -4,7 +4,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SessionControl } from '../src/control.ts';
@@ -844,7 +844,8 @@ describe('telling a review session from others, for the send and model lock', ()
     symlinkSync(first, linked);
     const inFirst = { id: 'dd000001', name: 'stray', cwd: path.join(realpathSync(first), 'x') };
     assert.equal(await isReviewSession(inFirst, linked), true);
-    rmSync(linked);
+    // unlinkSync, not rmSync: Node 24.3.0's rmSync takes a link to a folder for the folder (ERR_FS_EISDIR).
+    unlinkSync(linked);
     symlinkSync(second, linked);
     const inSecond = { id: 'dd000002', name: 'stray-2', cwd: path.join(realpathSync(second), 'x') };
     assert.equal(await isReviewSession(inSecond, linked), true, 'the folder the link leads to now');

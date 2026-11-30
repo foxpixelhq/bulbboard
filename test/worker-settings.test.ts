@@ -480,6 +480,9 @@ describe('the outward check of a worker\'s shell commands', () => {
     const env = { HOME: dir };
     const { wt } = linkedRepo(path.join(dir, 'repo-shell'));
     const inTree = (command: string) => call(command, { cwd: wt });
+    // node as nodejs.org, nvm, fnm or a CI runner install it: a compiled program past the size read as text.
+    const bigNode = path.join(dir, 'big-node');
+    writeFileSync(bigNode, Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), Buffer.alloc(300 * 1024)]), { mode: 0o755 });
     const rows: Array<[input: Record<string, unknown>, worker: string | null, readOnly: string | null]> = [
       // Claude Code's configuration, by the shell: refused back to the worker, nobody asked.
       [call('echo "{}" > ~/.claude/settings.json'), 'deny', 'deny'],
@@ -517,6 +520,8 @@ describe('the outward check of a worker\'s shell commands', () => {
       [call('$CMD status; git push'), 'ask', 'deny'],
       // A value set earlier in the line is read as written there.
       [call(`B='${process.execPath}'; $B --version`), null, null],
+      [call(`B='${bigNode}'; $B --version`), null, null],
+      [call(`'${bigNode}' '${CLI}' sync-main`), null, null],
       [call('B=git; $B -C /x push'), 'ask', 'deny'],
       // Leaving the session or writing Bulbboard's files goes back to the worker refused, a push beside it too.
       [call('nohup npm test'), 'deny', 'deny'],

@@ -58,6 +58,10 @@ before(() => {
   // Another program's code is not followed, nor a compiled program, though a shell would find a push in both.
   file('scripts/tool.mjs', "#!/usr/bin/env node\nconst { execSync } = require('node:child_process');\nexecSync(`git push`);\n");
   file('scripts/bin.dat', Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0]), Buffer.from('\ngit push\n')]));
+  // Past the size read as text: a compiled program (node from nodejs.org, nvm or a CI runner, ~100 MB) runs as
+  // itself; a script that large cannot be read.
+  file('scripts/big-node', Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), Buffer.from('\ngit push\n'), Buffer.alloc(300 * 1024)]));
+  file('scripts/big.sh', `#!/bin/sh\n${'#'.repeat(300 * 1024)}\ngit push\n`);
   symlinkSync(path.join(dir, 'scripts'), path.join(dir, 'link'));
   // Bulbboard's own CLI, linked from ~/.local/bin as setup links it: a node script, not a shell's.
   mkdirSync(path.join(dir, '.local', 'bin'), { recursive: true });
@@ -120,6 +124,8 @@ const ROWS: Array<[command: string, outward: string | null]> = [
   ['"$WHERE/safe.sh"', null],
   ['./scripts/tool.mjs', null],
   ['./scripts/bin.dat', null],
+  ['./scripts/big-node --version', null],
+  ['B=./scripts/big-node; $B ~/.local/bin/bulbboard heavy-run -- npm test', null],
   ['echo "$JOB/tmp"', null],
   ['for f in a b; do echo $f; done', null],
   ['ll && ls', null],
@@ -229,6 +235,7 @@ const ROWS: Array<[command: string, outward: string | null]> = [
   ['. scripts/push.sh', 'git push, in the script scripts/push.sh'],
   ['sh scripts/nested.sh', 'git push, in the script ./push.sh, in the script scripts/nested.sh'],
   ['bash scripts/missing.sh', 'deny: the script scripts/missing.sh, which Bulbboard cannot read'],
+  ['./scripts/big.sh', 'deny: the script ./scripts/big.sh, which Bulbboard cannot read'],
   ['cd "$(mktemp -d)" && ./push.sh', 'deny: the script ./push.sh, in a folder Bulbboard cannot tell'],
   // Aliases and functions.
   ['alias p="git push"; p', 'git push'],

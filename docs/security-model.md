@@ -681,7 +681,8 @@ known when it runs, even in part, given to a command that sets the variables it 
 `printf -v "$T"`, `typeset BASH${T}=…`, zsh's `zstyle -a "$T"`; `export PATH="$HOME/bin"` names `PATH` in full
 before anything only known when it runs, and is read); a `${ …; }` command, whose end
 it finds by counting braces rather than as the shell does (a push read in it still asks); a git subcommand or gh command group it does not
-know (either may be an alias or an extension); a shell fed from a pipe; a script it cannot open; a script any
+know (either may be an alias or an extension); a shell fed from a pipe; a script it cannot open, or one past
+256 KB (a compiled program of any size, Mach-O or ELF by its first bytes, runs as itself and is not read); a script any
 command of the same line may write (a redirect into it, `cp` or `mv` onto it, also through a link or in
 another case on a Mac; any script after `tar`, `unzip`, `patch`, `curl`, `wget`, a `git checkout`,
 `git reset`, `git bisect` or `git clone`; any shell script after a write to a path only known when it runs,
