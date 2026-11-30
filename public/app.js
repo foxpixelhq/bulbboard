@@ -15,6 +15,7 @@ import { explainOtherBuild } from './version.js';
 import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.js';
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
+import { cannotStartShort } from './claude-start.js';
 import { awakeLine as healthAwakeLine, claudeLine, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
@@ -1286,12 +1287,10 @@ function nowCalls() {
 /**
  * "Claude Code cannot be started: spawn claude ENOENT, retrying" while the server cannot start `claude`
  * (it may be updating itself, or it is not on the server's PATH; the server tries again by itself), or
- * null. The advice that follows the error (src/sources/claude.ts cannotStartAdvice) is Health's to show.
+ * null. The advice that follows the error (public/claude-start.js) is Health's to show.
  */
 function claudeCannotStart() {
-  const error = ui.state.sources.sessions.error;
-  if (!error?.startsWith('Claude Code cannot be started: ')) return null;
-  return `${error.replace(/\.\s+(It may be updating itself|claude is not on the PATH).*$/s, '').replace(/\.$/, '')}, retrying`;
+  return cannotStartShort(ui.state.sources.sessions.error);
 }
 
 /** "waiting 3 min", from when the call came. */

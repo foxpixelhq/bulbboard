@@ -7,7 +7,7 @@ import { appPaths } from './paths.ts';
 import { checkPty } from './ptyCheck.ts';
 import { spawnPty } from './pty.ts';
 import { type Runner, run } from './run.ts';
-import { LOGIN_SHELL, claudeForServer, recordedPath } from './serverPath.ts';
+import { claudeForServer, loginShellFor, recordedPath } from './serverPath.ts';
 import { inRange, nodeRange } from './updates.ts';
 
 export interface SelftestResult {
@@ -82,7 +82,7 @@ export async function selftest(
   const recorded = await recordedPath(appPaths(deps.env ?? process.env).runtime);
   if (recorded === null) passed.push('claude for the server: not checked, setup has not recorded its PATH here yet');
   else {
-    const found = await claudeForServer(deps.run ?? run, deps.home ?? homedir(), recorded, (deps.os ?? process.platform) === 'darwin' ? LOGIN_SHELL : '/bin/sh');
+    const found = await claudeForServer(deps.run ?? run, deps.home ?? homedir(), recorded, loginShellFor(deps.os ?? process.platform, deps.env ?? process.env));
     if (found.ok) passed.push(`claude for the server: ${found.claude}`);
     else problems.push(found.problem);
   }

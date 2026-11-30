@@ -116,8 +116,8 @@ The login item and the Mac app start the server in a login shell, which does not
 official Claude Code installer puts `~/.local/bin` on the `PATH` only there, so a login shell does not find
 `claude`. Setup therefore records a `PATH` for the server: the folder of the `claude` your terminal finds,
 the folder of `node`, then the rest of your terminal's `PATH`. The LaunchAgent and the Mac app start the
-server with it. After writing it, setup looks for `claude` as the LaunchAgent will (a login shell with
-only `HOME` and that `PATH`) and stops with the fix when it is not found. `bulbboard selftest` runs the same
+server with it. Before it writes anything, setup looks for `claude` as the LaunchAgent will (a login shell
+with only `HOME` and that `PATH`) and, when it is not found, stops with the fix and changes nothing. `bulbboard selftest` runs the same
 check, and Health says when the running server cannot find `claude`. Run setup in a terminal where
 `command -v claude` prints a path; run it again after you move Claude Code.
 

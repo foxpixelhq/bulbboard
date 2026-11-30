@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord } from './parsers/errors.ts';
 import type { Runner } from './run.ts';
+import { shellInner } from './shellQuote.ts';
 
 /** The PATH runtime.json (src/install.ts, the runtime step) records for the server, or null without one. */
 export async function recordedPath(runtimeFile: string): Promise<string | null> {
@@ -19,8 +20,6 @@ export async function recordedPath(runtimeFile: string): Promise<string | null> 
   }
 }
 
-/** `p` as it sits inside single quotes in a shell command. */
-const shellInner = (p: string) => p.replaceAll("'", "'\\''");
 
 /**
  * The PATH the server needs: the folder of claude, the folder of node, then the absolute entries of the
@@ -40,8 +39,20 @@ export function serverPath(userPath: string | undefined, programs: { claude: str
  */
 export const pathExport = (recorded: string | null | undefined): string => (recorded ? `PATH='${shellInner(recorded)}'; export PATH; ` : '');
 
-/** The login shell the LaunchAgent and the Mac app run their command in (src/platform/darwin.ts); systemd's is the person's own (src/platform/linux.ts). */
+/** The login shell the LaunchAgent and the Mac app run their command in (src/platform/darwin.ts). */
 export const LOGIN_SHELL = '/bin/zsh';
+
+/** Login shells that take the POSIX command loginCommand writes; any other (fish) gets /bin/sh. */
+const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+
+/**
+ * The shell a login item runs its command in: zsh for the LaunchAgent, the person's own POSIX shell for the
+ * systemd unit (src/platform/linux.ts). The check for claude runs in the same one.
+ */
+export function loginShellFor(os: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
+  if (os === 'darwin') return LOGIN_SHELL;
+  return env.SHELL && path.isAbsolute(env.SHELL) && POSIX_SHELLS.has(path.basename(env.SHELL)) ? env.SHELL : '/bin/sh';
+}
 
 /** How long the check may take: a login shell reads the person's .zprofile, which may be slow. */
 export const CLAUDE_CHECK_MS = 20_000;

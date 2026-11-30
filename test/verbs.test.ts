@@ -173,20 +173,23 @@ describe('bulbboard setup', () => {
     }
   });
 
-  it('stops with the fix when claude is not found on the PATH it recorded for the server, before saying it is done', () => {
+  it('stops with the fix, and with nothing written, when claude is not found on the PATH it would record for the server', () => {
     // claude found only through a relative PATH entry: setup's terminal runs it, the login item never could.
     const cwd = realpathSync(scratch(null, 'relative-path'));
     mkdirSync(path.join(cwd, 'bin'));
     writeFileSync(path.join(cwd, 'bin', 'claude'), "#!/bin/sh\necho '2.1.399 (Claude Code)'\n", { mode: 0o755 });
     const home = scratch(null, 'setup-home');
-    const only = ['--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app'];
-    const r = spawnSync(process.execPath, [BIN, 'setup', '--yes', ...only], {
-      cwd, encoding: 'utf8', timeout: 60_000,
-      env: { PATH: `bin:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, BULBBOARD_HOME: path.join(home, 'bb') },
-    });
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stderr, /Setup stopped: claude is not on the PATH of Bulbboard's server \([^)]*\)[^]*run bulbboard setup there/);
-    assert.doesNotMatch(r.stdout, /Done\.|bulbboard open/, 'not done');
-    assert.ok(!JSON.parse(readFileSync(path.join(home, 'bb', 'runtime.json'), 'utf8')).path.split(':').includes('bin'), 'the relative entry is not recorded');
+    // Every step that writes into the home (status line, skills, command, guardrails, runtime.json); no login item or app.
+    for (const extra of [[], ['--dry-run']]) {
+      const r = spawnSync(process.execPath, [BIN, 'setup', '--yes', '--no-login', '--no-app', ...extra], {
+        cwd, encoding: 'utf8', timeout: 60_000,
+        env: { PATH: `bin:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, BULBBOARD_HOME: path.join(home, 'bb') },
+      });
+      const label = `setup ${extra.join(' ')}`;
+      assert.equal(r.status, 1, `${label}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /Setup stopped, nothing was changed: claude is not on the PATH of Bulbboard's server \([^)]*\)[^]*run bulbboard setup there/, label);
+      assert.doesNotMatch(r.stdout, /done:|Done\.|bulbboard open/, `${label}: no step ran`);
+      assert.deepEqual(readdirSync(home), [], `${label}: nothing half done in the home`);
+    }
   });
 });

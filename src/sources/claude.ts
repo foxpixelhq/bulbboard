@@ -1,4 +1,6 @@
 import { homedir } from 'node:os';
+import { CANNOT_START, cannotStart } from '../../public/claude-start.js';
+import { claudeMissing } from '../serverPath.ts';
 import { AGENT_VIEW_OFF, type AgentViewInputs, agentViewOff, agentViewOffMessage } from '../agentView.ts';
 import { type AgentsResult, parseAgents } from '../parsers/agents.ts';
 import { type McpListResult, parseMcpList } from '../parsers/mcp.ts';
@@ -6,19 +8,19 @@ import { type Runner, describeFailure } from '../run.ts';
 import { TIMING } from '../timing.ts';
 
 /** Starts the message when `claude` itself cannot be run (not on the PATH, or not executable): see claudeProblem. */
-export const CANNOT_START = 'Claude Code cannot be started: ';
+export { CANNOT_START };
 
 /**
- * What follows CANNOT_START for a spawn error. ENOENT is claude not found on the server's PATH: for a moment
- * while Claude Code updates itself, or for good when the server has another PATH than the terminal (the
- * login item before setup recorded one, src/serverPath.ts), which only setup puts right. Anything else
- * (EACCES) is most likely the update.
+ * The sessions error for a spawn error (public/claude-start.js gives its form). ENOENT is claude not found
+ * on the server's PATH: for a moment while Claude Code updates itself, or for good when the server has
+ * another PATH than the terminal (the login item before setup recorded one), which only setup puts right:
+ * claudeMissing (src/serverPath.ts) says so. Anything else (EACCES) is most likely the update.
  */
-export function cannotStartAdvice(spawnError: string, env: NodeJS.ProcessEnv = process.env): string {
+export function cannotStartError(spawnError: string, env: NodeJS.ProcessEnv = process.env): string {
   if (/\bENOENT\b/.test(spawnError)) {
-    return `${spawnError}. claude is not on the PATH of Bulbboard's server (${env.PATH ?? ''}). Bulbboard tries again by itself, which is enough while Claude Code updates itself; if this stays, run bulbboard setup in a terminal where claude works.`;
+    return cannotStart(spawnError, `${claudeMissing(env.PATH ?? '')} Bulbboard tries again by itself meanwhile, which is enough while Claude Code updates itself.`);
   }
-  return `${spawnError}. It may be updating itself; Bulbboard tries again by itself.`;
+  return cannotStart(spawnError, 'It may be updating itself; Bulbboard tries again by itself.');
 }
 
 /**
@@ -69,7 +71,7 @@ export async function fetchSessions(run: Runner, timeoutMs: number, { service, a
   const limitMs = service?.limit(timeoutMs) ?? timeoutMs;
   const result = await run('claude', ['agents', '--json', '--all'], { cwd: homedir(), timeoutMs: limitMs });
   service?.seen(result.code === 0);
-  if (result.spawnError) throw new Error(`${CANNOT_START}${cannotStartAdvice(result.spawnError)}`);
+  if (result.spawnError) throw new Error(cannotStartError(result.spawnError));
   if (result.code !== 0) throw new Error(describeFailure('claude agents --json --all', result, limitMs));
   return parseAgents(result.stdout);
 }

@@ -520,7 +520,11 @@ describe('the bulbboard command in ~/.local/bin', () => {
 
     const step = (await planInstall(ctx, ALL)).find((s) => s.id === 'cli')!;
     assert.match(step.detail, /is a link to .*bulbboard\.mjs; write it again as a small script that runs .* with .*node, whichever node is first on PATH/);
+    const cliBefore = readFileSync(script, 'utf8');
     await step.apply!();
+    assert.ok(lstatSync(command).isFile(), 'the link itself is replaced by a file');
+    assert.equal(readFileSync(script, 'utf8'), cliBefore, 'not written through the link into the CLI');
+    assert.deepEqual(readdirSync(path.dirname(command)), ['bulbboard'], 'no temp file left beside it');
     const ran = bulbboard();
     assert.equal(ran.status, 0, ran.stderr);
     assert.match(ran.stdout, /^server started from .* serve$/m, 'the recorded node ran the CLI with the words given');

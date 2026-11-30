@@ -11,10 +11,9 @@ import { claudeVersionProblem } from './claudeVersion.ts';
 import { checkPty } from './ptyCheck.ts';
 import { type InstallContext, installContext, planInstall, planRemove, serverPathFor } from './install.ts';
 import { installInfo } from './installKind.ts';
-import { appPaths } from './paths.ts';
 import { platformFor } from './platform/index.ts';
 import { type Runner, run as realRun } from './run.ts';
-import { LOGIN_SHELL, claudeForServer, recordedPath } from './serverPath.ts';
+import { claudeForServer, loginShellFor } from './serverPath.ts';
 
 const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app'];
 
@@ -82,6 +81,12 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
     if (old) console.warn(`Warning: ${old}`);
     console.log(`Node ${process.version}, Claude Code ${claude.stdout.trim()}, ${git.stdout.trim()}.`);
     if (!platform.startAtLogin) console.log(`${platform.noStartAtLogin} "Start at login" is skipped.`);
+    // claude as the server will look for it, on the PATH setup records (src/serverPath.ts), before anything is
+    // written: a setup that cannot give the server claude stops with nothing half done. Nothing recorded (npx): nothing to check.
+    const node = (ctx.info ?? installInfo({ root: ctx.projectRoot, execPath: ctx.node })).node;
+    if (node === null) return;
+    const found = await claudeForServer(run, ctx.home, serverPathFor(ctx.env, node), loginShellFor(platform.os, ctx.env));
+    if (!found.ok) throw new Error(`Setup stopped, nothing was changed: ${found.problem}`);
   }
 
   const ctx = await (deps.context ?? installContext)(path.resolve(projectRoot));
@@ -89,23 +94,6 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
   /** Start at login on this system (src/platform/): a LaunchAgent on macOS; skipped where there is none. */
   const platform = platformFor(ctx.os ?? process.platform, { home: ctx.home, env: ctx.env });
   const login = !args.has('--no-login') && platform.startAtLogin !== null;
-  const runtimeFile = appPaths(ctx.env).runtime;
-
-  /**
-   * claude as the server will look for it, on the PATH setup records (src/serverPath.ts): the one written in
-   * runtime.json, or for a dry run the one it would write. Null when it is found, or nothing is recorded (npx).
-   */
-  async function serverProblem(dryRun: boolean): Promise<string | null> {
-    const node = (ctx.info ?? installInfo({ root: ctx.projectRoot, execPath: ctx.node })).node;
-    const recorded = dryRun ? (node === null ? null : serverPathFor(ctx.env, node)) : await recordedPath(runtimeFile);
-    if (recorded === null) return null;
-    const found = await claudeForServer(run, ctx.home, recorded, platform.os === 'darwin' ? LOGIN_SHELL : '/bin/sh');
-    return found.ok ? null : found.problem;
-  }
-  const stopped = (problem: string) => {
-    console.error(`\nSetup stopped: ${problem}`);
-    return 1;
-  };
   const next = login ? `Open the page: ${CLI} open (on the first visit the setup guide comes first, then a short tour).` : `Start Bulbboard and open the page: ${CLI} serve --open`;
 
   try {
@@ -133,17 +121,12 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
     for (const step of steps) console.log(`${step.apply ? '•' : '✓'} ${step.label}: ${step.detail}`);
     console.log('');
     if (args.has('--dry-run')) {
-      const problem = await serverProblem(true);
-      if (problem) return stopped(problem);
       console.log(todo.length === 0 ? 'Nothing to change.' : `Dry run: ${todo.length} change(s) above were not made.`);
       return 0;
     }
     if (todo.length === 0) {
       console.log('Nothing to change.');
-      if (args.has('--remove')) return 0;
-      const problem = await serverProblem(false);
-      if (problem) return stopped(problem);
-      console.log(next);
+      if (!args.has('--remove')) console.log(next);
       return 0;
     }
     if (!args.has('--yes')) {
@@ -155,20 +138,9 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
         return 0;
       }
     }
-    let checked = args.has('--remove');
     for (const step of todo) {
       await step.apply!();
       console.log(`done: ${step.label}`);
-      // The PATH is written: claude is looked for on it before the login item starts the server with it.
-      if (step.id === 'runtime') {
-        checked = true;
-        const problem = await serverProblem(false);
-        if (problem) return stopped(problem);
-      }
-    }
-    if (!checked) {
-      const problem = await serverProblem(false);
-      if (problem) return stopped(problem);
     }
     console.log(args.has('--remove') ? '\nRemoved.' : `\nDone. Running sessions pick up the skills after /reload-plugins (Reload plugins on the page).\n${next}`);
   } catch (err) {

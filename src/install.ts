@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import { LSOF_FIXED, lsofPath } from './platform/listenerOwner.ts';
 import type { LoginTarget, StartAtLogin } from './platform/types.ts';
 import type { Runner } from './run.ts';
 import { serverPath } from './serverPath.ts';
+import { shellInner } from './shellQuote.ts';
 import { setupPaths } from './setup.ts';
 import { writeAtomically } from './store.ts';
 import { ownFolderTrust } from './trust.ts';
@@ -146,8 +147,6 @@ const GUARDRAIL_HEAD = '- When the user corrects a mistake you could make again,
 const GUARDRAIL_WORD = 'guardrail';
 const GUARDRAIL_TAIL = ` guardrail "<what went wrong>" --rule "<what to do instead>" (add --repo <repo> when it only applies there).`;
 
-/** `p` as it sits inside single quotes in a shell command. */
-const shellInner = (p: string) => p.replaceAll("'", "'\\''");
 
 /** `'<node>' '<script>'`: the form every command Bulbboard writes outside the package takes. */
 const quotedPair = (cli: CliPair) => `'${shellInner(cli.node)}' '${shellInner(cli.script)}'`;
@@ -399,12 +398,14 @@ async function ourCommand(link: string, want: CliPair): Promise<{ owner: 'curren
   return { owner: staleIfOurs(pair.script), was: `the command of another install (${pair.script} with ${pair.node})` };
 }
 
-/** Writes the command (cliWrapper) at `link`, in place of whatever of ours is there, runnable. */
+/**
+ * Writes the command (cliWrapper) at `link`, runnable, in place of whatever of ours is there: a temp file
+ * renamed over it, which also replaces a link, so a failed write leaves the old command and never none.
+ * ~/.local/bin is made first with the usual mode (writeAtomically would make it 700).
+ */
 async function writeCommand(link: string, cli: CliPair): Promise<void> {
   await mkdir(path.dirname(link), { recursive: true });
-  await rm(link, { force: true });
-  await writeFile(link, cliWrapper(cli), { mode: 0o755 });
-  await chmod(link, 0o755);
+  await writeAtomically(link, cliWrapper(cli), 0o755);
 }
 
 async function readClaudeSettings(file: string): Promise<Record<string, unknown> | 'unreadable'> {

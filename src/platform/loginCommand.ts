@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { pathExport } from '../serverPath.ts';
+import { shellInner } from '../shellQuote.ts';
 import type { LoginTarget } from './types.ts';
 
-/** `p` as it sits inside single quotes in a shell command. */
-export const shellInner = (p: string) => p.replaceAll("'", "'\\''");
+export { shellInner };
 
 /**
  * The shell command a login item runs: the node and `<root>/bin/bulbboard.mjs` that setup saved, both by

@@ -9,6 +9,7 @@ import { regionOfLocale } from '../language.ts';
 import { appPaths } from '../paths.ts';
 import { describeFailure } from '../run.ts';
 import { setupPaths } from '../setup.ts';
+import { LOGIN_SHELL } from '../serverPath.ts';
 import { loginCommand } from './loginCommand.ts';
 import type { KeepAwakeHold, LoginTarget, Notice, Platform, PlatformDeps, Sent, StartAtLogin } from './types.ts';
 
@@ -111,7 +112,7 @@ export function launchAgentPlist(target: LoginTarget): string {
   <string>${LAUNCH_AGENT_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/zsh</string>
+    <string>${LOGIN_SHELL}</string>
     <string>-lc</string>
     <string>${escape(loginCommand(target))}</string>
   </array>
