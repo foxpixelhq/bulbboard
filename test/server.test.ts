@@ -319,28 +319,35 @@ describe('server', () => {
     assert.equal((await call('POST', '/api/menubar', { token: TOKEN, body: '{}' })).status, 404);
   });
 
-  it('asks where the sender runs on every person-only route, refuses one inside a session or unsure, and asks nothing elsewhere', async () => {
+  it('asks where the sender runs on every person-only route and every action with the page Origin, refuses one inside a session or unsure, and asks nothing elsewhere', async () => {
     const page = `http://127.0.0.1:${port}`;
-    /** Each person-only route, as the page sends it, and what it answers once let through by the check. */
+    /** An ordinary action as the page sends it: its status and, when it ran, whether it ran as the page. */
+    const ordinary = async () => {
+      const answer = await call('POST', '/api/actions/sessions.stop', { token: TOKEN, body: '{}', origin: page });
+      return answer.status === 200 ? `200 ${callers.at(-1)?.fromPage ? 'as the page' : 'as no page'}` : String(answer.status);
+    };
+    /** Each person-only route, and an ordinary action, as the page sends it, and what it answers once let through by the check. */
     const routes: Array<[string, () => Promise<string>, string]> = [
       ['settings.update', async () => String((await call('POST', '/api/actions/settings.update', { token: TOKEN, body: '{}', origin: page })).status), '200'],
+      // Not page-only: from inside a session it runs, as the session's own request, never as the page's.
+      ['sessions.stop', ordinary, '200 as the page'],
       ['a module ticket', async () => String((await call('POST', '/api/modules/demo/code', { token: TOKEN, body: '{}', origin: page })).status), '404'],
       ['the module relay', async () => String((await call('POST', '/api/modules/demo/fetch', { token: TOKEN, body: '{}', origin: page })).status), '404'],
       ['the token rotation ticket', async () => String((await call('POST', '/api/token/rotate/ticket', { token: TOKEN, body: '{}' })).status), '409'],
       ['the token rotation', async () => String((await call('POST', '/api/token/rotate', { token: TOKEN, body: '{}' })).status), '409'],
       ['a terminal socket', async () => (await socket({})).replace(/^refused /, ''), JSON.stringify({ t: 'o', d: 'hello' })],
     ];
-    const verdicts: Array<[PersonRefusal | null, (passed: string) => string]> = [
+    const verdicts: Array<[PersonRefusal | null, (passed: string, what: string) => string]> = [
       [null, (passed) => passed],
-      [{ kind: 'session', sessionId: 'worker' }, () => '403'],
+      [{ kind: 'session', sessionId: 'worker' }, (_, what) => (what === 'sessions.stop' ? '200 as no page' : '403')],
       [{ kind: 'unsure', why: 'lsof did not finish in time' }, (passed) => (passed.startsWith('{') ? '503' : '409')],
     ];
     for (const [verdict, want] of verdicts) {
       personAnswer = verdict;
       for (const [what, send, passed] of routes) {
         personAsked.length = 0;
-        assert.equal(await send(), want(passed), `${what}, ${verdict?.kind ?? 'outside'}`);
-        assert.deepEqual(personAsked, [what === 'settings.update' ? 'settings.update' : what], `${what}: asked once, by its name`);
+        assert.equal(await send(), want(passed, what), `${what}, ${verdict?.kind ?? 'outside'}`);
+        assert.deepEqual(personAsked, [what], `${what}: asked once, by its name`);
       }
     }
     // The words a refused page gets: who may, and why not this request.
@@ -349,11 +356,11 @@ describe('server', () => {
     assert.deepEqual(inside, { ok: false, code: 'page-only', message: 'Only Ada can change settings, from the Bulbboard page. This request came from inside a Claude Code session, so it was refused.' });
     personAnswer = { kind: 'unsure', why: 'the session list is not read yet' };
     assert.equal(JSON.parse((await call('POST', '/api/actions/settings.update', { token: TOKEN, body: '{}', origin: page })).body).code, 'busy');
-    // Nothing else asks: an ordinary action, reading the state, and a page-only action without the Origin, which
-    // is refused before it and only logged.
+    // Nothing else asks: an action without the Origin (the CLI, its hooks), reading the state, and a page-only action
+    // without the Origin, which is refused before it and only logged.
     personAsked.length = 0;
     outsidePage.length = 0;
-    assert.equal((await call('POST', '/api/actions/sessions.stop', { token: TOKEN, body: '{}', origin: page })).status, 200);
+    assert.equal((await call('POST', '/api/actions/sessions.stop', { token: TOKEN, body: '{}' })).status, 200);
     assert.equal((await call('GET', '/api/state', { token: TOKEN, origin: page })).status, 200);
     assert.equal((await call('POST', '/api/actions/settings.update', { token: TOKEN, body: '{}' })).status, 403);
     assert.deepEqual([personAsked, outsidePage], [[], ['settings.update']]);

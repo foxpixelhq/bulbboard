@@ -336,10 +336,13 @@ and no question.
 
 The page and the CLI are told apart by the browser's `Origin` header, which has to be exactly this
 server's. That stops a session that uses the CLI, cooperating or following text injected into it, from
-taking page-only actions; `test/actions.test.ts` pins which actions those are. Who started a worker
-and who is the orchestrator are told by the session id the CLI sends, also a header. It is not a
-sandbox: any program running as you, a session that runs `curl` included, can read the token and send
-those headers. [security model](security-model.md#where-the-lines-are) says why no other check would change that.
+taking page-only actions; `test/actions.test.ts` pins which actions those are. A request with that
+Origin also counts as the page only when its sender runs under no live session: from inside one (a
+session that runs `curl` with the token and the Origin), a page-only action is refused and any other
+action runs as that session's own CLI call, with no more rights. Who started a worker and who is the
+orchestrator are told by the session id the CLI sends, proved by the process that sent it. It is not a
+sandbox: a program started outside every session can still read the token and send those headers.
+[security model](security-model.md#where-the-lines-are) says why no other check would change that.
 Modules are a second way to the page's rights, page-only actions included: any program or session
 running as you that can write a file in `~/.config/bulbboard/modules` can put code there, without
 `curl`. That code runs only after you approve it in Settings › Modules (and again after each change),

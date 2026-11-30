@@ -29,7 +29,10 @@ export interface ActionResponse {
 
 /** Who is calling. The page sends its Origin; the CLI (and so any session) sends none. */
 export interface Caller {
-  /** The request carries this server's own Origin. A header, not a proof: see Action.pageOnly. */
+  /**
+   * The person at the page: the request carries this server's own Origin and, for an action, its sender runs under
+   * no live session (src/personOnly.ts). callerOf reads the header alone; handle() takes it back from a session.
+   */
   fromPage: boolean;
   /**
    * The session the request comes from, proved by the process that sent it (src/sessionProof.ts): the
@@ -367,16 +370,24 @@ export function createServer(options: ServerOptions): Server {
     const name = /^\/api\/actions\/([\w.-]+)$/.exec(url.pathname)?.[1];
     const action = name ? (Object.hasOwn(options.actions, name) ? options.actions[name] : options.moduleAction?.(name)) : undefined;
     if (action && name) {
-      if (action.pageOnly) {
-        const only = `Only ${options.operator()} can ${action.pageOnly}, from the Bulbboard page.`;
-        if (!asked.fromPage) {
-          void options.personOnly?.refusedOutsidePage(name, req.socket).catch(() => {});
-          return sendJson(res, 403, { ok: false, code: 'page-only', message: only });
-        }
-        const refusal = await personRefusal(name, req.socket);
-        if (refusal) return sendPersonRefusal(res, refusal, only);
+      // A refusal names what only the person may do; the one sent for a sender that could not be told needs no name.
+      const only = `Only ${options.operator()} can ${action.pageOnly ?? 'do that'}, from the Bulbboard page.`;
+      if (action.pageOnly && !asked.fromPage) {
+        void options.personOnly?.refusedOutsidePage(name, req.socket).catch(() => {});
+        return sendJson(res, 403, { ok: false, code: 'page-only', message: only });
       }
-      const result = await action.run(body, await proven(asked, req.socket));
+      // The page's Origin is a header any program can send: it is the person only when the sender also runs under
+      // no session, for every action, since every action reads fromPage as the person's word (guardrails.add's
+      // approval, a decision confirmed, unmarked text to a session). A page-only action is refused to a session; any
+      // other runs as if the session had sent it without the Origin, so it gets what its CLI gets. Where the sender
+      // could not be told, both are refused for now (409), never run as either.
+      let caller = asked;
+      if (asked.fromPage) {
+        const refusal = await personRefusal(name, req.socket);
+        if (refusal && (action.pageOnly || refusal.kind === 'unsure')) return sendPersonRefusal(res, refusal, only);
+        if (refusal) caller = { ...asked, fromPage: false };
+      }
+      const result = await action.run(body, await proven(caller, req.socket));
       return sendJson(res, result.status, result.body);
     }
     return sendJson(res, 404, { error: 'Not found' });
@@ -680,9 +691,10 @@ function ownOrigin(origin: string | undefined, port: number): boolean {
 /**
  * Who sent an /api request, from its headers; null for another site, which is refused. A browser always
  * sends Origin on POST and on cross-site requests, and another site's page sends its own; the CLI sends
- * none. So the page is exactly this server's Origin (a header, not a proof: see Action.pageOnly), and
- * any other Origin is another site. A session the request names is only a claim here, refused until the
- * server proves it by the process that sent the request (proven, src/sessionProof.ts).
+ * none. So the page is exactly this server's Origin (a header, not a proof: an action asks where its sender
+ * runs before it believes it, in handle()), and any other Origin is another site. A session the request
+ * names is only a claim here, refused until the server proves it by the process that sent the request
+ * (proven, src/sessionProof.ts).
  */
 export function callerOf(origin: string | undefined, session: string | string[] | undefined, port: number): Caller | null {
   const fromPage = ownOrigin(origin, port);

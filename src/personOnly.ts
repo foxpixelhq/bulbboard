@@ -1,5 +1,6 @@
 // The routes only the person may use: every page-only action, the terminal socket, a module's ticket and its relay,
-// and the token rotation (src/server.ts). The page's Origin and the token are what any program running as the
+// and the token rotation (src/server.ts); and the person's word on any other action sent with the page's Origin,
+// which a session that sends it does not get (the action runs as that session's own). The page's Origin and the token are what any program running as the
 // person can send, a worker steered by text injected into it among them. So the server also asks where the sender
 // runs: a request from inside any live Claude Code session is refused, whatever session it names or none, and so is
 // one whose sender cannot be told (src/sessionProof.ts fromSession, src/platform/peerProcess.ts lookUpTrees). The
