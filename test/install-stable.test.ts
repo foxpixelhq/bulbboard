@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type InstallContext, planInstall, planRemove, setStartAtLogin, shellWords } from '../src/install.ts';
+import { type InstallContext, planInstall, planRemove, setStartAtLogin, shellWords, wrapperPair } from '../src/install.ts';
 import { loginCommand, shellInner } from '../src/platform/loginCommand.ts';
 import { type InstallFs, type InstallInfo, installInfo } from '../src/installKind.ts';
 import { scratch } from './helpers.ts';
@@ -76,14 +76,14 @@ const applyAll = async (steps: Array<{ apply?: () => Promise<void> }>) => {
 };
 const pending = async (ctx: InstallContext) => (await planInstall(ctx, ALL)).filter((s) => s.apply).map((s) => s.label);
 
-/** The text of every path-bearing thing setup wrote: the two Claude files, runtime.json, the plist, the link. */
+/** The text of every path-bearing thing setup wrote: the two Claude files, runtime.json, the plist, the command. */
 function written(home: string): Record<string, string> {
   const plistDir = path.join(home, 'Library', 'LaunchAgents');
   const out: Record<string, string> = {
     'CLAUDE.md': readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
     'settings.json': readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'),
     'runtime.json': readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8'),
-    link: readlinkSync(path.join(home, '.local', 'bin', 'bulbboard')),
+    command: readFileSync(path.join(home, '.local', 'bin', 'bulbboard'), 'utf8'),
   };
   for (const file of readdirSync(plistDir)) out[file] = readFileSync(path.join(plistDir, file), 'utf8');
   return out;
@@ -108,13 +108,16 @@ describe('planInstall writes the stable pair for every install kind', () => {
       const files = written(home);
       const script = `${root}/bin/bulbboard.mjs`;
       for (const [name, text] of Object.entries(files)) assert.ok(!text.includes('/Cellar/'), `${name} names Cellar: ${text}`);
-      assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: info.kind, node, root });
-      assert.equal(files.link, script);
+      // The server's PATH: the folder of node first (no claude on this PATH), then the PATH setup ran with.
+      const serverPath = `${path.dirname(node)}:/usr/bin:${home}/.local/bin`;
+      assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: info.kind, node, root, path: serverPath });
+      assert.deepEqual(wrapperPair(files.command!), { node, script }, 'the command runs the stable node and script');
       assert.equal(JSON.parse(files['settings.json']!).statusLine.command, `'${node}' '${root}/bin/statusline.mjs'`);
       assert.ok(files['CLAUDE.md']!.includes(`record it once: '${node}' '${script}' guardrail "<what went wrong>"`));
       const plist = files['com.bulbboard.server.plist']!;
       assert.ok(plist.includes(`exec '${node}' '${script}' serve`), plist);
       assert.ok(plist.includes(`[ -x '${node}' ] &amp;&amp; [ -f '${script}' ]`), 'checked before it runs');
+      assert.ok(plist.includes(`<key>PATH</key>\n    <string>${serverPath}</string>`) && plist.includes(`PATH='${serverPath}'; export PATH; [ -x`), 'the server PATH, for launchd and set in the command');
       assert.deepEqual(await pending(ctx), [], 'a second run changes nothing');
     });
   }
@@ -181,7 +184,7 @@ describe('a clone that became a brew install is repointed, not appended to', () 
     const by = (label: string) => steps.find((s) => s.label === label)!;
     assert.match(by('Status line').detail, /^Repoint /);
     assert.match(by('Guardrails').detail, /^Repoint /);
-    assert.match(by('Command').detail, /another Bulbboard install/);
+    assert.match(by('Command').detail, /is the command of another install/);
     assert.ok(by('Runtime').apply);
     assert.ok(by('Start at login').apply);
     assert.ok(by('Command').apply, 'the clone still exists, and its link is still ours');
@@ -195,8 +198,8 @@ describe('a clone that became a brew install is repointed, not appended to', () 
     assert.ok(memory.startsWith('# Mine\n- my own rule\n'), 'the user’s lines stay');
     assert.equal(JSON.parse(files['settings.json']!).statusLine.command, `'${BREW_OPT_NODE}' '${BREW_OPT_ROOT}/bin/statusline.mjs'`);
     assert.equal(JSON.parse(files['settings.json']!).model, 'opus');
-    assert.equal(files.link, `${BREW_OPT_ROOT}/bin/bulbboard.mjs`);
-    assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: 'homebrew', node: BREW_OPT_NODE, root: BREW_OPT_ROOT });
+    assert.deepEqual(wrapperPair(files.command!), { node: BREW_OPT_NODE, script: `${BREW_OPT_ROOT}/bin/bulbboard.mjs` });
+    assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: 'homebrew', node: BREW_OPT_NODE, root: BREW_OPT_ROOT, path: `${path.dirname(BREW_OPT_NODE)}:/usr/bin:${home}/.local/bin` });
     for (const [name, text] of Object.entries(files)) assert.ok(!text.includes(root) && !text.includes('/Cellar/'), `${name} still names the clone or Cellar`);
     assert.deepEqual(await pending(ctx), [], 'and a second run changes nothing');
   });
@@ -362,7 +365,7 @@ describe('setup knows the older form of each entry and writes the new one once',
       padding: 1,
       refreshInterval: 30,
     });
-    assert.deepEqual(JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8')), { kind: 'clone', node, root });
+    assert.deepEqual(JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8')), { kind: 'clone', node, root, path: `/usr/local/bin:/usr/bin:${home}/.local/bin` });
     assert.deepEqual(await pending(ctx), []);
   });
 

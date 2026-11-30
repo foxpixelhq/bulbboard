@@ -58,6 +58,12 @@ describe('Claude Code cannot be started', () => {
     );
     assert.match(state.sources.sessions.error ?? '', /^Claude Code cannot be started: .*ENOENT/);
     assert.ok(
+      state.sources.sessions.error!.includes(`claude is not on the PATH of Bulbboard's server (${bin}:/usr/bin:/bin)`) && /if this stays, run bulbboard setup/.test(state.sources.sessions.error!),
+      `ENOENT names the server's PATH and the fix: ${state.sources.sessions.error}`,
+    );
+    const setup = await until(() => get<DashboardState>('/api/state'), (s) => s.setup !== null, 30_000);
+    assert.equal(setup.setup?.agents.find((a) => a.id === 'claude')?.onPath, false, 'Health is told claude is not on the server’s PATH');
+    assert.ok(
       state.warnings.some((w) => w.startsWith('Claude Code cannot be started: ') && w.includes('tries again by itself')),
       `a warning says why and that it retries: ${JSON.stringify(state.warnings)}`,
     );

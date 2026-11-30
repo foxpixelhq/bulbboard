@@ -101,19 +101,31 @@ http://127.0.0.1:4749, with no Claude Code needed.
 | Copy the `bulbboard-council-review`, `bulbboard-council-analysis` and `bulbboard-backlog-cleanup` skills to `~/.claude/skills` (a step of its own, "Council skills") | Any session can ask for a council; the orchestrator cleans up the backlog when a plan item closes | `--no-skill` |
 | Add two lines to `~/.claude/CLAUDE.md`: how to record a guardrail, and `@~/.config/bulbboard/guardrails.md` | New sessions start with the active guardrails | `--no-guardrails` |
 | Set `statusLine` in `~/.claude/settings.json` to run `bin/statusline.mjs` with this install's `node`, only if you have none (a copy is kept as `settings.json.before-bulbboard`) | Plan usage readings | `--no-statusline` |
-| Link `~/.local/bin/bulbboard` to the CLI | `bulbboard` in your terminal (a clone has no other) | `--no-cli` |
-| Write `~/.config/bulbboard/runtime.json` with the kind of install, its `node` and its folder | The Mac app starts the server with them, and finds an install that moved | |
-| Write a LaunchAgent (it starts that same `node` by its full path) and start it | Bulbboard runs from login | `--no-login` |
+| Write `~/.local/bin/bulbboard`, a two-line `sh` script that runs the CLI with this install's `node` (an older link to the CLI is replaced) | `bulbboard` in your terminal (a clone has no other), whichever `node` is first on your `PATH` | `--no-cli` |
+| Write `~/.config/bulbboard/runtime.json` with the kind of install, its `node`, its folder and the server's `PATH` (below) | The Mac app starts the server with them, and finds an install that moved | |
+| Write a LaunchAgent (it starts that same `node` by its full path, with the server's `PATH`) and start it | Bulbboard runs from login | `--no-login` |
 | Build the Bulbboard app into `~/Applications` with `swiftc` (about 20 seconds, nothing is downloaded). Skipped, with the advice, when there is no Swift compiler. `bulbboard app` does only this step | A window with the page and a lamp in the menu bar ([mac-app.md](mac-app.md)) | `--no-app` |
 
 Every path setup writes outside the package is one that stays the same across updates: Homebrew's `opt`
 folder, the npm prefix, or the clone. `bulbboard setup --remove` takes back only what it added (the Mac
 app included); findings, settings and the token are kept.
 
+## The server's PATH: Claude Code from the official installer
+
+The login item and the Mac app start the server in a login shell, which does not read `.zshrc`. The
+official Claude Code installer puts `~/.local/bin` on the `PATH` only there, so a login shell does not find
+`claude`. Setup therefore records a `PATH` for the server: the folder of the `claude` your terminal finds,
+the folder of `node`, then the rest of your terminal's `PATH`. The LaunchAgent and the Mac app start the
+server with it. After writing it, setup looks for `claude` as the LaunchAgent will (a login shell with
+only `HOME` and that `PATH`) and stops with the fix when it is not found. `bulbboard selftest` runs the same
+check, and Health says when the running server cannot find `claude`. Run setup in a terminal where
+`command -v claude` prints a path; run it again after you move Claude Code.
+
 ## Node from nvm or fnm, or a moved clone
 
 The login item and the Mac app start the server in a login shell, which does not read `.zshrc`, where nvm
-and fnm put `node` on the `PATH`. So setup writes the full path of the node it ran with. After an nvm or
+and fnm put `node` on the `PATH`. So setup writes the full path of the node it ran with, and so does the
+`bulbboard` command in `~/.local/bin`: an older default `node` first on your `PATH` does not run it. After an nvm or
 fnm upgrade (the old path is gone), or after you move a clone, run `bulbboard setup` again: it updates the
 LaunchAgent, `statusLine`, the guardrail line in `CLAUDE.md`, the `bulbboard` link and
 `runtime.json`, and only the lines Bulbboard wrote (a copy of `CLAUDE.md` and `settings.json` is kept the
@@ -123,7 +135,9 @@ is missing and what to run.
 ## Opening the page
 
 Without the login item, `bulbboard serve` (`npm start` in a clone) runs the server in the foreground. On a
-first start (no settings yet) it opens the page in your browser; after that, `bulbboard open` does. If a
+first start (the setup guide never ran yet) it opens the page in your browser; after that, `bulbboard open` does.
+Setup ends by naming `bulbboard open`. On the first visit the page shows the setup guide, whatever view
+the link names, and the guided tour after it. If a
 Bulbboard already runs on the port (the login item, say), `bulbboard serve` prints its link and exits; if
 something else holds the port, it says so and exits with an error.
 

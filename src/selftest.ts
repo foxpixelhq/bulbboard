@@ -1,9 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { installInfo } from './installKind.ts';
 import { modulesDirOf } from './modulesDir.ts';
+import { appPaths } from './paths.ts';
 import { checkPty } from './ptyCheck.ts';
 import { spawnPty } from './pty.ts';
+import { type Runner, run } from './run.ts';
+import { LOGIN_SHELL, claudeForServer, recordedPath } from './serverPath.ts';
 import { inRange, nodeRange } from './updates.ts';
 
 export interface SelftestResult {
@@ -36,10 +40,14 @@ function echoInPty(root: string): Promise<string | null> {
 /**
  * What an install needs to work, checked without a server: Node against engines, bin/bulbboard.mjs, the
  * files of the page (public/index.html and xterm), and the terminals (node-pty loads, its spawn-helper is
- * executable, and a terminal runs /bin/echo). Used by `bulbboard selftest`, brew's `test do`, the npm smoke
+ * executable, and a terminal runs /bin/echo), and once setup recorded the server's PATH, that claude is
+ * found on it the way the login item looks (src/serverPath.ts). Used by `bulbboard selftest`, brew's `test do`, the npm smoke
  * test and the release gate.
  */
-export async function selftest(root: string, deps: { echo?: (root: string) => Promise<string | null> } = {}): Promise<SelftestResult> {
+export async function selftest(
+  root: string,
+  deps: { echo?: (root: string) => Promise<string | null>; env?: NodeJS.ProcessEnv; home?: string; run?: Runner; os?: NodeJS.Platform } = {},
+): Promise<SelftestResult> {
   const passed: string[] = [];
   const problems: string[] = [];
   const check = (ok: boolean, good: string, bad: string) => (ok ? passed.push(good) : problems.push(bad));
@@ -68,6 +76,15 @@ export async function selftest(root: string, deps: { echo?: (root: string) => Pr
   else {
     const failed = await (deps.echo ?? echoInPty)(root);
     check(failed === null, 'node-pty runs a terminal', `terminals do not work: ${failed}`);
+  }
+
+  // Setup's own check (src/setupCli.ts): claude on the PATH it recorded, as the login item will look for it.
+  const recorded = await recordedPath(appPaths(deps.env ?? process.env).runtime);
+  if (recorded === null) passed.push('claude for the server: not checked, setup has not recorded its PATH here yet');
+  else {
+    const found = await claudeForServer(deps.run ?? run, deps.home ?? homedir(), recorded, (deps.os ?? process.platform) === 'darwin' ? LOGIN_SHELL : '/bin/sh');
+    if (found.ok) passed.push(`claude for the server: ${found.claude}`);
+    else problems.push(found.problem);
   }
   return { ok: problems.length === 0, passed, problems };
 }

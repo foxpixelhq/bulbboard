@@ -6,6 +6,10 @@
 // choice, from the keyboard too), Sign in (the check, Model and Effort, what each way to use Claude Code turns off, no
 // key to type) and You and your repos are drawn on the demo; choosing the agent, Model and Effort, and the tour after
 // the last step, run on the real server: the status, settings.json, guide.json and the page.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { guideActions, tourActions } from './actions/guide.ts';
 import { settingsActions } from './actions/settings.ts';
 import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
@@ -192,7 +196,7 @@ test.describe('the guide’s first steps on the demo', () => {
   });
 });
 
-ownServerTest.describe('the guide on the real server, run again (the harness has written settings.json)', () => {
+ownServerTest.describe('the guide on the real server, run again (the harness has written settings.json and guide.json)', () => {
   ownServerTest.use({ viewport: { width: 1440, height: 900 } });
 
   ownServerTest('Continue saves Claude as the agent and goes on, Model and Effort save one setting each, and the last step’s Open the dashboard finishes the guide, with no tour when it is not a first start: the status, settings.json, guide.json and the page', async ({ app, server }) => {
@@ -226,9 +230,53 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
     expect(done.status).toBe(200);
     const saved = storeOf<Record<string, unknown>>(server, 'guide.json');
-    expect([saved.status, saved.tour], 'finished; no tour due, as this is no first start').toEqual(['finished', undefined]);
-    expect((await stateOf(server)).guide).toMatchObject({ status: 'finished', tour: null });
+    expect([saved.status, saved.tour], 'finished; no tour due, as this is no first start').toEqual(['finished', 'seen']);
+    expect((await stateOf(server)).guide).toMatchObject({ auto: false, status: 'finished', tour: 'seen' });
     await assertShownViews(app, ['view-repos']);
     await tour.assertOpen(false);
+  });
+});
+
+/** The CLI a person runs after the install: `bulbboard setup`, here in the server's home before the server starts. */
+const CLI_SCRIPT = fileURLToPath(new URL('../../bin/bulbboard.mjs', import.meta.url));
+
+ownServerTest.describe('the first start after bulbboard setup (the documented install: setup, then the page)', () => {
+  ownServerTest.use({
+    viewport: { width: 1440, height: 900 },
+    // A home that never saw the page: no guide.json; setup writes the rest (settings.json is there, as setup leaves it).
+    homeFiles: { of: () => ({ '.config/bulbboard/guide.json': null, 'bin/launchctl': '#!/bin/sh\necho "$@" >> "$HOME/launchctl.log"\n' }) },
+    beforeStart: {
+      // --no-app: no Mac app is built. The LaunchAgent is written into this home, and the fake launchctl first on PATH starts nothing.
+      run: (home, env) => {
+        const setup = spawnSync(process.execPath, [CLI_SCRIPT, 'setup', '--yes', '--no-app'], { env, cwd: home, encoding: 'utf8', timeout: 90_000 });
+        writeFileSync(path.join(home, 'setup.out'), `${setup.stdout}${setup.stderr}`);
+        if (setup.status !== 0) throw new Error(`bulbboard setup --yes ended with ${setup.status}:\n${setup.stdout}${setup.stderr}`);
+      },
+    },
+  });
+  // The setup run (a login shell's look for claude, the skills copied) comes before the server and the page.
+  ownServerTest.describe.configure({ timeout: 120_000 });
+
+  ownServerTest('opens the setup guide first, over the view the link names, and the tour once it ends: setup’s last words, the LaunchAgent’s PATH, guide.json, the state and the page', async ({ app, server }) => {
+    const said = readFileSync(path.join(server.home, 'setup.out'), 'utf8');
+    expect(said, 'setup ends by naming the command that opens the page').toMatch(/Open the page: bulbboard open\b/);
+    const plist = readFileSync(path.join(server.home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
+    expect(plist, "the LaunchAgent's PATH starts with the folder of the claude setup found").toContain(`<key>PATH</key>\n    <string>${path.join(server.home, 'bin')}:`);
+    expect(existsSync(path.join(server.appDir, 'settings.json')) && !existsSync(path.join(server.appDir, 'guide.json')), 'settings.json is there, guide.json is not').toBe(true);
+    expect((await stateOf(server)).guide, 'a first start, though settings.json is there').toEqual({ auto: true, status: null, tour: null });
+
+    const guide = guideActions(app);
+    const tour = tourActions(app);
+    await openPage(app, 'repos'); // the link names #/repos: the guide still comes first
+    await guide.assertSteps(STEPS, '1. Choose your agent');
+    await tour.assertOpen(false); // no tour while the guide runs
+    await guide.pressInStepAnswered('Continue with Claude Code', 'settings.update');
+    for (const label of ['You and your repos', 'Connect to Claude Code', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
+    expect(done.status).toBe(200);
+    await tour.waitOpen();
+    await tour.waitStep(1);
+    expect(storeOf<Record<string, unknown>>(server, 'guide.json'), 'finished, and the tour is due until it is closed').toMatchObject({ status: 'finished', tour: 'due' });
+    expect((await stateOf(server)).guide, 'the guide does not open by itself again').toEqual({ auto: false, status: 'finished', tour: 'due' });
   });
 });

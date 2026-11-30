@@ -7,6 +7,28 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Added
+
+- `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
+
+### Changed
+
+- Setup ends by naming `bulbboard open`, and the first visit to the page shows the setup guide and then the tour,
+  also after `bulbboard setup` and whatever view the link names.
+- The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
+  default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
+
+### Fixed
+
+- The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
+  in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
+  the way the LaunchAgent will see it and stops with the fix when it cannot. `bulbboard selftest` runs the same
+  check, and Health says when the server cannot find `claude`.
+- A terminal that cannot start says why: `claude` missing from the server's PATH is said before anything starts,
+  with the fix; a terminal that ends with an error at once is written to the server log, and the tab shows
+  its exit code.
+- `bulbboard setup` without a terminal to confirm says it needs `--yes` and exits 2, where it ended silently.
+
 ## [1.0.0] - 2026-11-30
 
 The first public release. Before it, Bulbboard was developed in a private repository through 227 releases, from

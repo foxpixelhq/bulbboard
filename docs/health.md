@@ -110,6 +110,10 @@ Stop all stops every background session and keeps its conversation; the orchestr
 on macOS, a systemd user unit on Linux). `-- --dry-run` shows every change before it makes one. An update of Bulbboard
 does not replace the skill copies, so a stale or missing one is offered to setup, which replaces only an unedited copy of its own.
 
+"Claude Code: Not on the server's PATH" means the server cannot find `claude`, though your terminal may: the login
+item and the Mac app run the server without your `.zshrc`. Run `bulbboard setup` in a terminal where `command -v claude`
+prints a path; it records that PATH for the server ([install.md](install.md#the-servers-path-claude-code-from-the-official-installer)).
+
 ## Law research
 
 When the law-research sandbox check does not pass on the installed Claude Code, law research is off and the legal

@@ -4,6 +4,15 @@ import path from 'node:path';
 import type { Pty, PtyFactory } from './pty.ts';
 import { type UpdateCommand, updateCommand } from './updateCommand.ts';
 
+/** A terminal that ends with a non-zero code this soon after its start could not run at all: the server log says so. */
+export const EARLY_EXIT_MS = 2_000;
+
+/** The last characters of a terminal's output as one plain line for the log: no escape sequences or control characters. */
+export function plainTail(text: string, max = 300): string {
+  const plain = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g, '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  return plain.length > max ? `…${plain.slice(-max)}` : plain;
+}
+
 /** WebSocket.CLOSING; CLOSED (3) comes after it. */
 const SOCKET_CLOSING = 2;
 
@@ -113,18 +122,32 @@ export class TerminalManager {
   #home: string;
   #onChange: () => void;
   #onEnd: (info: TerminalInfo) => void;
+  #log: (line: string) => void;
+  #now: () => number;
 
   /**
    * `max` is read on every open, so a settings change applies at once. `onChange` runs after a
    * terminal opens, ends or closes (main saves the tabs to reattach after a restart). `onEnd` runs once
    * when a terminal's process exits, with its exit code: an update tab's end decides whether Bulbboard restarts.
+   * `log` gets a line for a terminal that ended with an error at once (the server log, console.error). A
+   * program that is not there is refused by `spawn` itself (src/pty.ts spawnPty), with the PATH and the fix.
    */
-  constructor(options: { spawn: PtyFactory; max: () => number; home: string; onChange?: () => void; onEnd?: (info: TerminalInfo) => void }) {
+  constructor(options: {
+    spawn: PtyFactory;
+    max: () => number;
+    home: string;
+    onChange?: () => void;
+    onEnd?: (info: TerminalInfo) => void;
+    log?: (line: string) => void;
+    now?: () => number;
+  }) {
     this.#spawn = options.spawn;
     this.#max = options.max;
     this.#home = options.home;
     this.#onChange = options.onChange ?? (() => {});
     this.#onEnd = options.onEnd ?? (() => {});
+    this.#log = options.log ?? ((line) => console.error(line));
+    this.#now = options.now ?? Date.now;
   }
 
   list(): TerminalInfo[] {
@@ -149,6 +172,7 @@ export class TerminalManager {
       update = updateCommand(spec);
       if (!update) return { code: 'failed', error: `Could not open a terminal for ${spec.label}: the update command is not one Bulbboard runs.` };
     }
+    const args = spec.kind === 'attach' ? ['attach', spec.target] : spec.kind === 'auth' ? ['auth', 'login'] : [];
     let pty: Pty;
     try {
       pty = update
@@ -159,7 +183,7 @@ export class TerminalManager {
             rows: 32,
             env: { PATH: `${path.dirname(update.file)}${path.delimiter}${process.env.PATH ?? ''}` },
           })
-        : this.#spawn('claude', spec.kind === 'attach' ? ['attach', spec.target] : spec.kind === 'auth' ? ['auth', 'login'] : [], {
+        : this.#spawn('claude', args, {
             cwd: spec.kind === 'claude' ? spec.cwd : this.#home,
             cols: 120,
             rows: 32,
@@ -177,7 +201,7 @@ export class TerminalManager {
         command: update?.text ?? null,
         exited: false,
         exitCode: null,
-        createdAt: Date.now(),
+        createdAt: this.#now(),
       },
       pty,
       scrollback: new Scrollback(SCROLLBACK),
@@ -189,10 +213,19 @@ export class TerminalManager {
       terminal.scrollback.push(data);
       broadcast(terminal, { t: 'o', d: data });
     });
+    const command = update?.text ?? ['claude', ...args].join(' ');
     pty.onExit(({ exitCode }) => {
       terminal.info.exited = true;
       terminal.info.exitCode = exitCode;
-      terminal.endedAt = Date.now();
+      terminal.endedAt = this.#now();
+      const ranMs = terminal.endedAt - terminal.info.createdAt;
+      if (exitCode !== 0 && ranMs < EARLY_EXIT_MS) {
+        const said = plainTail(terminal.scrollback.text());
+        this.#log(
+          `The terminal for ${spec.label} (${command}, in ${spec.kind === 'claude' ? spec.cwd : this.#home}) ended with exit code ${exitCode} ${ranMs} ms after it started. ` +
+            `PATH: ${process.env.PATH ?? ''}. ${said ? `Its last output: ${said}` : 'It printed nothing.'}`,
+        );
+      }
       broadcast(terminal, { t: 'x', code: exitCode });
       this.#removeLater(terminal);
       this.#onChange();

@@ -9,6 +9,19 @@ import { TIMING } from '../timing.ts';
 export const CANNOT_START = 'Claude Code cannot be started: ';
 
 /**
+ * What follows CANNOT_START for a spawn error. ENOENT is claude not found on the server's PATH: for a moment
+ * while Claude Code updates itself, or for good when the server has another PATH than the terminal (the
+ * login item before setup recorded one, src/serverPath.ts), which only setup puts right. Anything else
+ * (EACCES) is most likely the update.
+ */
+export function cannotStartAdvice(spawnError: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (/\bENOENT\b/.test(spawnError)) {
+    return `${spawnError}. claude is not on the PATH of Bulbboard's server (${env.PATH ?? ''}). Bulbboard tries again by itself, which is enough while Claude Code updates itself; if this stays, run bulbboard setup in a terminal where claude works.`;
+  }
+  return `${spawnError}. It may be updating itself; Bulbboard tries again by itself.`;
+}
+
+/**
  * Why Claude Code gives no sessions at all, from an error message or a source's error; null when it is
  * some other failure. `claude` cannot be started (while Claude Code updates itself, npm replaces the
  * binary and `claude` is gone for a while), or its background sessions are turned off (src/agentView.ts).
@@ -56,7 +69,7 @@ export async function fetchSessions(run: Runner, timeoutMs: number, { service, a
   const limitMs = service?.limit(timeoutMs) ?? timeoutMs;
   const result = await run('claude', ['agents', '--json', '--all'], { cwd: homedir(), timeoutMs: limitMs });
   service?.seen(result.code === 0);
-  if (result.spawnError) throw new Error(`${CANNOT_START}${result.spawnError}. It may be updating itself; Bulbboard tries again by itself.`);
+  if (result.spawnError) throw new Error(`${CANNOT_START}${cannotStartAdvice(result.spawnError)}`);
   if (result.code !== 0) throw new Error(describeFailure('claude agents --json --all', result, limitMs));
   return parseAgents(result.stdout);
 }

@@ -73,6 +73,16 @@ function loginItem({ startAtLogin, noStartAtLogin }) {
 }
 
 /**
+ * The line a terminal tab shows when its program ended: with the exit code when it is not 0, and where to
+ * look when it ended at once (the server logs such an end, src/terminals.ts EARLY_EXIT_MS).
+ * @param {number | null | undefined} code
+ */
+export function terminalEnded(code) {
+  if (code === 0 || code === null || code === undefined) return 'This terminal ended. Close the tab, or open the session again.';
+  return `This terminal ended with exit code ${code}. If it ended at once, Health and the server log (server.log in Bulbboard's data folder) say why. Close the tab, or open the session again.`;
+}
+
+/**
  * What setup has and has not done, one sentence each; also counted on the Health tab.
  * @param {*} state
  * @param {(agent: string) => string} product the agent's program as the page names it
@@ -81,8 +91,14 @@ export function setupItems(state, product) {
   const { setup, limits } = state;
   if (!setup) return [];
   const command = setup.setupCommand ?? 'bulbboard setup';
+  // The server looked claude up on its own PATH (src/agentChoice.ts agentCards): the LaunchAgent's, not a terminal's.
+  const notOnPath = setup.agents?.some((/** @type {{ id: string, onPath: boolean }} */ a) => a.id === setup.agent && !a.onPath);
   return [
-    { ok: setup.claudeVersion !== null, label: product(setup.agent), text: setup.claudeVersion ?? 'Does not answer: install it and sign in.' },
+    {
+      ok: setup.claudeVersion !== null,
+      label: product(setup.agent),
+      text: setup.claudeVersion ?? (notOnPath ? `Not on the server's PATH: run ${command} in a terminal where it works.` : 'Does not answer: install it and sign in.'),
+    },
     {
       ok: setup.statusLine === 'bulbboard',
       label: 'Plan usage',
