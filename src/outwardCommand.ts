@@ -50,8 +50,11 @@ export interface ShellContext {
   cwd: string | null;
   /** The session's environment, for `$HOME/x` and the like; a name the command sets itself is not taken from it. */
   env: Record<string, string | undefined>;
-  /** A text file's contents, or null when it cannot be read; 'binary' for a file that is not text. */
-  readFile: (file: string) => string | 'binary' | null;
+  /**
+   * A text file's contents, or null when it cannot be read; 'binary' for a file that is not text; 'program' for one
+   * too large to read that starts as a compiled program, which only the kernel runs as itself (not a shell given it).
+   */
+  readFile: (file: string) => string | 'binary' | 'program' | null;
   /** The aliases and functions of the session's shell (sessionShell); none when left out. */
   shell?: SessionShell;
   /** A read-only worker: `git commit` counts too. */
@@ -1447,10 +1450,13 @@ class Follower {
     const written = `the script ${file.text}, which an earlier command may write`;
     if (others.any || others.named(real)) return this.unsure(written);
     const text = this.ctx.readFile(full);
-    if (text === null) return this.unsure(`the script ${file.text}, which Bulbboard cannot read`);
+    // A large compiled program (node from nodejs.org or nvm) runs as itself only when run by its path: a shell given
+    // it (`bash file`, `. file`) reads it as a script, which Bulbboard did not read.
+    if (text === null || (text === 'program' && shell)) return this.unsure(`the script ${file.text}, which Bulbboard cannot read`);
     // A file with another interpreter (node, python) is that program's code, not a shell's: not followed.
-    const first = text === 'binary' ? '' : text.slice(0, text.indexOf('\n') === -1 ? undefined : text.indexOf('\n'));
-    const otherProgram = text === 'binary' || (!shell && first.startsWith('#!') && !/^#!\s*\S*\/(?:env\s+(?:-\S+\s+)*)?(?:ba|z|da|k|mk|a)?sh\b/.test(first));
+    const compiled = text === 'binary' || text === 'program';
+    const first = compiled ? '' : text.slice(0, text.indexOf('\n') === -1 ? undefined : text.indexOf('\n'));
+    const otherProgram = compiled || (!shell && first.startsWith('#!') && !/^#!\s*\S*\/(?:env\s+(?:-\S+\s+)*)?(?:ba|z|da|k|mk|a)?sh\b/.test(first));
     // A write to a path only known when it runs (`> $LOG`) may be this file, unless it is a program (node, a CLI) and
     // not a shell script: one line turning a program into a script is not followed (docs/security-model.md).
     if (others.unknown && !otherProgram) return this.unsure(written);
@@ -1950,15 +1956,15 @@ export function shellSnapshot(text: string, into: SessionShell = { aliases: new 
 const FUNCTION_RANK = { plain: 0, git: 1, gh: 1, outward: 2 } as const;
 
 /**
- * A file as text for outwardIn: null when it cannot be read or is too large, 'binary' when it holds a NUL or,
- * of any size, starts as a compiled program. node from nodejs.org, nvm, fnm, asdf or a CI runner is one of about
- * 100 MB (Homebrew's links a library and is small), and a shell runs it as itself, never as a script.
+ * A file as text for outwardIn: null when it cannot be read or is too large, 'binary' when it holds a NUL, and
+ * 'program' when it is too large but starts as a compiled program. node from nodejs.org, nvm, fnm, asdf or a CI
+ * runner is one of about 100 MB (Homebrew's links a library and is small).
  */
-export function readScript(file: string): string | 'binary' | null {
+export function readScript(file: string): string | 'binary' | 'program' | null {
   try {
     const s = statSync(file);
     if (!s.isFile()) return null;
-    if (s.size > MAX_TEXT) return compiled(file) ? 'binary' : null;
+    if (s.size > MAX_TEXT) return compiled(file) ? 'program' : null;
     const buffer = readFileSync(file);
     return buffer.includes(0) ? 'binary' : buffer.toString('utf8');
   } catch {
@@ -1969,13 +1975,19 @@ export function readScript(file: string): string | 'binary' | null {
 /** Mach-O (thin, either byte order, or universal) and ELF: the kernel runs these itself. */
 const PROGRAM_MAGIC = [[0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf], [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe], [0xca, 0xfe, 0xba, 0xbf], [0x7f, 0x45, 0x4c, 0x46]];
 
-/** Whether a file starts as a compiled program: only its first bytes are read. */
+/**
+ * Whether a file starts as a compiled program: Mach-O or ELF by its first bytes, and a NUL in its first line, so a
+ * shell that falls back to reading it (the kernel refused it) takes it for binary too, as bash's check of its first
+ * 80 bytes does. Only those bytes are read.
+ */
 function compiled(file: string): boolean {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    const head = Buffer.alloc(4);
-    const n = readSync(fd, head, 0, 4, 0);
-    return n === 4 && PROGRAM_MAGIC.some((m) => m.every((b, i) => head[i] === b));
+    const head = Buffer.alloc(80);
+    const n = readSync(fd, head, 0, head.length, 0);
+    const nul = head.subarray(0, n).indexOf(0);
+    const newline = head.subarray(0, n).indexOf(0x0a);
+    return n >= 4 && PROGRAM_MAGIC.some((m) => m.every((b, i) => head[i] === b)) && nul !== -1 && (newline === -1 || nul < newline);
   } finally {
     closeSync(fd);
   }

@@ -58,9 +58,12 @@ before(() => {
   // Another program's code is not followed, nor a compiled program, though a shell would find a push in both.
   file('scripts/tool.mjs', "#!/usr/bin/env node\nconst { execSync } = require('node:child_process');\nexecSync(`git push`);\n");
   file('scripts/bin.dat', Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0]), Buffer.from('\ngit push\n')]));
-  // Past the size read as text: a compiled program (node from nodejs.org, nvm or a CI runner, ~100 MB) runs as
-  // itself; a script that large cannot be read.
-  file('scripts/big-node', Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), Buffer.from('\ngit push\n'), Buffer.alloc(300 * 1024)]));
+  // Past the size read as text: a compiled program (node from nodejs.org, nvm or a CI runner, ~100 MB) run by its
+  // path runs as itself; a script that large cannot be read, nor one that only starts as a program, whose first
+  // line has no NUL: bash, given it when the kernel refuses it, reads it as a script.
+  const MACH_O_ARM64 = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01];
+  file('scripts/big-node', Buffer.concat([Buffer.from(MACH_O_ARM64), Buffer.from('\ngit push\n'), Buffer.alloc(300 * 1024)]));
+  file('scripts/big-fake', Buffer.concat([Buffer.from(MACH_O_ARM64.slice(0, 4)), Buffer.from('\ngit push\n'), Buffer.alloc(300 * 1024)]));
   file('scripts/big.sh', `#!/bin/sh\n${'#'.repeat(300 * 1024)}\ngit push\n`);
   symlinkSync(path.join(dir, 'scripts'), path.join(dir, 'link'));
   // Bulbboard's own CLI, linked from ~/.local/bin as setup links it: a node script, not a shell's.
@@ -236,6 +239,9 @@ const ROWS: Array<[command: string, outward: string | null]> = [
   ['sh scripts/nested.sh', 'git push, in the script ./push.sh, in the script scripts/nested.sh'],
   ['bash scripts/missing.sh', 'deny: the script scripts/missing.sh, which Bulbboard cannot read'],
   ['./scripts/big.sh', 'deny: the script ./scripts/big.sh, which Bulbboard cannot read'],
+  ['./scripts/big-fake', 'deny: the script ./scripts/big-fake, which Bulbboard cannot read'],
+  ['bash scripts/big-node', 'deny: the script scripts/big-node, which Bulbboard cannot read'],
+  ['. scripts/big-node', 'deny: the script scripts/big-node, which Bulbboard cannot read'],
   ['cd "$(mktemp -d)" && ./push.sh', 'deny: the script ./push.sh, in a folder Bulbboard cannot tell'],
   // Aliases and functions.
   ['alias p="git push"; p', 'git push'],
