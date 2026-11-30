@@ -1,0 +1,23 @@
+{
+  "state": "failed",
+  "detail": "exit 1 before init: Error: EPERM: operation not permitted, uv_cwd",
+  "tempo": "idle",
+  "output": null,
+  "children": null,
+  "linkScanOffset": 0,
+  "template": "bg",
+  "respawnFlags": ["-n", "ada-labs-b7", "--model", "opus"],
+  "providerEnv": {},
+  "intent": "",
+  "name": "ada-labs-b7",
+  "nameSource": "user",
+  "sessionId": "d0a1b2c3-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "resumeSessionId": "d0a1b2c3-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "daemonShort": "d0a1b2c3",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/Documents/ada-labs",
+  "createdAt": "2026-11-11T14:38:36.709Z",
+  "updatedAt": "2026-11-11T14:38:37.402Z",
+  "firstTerminalAt": null,
+  "backend": "daemon"
+}

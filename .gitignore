@@ -1,0 +1,12 @@
+node_modules
+.cache/
+.DS_Store
+dist/
+/lib/
+test-results/
+.claude/
+test/private-words.local.txt
+CLAUDE.local.md
+
+# Local notes and plans, not part of the repository
+/plans/

@@ -1,0 +1,900 @@
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { BACKLOG_CLEANUP, BACKUP_SUFFIX, CLI, CLI_FILE, COUNCIL_ANALYSIS, COUNCIL_REVIEW, PARK_FINDING, cliFile } from './brand.ts';
+import { readTurnedOff } from './builtinSkills.ts';
+import { copySkill, copyState } from './skillCopy.ts';
+import { type InstallInfo, installInfo } from './installKind.ts';
+import { FOLDER_ADVICE, folderKind, proposeRoots, readFolderRisks, riskNote } from './macAccess.ts';
+import { SWIFTC_ADVICE, appBundle, appState, buildApp, builtFrom, findSwiftc, removeApp } from './macApp.ts';
+import { appPaths } from './paths.ts';
+import { isRecord } from './parsers/errors.ts';
+import { SETTINGS } from './settings.ts';
+import { launchAgentPlist as darwinLaunchAgentPlist } from './platform/darwin.ts';
+import { type Platform, platformFor } from './platform/index.ts';
+import { LSOF_FIXED, lsofPath } from './platform/listenerOwner.ts';
+import type { LoginTarget, StartAtLogin } from './platform/types.ts';
+import type { Runner } from './run.ts';
+import { setupPaths } from './setup.ts';
+import { writeAtomically } from './store.ts';
+import { ownFolderTrust } from './trust.ts';
+
+/** One change the installer would make. `apply` is absent when there is nothing to do. */
+export type StepId = 'settings' | 'skill' | 'claude-md' | 'council-skills' | 'guardrails' | 'statusline' | 'cli' | 'runtime' | 'login' | 'app' | 'trust' | 'kept';
+
+export interface Step {
+  id: StepId;
+  label: string;
+  /** What will happen, or why nothing will. */
+  detail: string;
+  apply?: () => Promise<void>;
+}
+
+export interface InstallContext {
+  home: string;
+  projectRoot: string;
+  env: NodeJS.ProcessEnv;
+  /** `git config --global user.name`, if any; becomes the operator name in a new settings file. */
+  gitName: string | null;
+  /** launchctl and friends; tests pass a recorder. */
+  exec: (command: string, args: string[]) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+  /** Whether something already answers on the port (a server started with npm start). */
+  portBusy: (port: number) => Promise<boolean>;
+  uid: number;
+  /** The node that runs setup (process.execPath). What is saved is stableNode() of it (installInfo below). */
+  node: string;
+  /**
+   * How this copy was installed and the paths to save (src/installKind.ts), for a caller or a test that
+   * already has them; else installInfo of projectRoot and node. projectRoot is where the code is (the skills
+   * are read from it), never what is written into ~/.claude or ~/Library: that is info.stableRoot.
+   */
+  info?: InstallInfo;
+  /** Which system's start at login (src/platform/); process.platform when absent. */
+  os?: NodeJS.Platform;
+  /** The platform itself, where a test passes one built on fakes; wins over os and exec. */
+  platform?: Platform;
+}
+
+export interface InstallOptions {
+  login: boolean;
+  statusLine: boolean;
+  skill: boolean;
+  cli: boolean;
+  guardrails: boolean;
+  /** The Mac app in ~/Applications (src/macApp.ts); only on macOS. Not planned when absent: the setup guide on the page leaves it to `bulbboard app`. */
+  app?: boolean;
+  /**
+   * Setup in a terminal (not the page): when the server on the port is Bulbboard's own login item, stop it
+   * and start it again from the new file. The page leaves it running, as it is the page's own server.
+   */
+  restartLogin?: boolean;
+}
+
+/** The real machine: used by `npm run setup` and by the setup guide on the page. */
+export async function installContext(projectRoot: string, env: NodeJS.ProcessEnv = process.env): Promise<InstallContext> {
+  const exec: InstallContext['exec'] = (command, argv) =>
+    new Promise((resolve) => {
+      execFile(command, argv, (err, stdout, stderr) =>
+        resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }),
+      );
+    });
+  const portBusy = (port: number) =>
+    new Promise<boolean>((resolve) => {
+      const socket = connect({ host: '127.0.0.1', port }, () => {
+        socket.end();
+        resolve(true);
+      });
+      socket.on('error', () => resolve(false));
+    });
+  const gitName = (await exec('git', ['config', '--global', 'user.name'])).stdout.trim() || null;
+  return { home: homedir(), projectRoot, env, gitName, exec, portBusy, uid: process.getuid?.() ?? 501, node: process.execPath };
+}
+
+/**
+ * The global skills besides bulbboard-park-finding: the council review and analysis that any session in any repo
+ * can start (docs/council.md), and bulbboard-backlog-cleanup, which the orchestrator runs when a plan item closes.
+ * Copied from the clone's skills/ into ~/.claude/skills/<name>/ as bulbboard-park-finding is.
+ */
+export const COUNCIL_SKILLS = [COUNCIL_REVIEW, COUNCIL_ANALYSIS, BACKLOG_CLEANUP] as const;
+
+/** A shipped skill: the clone's copy, its place in ~/.claude/skills, and what is there (src/builtinSkills.ts); null when the clone lacks it. */
+async function shippedSkill(ctx: InstallContext, name: string) {
+  const source = path.join(ctx.projectRoot, 'skills', name);
+  const target = path.join(ctx.home, '.claude', 'skills', name);
+  if ((await readText(path.join(source, 'SKILL.md'))) === null) return null;
+  return { name, source, target, state: await copyState(source, target) };
+}
+
+/** Each council skill the clone ships. */
+async function councilSkills(ctx: InstallContext) {
+  return (await Promise.all(COUNCIL_SKILLS.map((name) => shippedSkill(ctx, name)))).filter((k) => k !== null);
+}
+
+/** Copies a skill as planned, unless meanwhile something not ours took its place. */
+async function copyIfStillOurs(k: { source: string; target: string }) {
+  const now = await copyState(k.source, k.target);
+  if (now === 'none' || now === 'ours') await copySkill(k.source, k.target);
+}
+
+/** Why setup leaves same-named folders alone; `folders` are their places in ~/.claude/skills. */
+const foreignNote = (folders: string[]) =>
+  `${folders.join(' and ')} ${folders.length === 1 ? 'holds a skill' : 'hold skills'} Bulbboard did not write (or edited since), so setup leaves ${folders.length === 1 ? 'it' : 'them'} alone. Move ${folders.length === 1 ? 'it' : 'them'} away to have Bulbboard's copied there.`;
+
+export const CLAUDE_MD_LINE =
+  `- Anything you notice outside your current task (bug, UX, security, missing test, tech debt) goes to the ${PARK_FINDING} skill, not into the current branch.`;
+
+/**
+ * Two lines for ~/.claude/CLAUDE.md: how to record a guardrail, and the import of the active ones. The
+ * import pulls the file Bulbboard writes into every session's memory.
+ */
+export function guardrailLines(cli: CliPair, guardrailsMarkdown: string): string {
+  return `${guardrailLine(cli)}\n@${guardrailsMarkdown}\n`;
+}
+
+/** The node and the CLI script a path Bulbboard writes outside the package runs: the stable pair (installKind.ts). */
+export interface CliPair {
+  node: string;
+  script: string;
+}
+
+const GUARDRAIL_HEAD = '- When the user corrects a mistake you could make again, record it once: ';
+/** The command word of that line. */
+const GUARDRAIL_WORD = 'guardrail';
+const GUARDRAIL_TAIL = ` guardrail "<what went wrong>" --rule "<what to do instead>" (add --repo <repo> when it only applies there).`;
+
+/** `p` as it sits inside single quotes in a shell command. */
+const shellInner = (p: string) => p.replaceAll("'", "'\\''");
+
+/** `'<node>' '<script>'`: the form every command Bulbboard writes outside the package takes. */
+const quotedPair = (cli: CliPair) => `'${shellInner(cli.node)}' '${shellInner(cli.script)}'`;
+
+/**
+ * The words of `text` when it is only single-quoted words separated by one space, as shellInner writes
+ * them (`'` inside a word is `'\''`); null for anything else, so a command with other shell syntax in it
+ * is never taken for ours.
+ */
+export function shellWords(text: string): string[] | null {
+  const words: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    let word = '';
+    for (;;) {
+      if (text[i] !== "'") return null;
+      const end = text.indexOf("'", i + 1);
+      if (end < 0) return null;
+      word += text.slice(i + 1, end);
+      i = end + 1;
+      if (!text.startsWith("\\''", i)) break;
+      word += "'";
+      i += 2; // the escaped quote; the quote that opens the word again is read at the top
+    }
+    words.push(word);
+    if (i === text.length) break;
+    if (text[i] !== ' ' || i + 1 === text.length) return null;
+    i++;
+  }
+  return words.length > 0 ? words : null;
+}
+
+/** Whether `file` is an absolute <somewhere>/bin/node: what the node of a pair of ours looks like. */
+const isNodeFile = (file: string) => path.isAbsolute(file) && path.basename(file) === 'node';
+
+/** The line that tells sessions how to record a guardrail, with the CLI of this install. */
+function guardrailLine(cli: CliPair): string {
+  return `${GUARDRAIL_HEAD}${quotedPair(cli)}${GUARDRAIL_TAIL}`;
+}
+
+/** Whether `file` is <somewhere>/bin/<our CLI file>. */
+const isCliFile = (file: string) => path.isAbsolute(file) && path.basename(path.dirname(file)) === 'bin' && path.basename(file) === CLI_FILE;
+
+/**
+ * The CLI path a line Bulbboard wrote names, in the form of today (`'<node>' '<cli>'`) or the one before
+ * (`'<cli>'`), whichever install and name wrote it; null for any other line.
+ */
+function guardrailLinePath(line: string): string | null {
+  if (!line.startsWith(GUARDRAIL_HEAD) || !line.endsWith(GUARDRAIL_TAIL)) return null;
+  const words = shellWords(line.slice(GUARDRAIL_HEAD.length, line.length - GUARDRAIL_TAIL.length));
+  if (words === null || words.length > 2) return null;
+  const [node, cli] = words.length === 2 ? [words[0]!, words[1]!] : [null, words[0]!];
+  if (node !== null && !isNodeFile(node)) return null;
+  return isCliFile(cli) ? cli : null;
+}
+
+/**
+ * A line that runs a CLI file of ours with the guardrail command but is not one setup wrote:
+ * edited by hand. Setup leaves it as it is and says so, and adds no second line beside it.
+ */
+function editedGuardrailLine(line: string): boolean {
+  if (guardrailLinePath(line) !== null) return false;
+  return line.includes(`/bin/${CLI_FILE}' ${GUARDRAIL_WORD} `) || line.includes(`/bin/${CLI_FILE} ${GUARDRAIL_WORD} `);
+}
+
+/** An import of a guardrails Markdown that is not the one setup writes for this data folder: edited by hand. */
+function editedImport(line: string, markdown: string): boolean {
+  if (line === `@${markdown}`) return false;
+  return line.startsWith('@') && line.trimEnd().endsWith(`/${path.basename(markdown)}`);
+}
+
+export interface GuardrailLinesPlan {
+  /** The whole file after the change; null when nothing changes. */
+  next: string | null;
+  /** What is rewritten in place, in words; null when nothing is. */
+  rewrite: string | null;
+  /** Lines added at the end. */
+  added: string[];
+  /** Lines that look like setup's but were edited by hand, with their numbers: left as they are. */
+  edited: Array<{ n: number; line: string }>;
+}
+
+/**
+ * The guardrail lines of ~/.claude/CLAUDE.md as setup leaves them. A line setup wrote (any install, the form
+ * before the node was named) is rewritten in place to `cli` and today's names,
+ * once: a second one of the same kind goes. Lines are added only
+ * where none is: the instruction and the import on a file without the import, and never beside a line of
+ * the same kind that was edited by hand. A second run finds nothing to do.
+ */
+export function planGuardrailLines(text: string, cli: CliPair, markdown: string): GuardrailLinesPlan {
+  const current = guardrailLine(cli);
+  const newImport = `@${markdown}`;
+  const lines = text.split('\n');
+  const edited = editedGuardrailLines(text, markdown);
+  let hasLine = lines.includes(current);
+  const hasImport = lines.includes(newImport);
+  const fresh = !hasImport;
+  const kept: string[] = [];
+  const rewritten = { line: 0, import: 0 };
+  for (const line of lines) {
+    if (line !== current && guardrailLinePath(line) !== null) {
+      rewritten.line++;
+      if (!hasLine) kept.push(current);
+      hasLine = true;
+    } else if (line === newImport && kept.includes(newImport)) {
+      rewritten.import++;
+    } else kept.push(line);
+  }
+  const added: string[] = [];
+  if (fresh && !hasLine && !edited.some((e) => editedGuardrailLine(e.line))) added.push(current);
+  if (!hasImport && !edited.some((e) => editedImport(e.line, markdown))) added.push(newImport);
+  const parts = [
+    ...(rewritten.line > 0 ? [rewritten.line === 1 ? 'the line that says how to record one' : `${rewritten.line} lines that say how to record one`] : []),
+    ...(rewritten.import > 0 ? [`${rewritten.import === 1 ? 'the import' : `${rewritten.import} imports`} of their file`] : []),
+  ];
+  const changed = parts.length > 0 || added.length > 0;
+  let next = kept.join('\n');
+  if (added.length > 0) next += `${next === '' || next.endsWith('\n') ? '' : '\n'}${added.map((line) => `${line}\n`).join('')}`;
+  return { next: changed ? next : null, rewrite: parts.length > 0 ? parts.join(' and ') : null, added, edited };
+}
+
+/** The lines of `text` that look like setup's guardrail lines but were edited by hand, with their numbers. */
+function editedGuardrailLines(text: string, markdown: string): GuardrailLinesPlan['edited'] {
+  return text.split('\n').flatMap((line, i) => (editedGuardrailLine(line) || editedImport(line, markdown) ? [{ n: i + 1, line }] : []));
+}
+
+/** The sentence about lines edited by hand, which setup leaves (and --remove too); empty when there is none. */
+function editedNote(edited: GuardrailLinesPlan['edited'], when: 'install' | 'remove' = 'install'): string {
+  if (edited.length === 0) return '';
+  const shown = edited.map((e) => `line ${e.n} (${e.line.trim().slice(0, 80)}${e.line.trim().length > 80 ? '…' : ''})`).join('; ');
+  const them = edited.length === 1 ? 'it' : 'them';
+  return when === 'remove'
+    ? ` Left as edited by hand: ${shown}; delete ${them} yourself if you want ${them} gone.`
+    : ` Left as edited by hand, so not added again: ${shown}. To have setup write ${them}, delete ${them} and run setup again.`;
+}
+
+async function appendLines(file: string, lines: string): Promise<void> {
+  const current = (await readText(file)) ?? '';
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, `${current}${current === '' || current.endsWith('\n') ? '' : '\n'}${lines}`);
+}
+
+export const REPO_FOLDERS = ['Documents/GitHub', 'Developer', 'code', 'src', 'projects', 'repos', 'dev', 'GitHub'];
+
+const tildeIn = (home: string, p: string) => (p === home ? '~' : p.startsWith(`${home}/`) ? `~/${p.slice(home.length + 1)}` : p);
+const expandIn = (home: string, p: string) => (p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : path.resolve(p));
+
+/** " Note: …" naming the repo folders macOS protects or iCloud syncs, with the advice; '' when there are none. */
+async function folderWarning(ctx: InstallContext, dirs: string[]): Promise<string> {
+  const risky = (await readFolderRisks(dirs, ctx.home, ctx.exec, ctx.os ?? process.platform)).filter((r) => folderKind(r) !== 'plain');
+  if (!risky.length) return '';
+  return ` Note: ${risky.map((r) => `${tildeIn(ctx.home, r.path)} is ${riskNote(r)}`).join('; ')}. ${FOLDER_ADVICE}`;
+}
+
+async function readText(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function isDir(p: string): Promise<boolean> {
+  try {
+    return (await lstat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The statusLine command setup writes: `'<node>' '<stableRoot>/bin/statusline.mjs'` (node is not looked up on PATH, which an nvm session may not have). */
+function statusLineCommand(cli: CliPair): string {
+  return quotedPair({ node: cli.node, script: path.join(path.dirname(cli.script), 'statusline.mjs') });
+}
+
+/**
+ * Whether a statusLine command is the one Bulbboard wrote, in the form of today (`'<node>' '<x>/bin/statusline.mjs'`)
+ * or the one before (the bare script path), from this install or another: an absolute <x>/bin/statusline.mjs
+ * that sits beside that install's CLI (either name, src/brand.ts), or whose install is gone (it moved, or a
+ * brew upgrade removed its Cellar). Another script that happens to be called bin/statusline.mjs is the user's own,
+ * and so is a command with anything else around the script.
+ */
+function ourStatusLine(command: unknown, wanted: string): boolean {
+  if (typeof command !== 'string') return false;
+  if (command === wanted) return true;
+  // The older form is the bare absolute path, whatever characters it has: the old setup wrote it as it was and never parsed it.
+  const words = path.isAbsolute(command) ? [command] : shellWords(command);
+  if (words === null || words.length > 2) return false;
+  const script = words[words.length - 1]!;
+  if (words.length === 2 && !isNodeFile(words[0]!)) return false;
+  if (!path.isAbsolute(script) || path.basename(script) !== 'statusline.mjs' || path.basename(path.dirname(script)) !== 'bin') return false;
+  return existsSync(path.join(path.dirname(script), CLI_FILE)) || !existsSync(script);
+}
+
+/** Whether `bin/<cli>` of `file` belongs to a Bulbboard package (clone, brew, npm): its package.json names it. */
+function inBulbboardPackage(file: string): boolean {
+  try {
+    const pkg: unknown = JSON.parse(readFileSync(path.join(path.dirname(file), '..', 'package.json'), 'utf8'));
+    return isRecord(pkg) && typeof pkg.name === 'string' && pkg.name === CLI;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `existing`, where the command link points, is Bulbboard's: the CLI to save, or a CLI of ours
+ * that is gone (the clone moved, brew upgraded), or one in another existing Bulbboard package (a clone that
+ * is now a brew install: the link is moved, not left behind). A CLI file in a folder that has no Bulbboard
+ * package.json is somebody else's.
+ */
+function ourLink(existing: string, link: string, target: string): 'current' | 'stale' | 'foreign' {
+  if (existing === target) return 'current';
+  const named = path.resolve(path.dirname(link), existing);
+  if (!isCliFile(named)) return 'foreign';
+  return !existsSync(named) || inBulbboardPackage(named) ? 'stale' : 'foreign';
+}
+
+async function readClaudeSettings(file: string): Promise<Record<string, unknown> | 'unreadable'> {
+  const text = await readText(file);
+  if (text === null) return {};
+  try {
+    const raw: unknown = JSON.parse(text);
+    return isRecord(raw) ? raw : 'unreadable';
+  } catch {
+    return 'unreadable';
+  }
+}
+
+/**
+ * The copy of a file of the user's that setup keeps: <file>.before-bulbboard. A copy already there is the
+ * original and must not be replaced by a copy of a file setup changed since.
+ */
+async function backupOf(file: string): Promise<{ file: string; exists: boolean }> {
+  const backup = `${file}${BACKUP_SUFFIX}`;
+  return { file: backup, exists: (await readText(backup)) !== null };
+}
+
+/** Keeps a copy of `file` the first time setup changes it (backupOf). */
+async function keepCopy(file: string): Promise<void> {
+  const backup = await backupOf(file);
+  const original = await readText(file);
+  if (original !== null && !backup.exists) await writeFile(backup.file, original, { mode: 0o600 });
+}
+
+/** Rewrites a file of the user's, keeping a copy of it as <file>.before-bulbboard the first time. */
+async function writeWithCopy(file: string, text: string): Promise<void> {
+  await keepCopy(file);
+  await writeFile(file, text);
+}
+
+/** Writes Claude Code's settings with one key changed, keeping a copy of the original the first time. */
+async function writeClaudeSettings(file: string, settings: Record<string, unknown>): Promise<void> {
+  await keepCopy(file);
+  await writeAtomically(file, `${JSON.stringify(settings, null, 2)}\n`, 0o600);
+}
+
+/** What setup saves outside the package for this install, or why it cannot (kind npx: nothing there stays). */
+type Stable = { ok: true; info: InstallInfo; cli: CliPair; root: string } | { ok: false; reason: string };
+
+/**
+ * The stable pair for `ctx` (installInfo: opt paths for Homebrew, never /Cellar/): the node and
+ * `<stableRoot>/bin/bulbboard.mjs` that every path written outside the package uses. For npx there is
+ * none, and `what` says what is therefore not written.
+ */
+function stableOf(ctx: Pick<InstallContext, 'projectRoot' | 'node' | 'info'>, what: string): Stable {
+  const info = ctx.info ?? installInfo({ root: ctx.projectRoot, execPath: ctx.node });
+  if (info.stableRoot === null || info.node === null || info.script === null) {
+    return {
+      ok: false,
+      reason:
+        `Not written: Bulbboard runs from npx, whose cache is deleted without notice, so ${what} would stop working. ` +
+        `Install it for good (npm i -g bulbboard, or brew install foxpixelhq/tap/bulbboard) and run bulbboard setup.`,
+    };
+  }
+  return { ok: true, info, cli: { node: info.node, script: info.script }, root: info.stableRoot };
+}
+
+/** " Your node (v24.11.0 from nvm) is pinned to that version…" when node comes from a version manager; '' otherwise. */
+const pinnedNote = (info: InstallInfo): string =>
+  info.pinnedNode
+    ? ` Your node (${info.pinnedNode.version} from ${info.pinnedNode.manager}) is pinned to that version: after you change versions, run setup again.`
+    : '';
+
+/** What the login item starts: the stable root and node (src/platform/types.ts LoginTarget). */
+const loginTargetOf = (stable: Stable & { ok: true }, env: NodeJS.ProcessEnv): LoginTarget => ({ projectRoot: stable.root, node: stable.cli.node, env });
+
+/** The LaunchAgent's text (src/platform/darwin.ts) for this install's stable node and script; throws for npx, which has none. */
+export const launchAgentPlist = (ctx: Pick<InstallContext, 'projectRoot' | 'env' | 'node' | 'info'>): string => {
+  const stable = stableOf(ctx, 'start at login');
+  if (!stable.ok) throw new Error(stable.reason);
+  return darwinLaunchAgentPlist(loginTargetOf(stable, ctx.env));
+};
+
+/** ctx.exec as a Runner (launchctl and the app's build go through it, so tests pass a recorder). */
+function runnerOf(ctx: Pick<InstallContext, 'exec'>): Runner {
+  return async (command, args) => ({ ...(await ctx.exec(command, args)), timedOut: false, spawnError: null, durationMs: 0, truncated: false });
+}
+
+/** The platform setup and the settings dialog act on: ctx.os, its commands through ctx.exec when given. */
+function platformOf(ctx: Pick<InstallContext, 'home' | 'env'> & Partial<Pick<InstallContext, 'os' | 'exec' | 'uid' | 'platform'>>): Platform {
+  if (ctx.platform) return ctx.platform;
+  const runner: Runner | undefined = ctx.exec ? runnerOf({ exec: ctx.exec }) : undefined;
+  return platformFor(ctx.os ?? process.platform, {
+    home: ctx.home,
+    env: ctx.env,
+    ...(runner ? { run: runner } : {}),
+    ...(ctx.uid === undefined ? {} : { uid: ctx.uid }),
+  });
+}
+
+/**
+ * Start at login, from the settings dialog: writes or removes the LaunchAgent, and nothing else. The
+ * server that answers the page is this one, so launchctl is left alone: bootstrap would start a second
+ * server beside it, and bootout of the login item would stop it. The change takes effect at the next
+ * login; the Mac app's Quit (Stop everything) or a logout stops the server that runs now.
+ */
+export async function setStartAtLogin(
+  ctx: Pick<InstallContext, 'home' | 'projectRoot' | 'env' | 'node'> & Partial<Pick<InstallContext, 'os' | 'exec' | 'uid' | 'platform' | 'info'>>,
+  on: boolean,
+): Promise<{ ok: true; message: string } | { ok: false; code: 'invalid' | 'failed'; message: string }> {
+  const platform = platformOf(ctx);
+  const login = platform.startAtLogin;
+  if (!login) return { ok: false, code: 'invalid', message: platform.noStartAtLogin ?? 'Start at login is not available here.' };
+  const current = await readText(login.file);
+  if (!on) {
+    if (!login.status().on) return { ok: true, message: 'Bulbboard already does not start at login.' };
+    const problem = await login.disable();
+    if (problem) return { ok: false, code: 'failed', message: problem };
+    return { ok: true, message: 'Bulbboard no longer starts at login. The server keeps running until you stop it or log out.' };
+  }
+  const stable = stableOf(ctx, 'start at login');
+  if (!stable.ok) return { ok: false, code: 'invalid', message: stable.reason };
+  const target = loginTargetOf(stable, ctx.env);
+  if (login.status().on && current === login.text(target)) return { ok: true, message: 'Bulbboard already starts at login.' };
+  const problem = await login.enable(target);
+  if (problem) return { ok: false, code: 'failed', message: problem };
+  return {
+    ok: true,
+    message: `Bulbboard's server starts at your next login, from ${target.projectRoot}. Its log is ${path.join(appPaths(ctx.env).dir, 'server.log')}.`,
+  };
+}
+
+/**
+ * The pid of Bulbboard's own login item when it is what listens on `port`: the service manager has it
+ * running and the listener on the port is that very process. Null when anything else holds the port or
+ * it cannot be told (no lsof): such a server is left alone.
+ */
+async function ownLoginItem(ctx: InstallContext, login: StartAtLogin, port: number): Promise<number | null> {
+  const service = await login.service(10_000);
+  if (!service.loaded || service.pid === null) return null;
+  const lsof = platformOf(ctx).os === 'darwin' ? LSOF_FIXED : lsofPath(ctx.env);
+  if (lsof === null) return null;
+  const listening = await ctx.exec(lsof, ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']);
+  return listening.code === 0 && listening.stdout.split(/\s+/).includes(String(service.pid)) ? service.pid : null;
+}
+
+/** The Mac app step: build it into ~/Applications, or say why not (no Swift compiler, npx) or that it is current. */
+async function appStep(ctx: InstallContext): Promise<Step> {
+  const bundle = appBundle(ctx.home);
+  const label = 'Mac app';
+  const stable = stableOf(ctx, 'the Mac app');
+  if (!stable.ok) return { id: 'app', label, detail: stable.reason };
+  if (!findSwiftc(ctx.env)) return { id: 'app', label, detail: `Skipped: swiftc is not on your PATH. ${SWIFTC_ADVICE}` };
+  const state = await appState(ctx.home, stable.root);
+  if (state.installed && !state.stale) return { id: 'app', label, detail: `${bundle} is up to date.` };
+  return {
+    id: 'app', label,
+    detail: state.installed
+      ? `Rebuild ${bundle}: it was built from another mac/Bulbboard.swift than this install has. About 20 s with swiftc, nothing is downloaded. Quit the app first, and open it again afterwards.`
+      : `Build ${bundle} from mac/Bulbboard.swift with swiftc: a window with the page and a lamp on the menu bar. About 20 s, nothing is downloaded.`,
+    apply: async () => {
+      const built = await buildApp({ home: ctx.home, root: ctx.projectRoot, stableRoot: stable.root, env: ctx.env, run: runnerOf(ctx), os: 'darwin' });
+      if (!built.ok) throw new Error(built.message);
+    },
+  };
+}
+
+/** Everything `npm run setup` would do, in order. Nothing is changed until a step's apply runs. */
+export async function planInstall(ctx: InstallContext, options: InstallOptions): Promise<Step[]> {
+  const steps: Step[] = [];
+  const app = appPaths(ctx.env);
+  const claude = setupPaths(ctx.home);
+
+  // Settings: only when there is no file yet, so a re-run never overwrites your choices.
+  const settingsText = await readText(app.settings);
+  if (settingsText === null) {
+    const existing: string[] = [];
+    for (const folder of REPO_FOLDERS) if (await isDir(path.join(ctx.home, folder))) existing.push(path.join(ctx.home, folder));
+    const roots = proposeRoots(ctx.home, existing, existing.slice(0, 3));
+    const initial: Record<string, unknown> = {};
+    if (roots.length) initial.roots = roots.map((p) => tildeIn(ctx.home, p));
+    if (ctx.gitName && SETTINGS.operatorName.pattern.test(ctx.gitName)) initial.operatorName = ctx.gitName;
+    steps.push({
+      id: 'settings', label: 'Settings',
+      detail: `Create ${app.settings} with ${Object.keys(initial).length ? JSON.stringify(initial) : 'the defaults'}. Change them on the page later.${await folderWarning(ctx, roots)}`,
+      apply: () => writeAtomically(app.settings, `${JSON.stringify(initial, null, 2)}\n`, 0o600),
+    });
+  } else {
+    let roots: string[] = [...SETTINGS.roots.default];
+    try {
+      const saved: unknown = JSON.parse(settingsText);
+      if (isRecord(saved) && Array.isArray(saved.roots)) roots = saved.roots.filter((r): r is string => typeof r === 'string');
+    } catch {
+      // Unreadable: the server reports it; the defaults are what it falls back to.
+    }
+    steps.push({ id: 'settings', label: 'Settings', detail: `${app.settings} exists, left as is.${await folderWarning(ctx, roots.map((r) => expandIn(ctx.home, r)))}` });
+  }
+
+  // Skills turned off on the Agents page stay off: setup neither copies nor replaces them (src/builtinSkills.ts).
+  const turnedOff = await readTurnedOff(app.settings);
+  const parkOff = turnedOff.includes(PARK_FINDING);
+
+  if (options.skill) {
+    const park = await shippedSkill(ctx, PARK_FINDING);
+    const step = (detail: string, apply?: () => Promise<void>): Step => ({ id: 'skill', label: 'Findings skill', detail, ...(apply ? { apply } : {}) });
+    steps.push(
+      parkOff
+        ? step(`${PARK_FINDING} is turned off on the Agents page, so setup leaves it out. Turn it on there to have it copied again.`)
+        : park === null || park.state === 'current'
+          ? step(`${claude.skill} is up to date.`)
+          : park.state === 'foreign'
+            ? step(foreignNote([park.target]))
+            : step(`${park.state === 'none' ? 'Copy' : 'Update'} ${PARK_FINDING} to ${park.target}.`, () => copyIfStillOurs(park)),
+    );
+    const memory = (await readText(claude.claudeMd)) ?? '';
+    steps.push(
+      memory.includes(PARK_FINDING)
+        ? { id: 'claude-md', label: 'CLAUDE.md', detail: `${claude.claudeMd} already mentions ${PARK_FINDING}.` }
+        : parkOff
+          ? { id: 'claude-md', label: 'CLAUDE.md', detail: `${PARK_FINDING} is turned off, so no line about it is added to CLAUDE.md.` }
+          : {
+              id: 'claude-md', label: 'CLAUDE.md',
+              detail: `Add one line to ${claude.claudeMd}: "${CLAUDE_MD_LINE.slice(2, 70)}…"`,
+              apply: () => appendLines(claude.claudeMd, `${CLAUDE_MD_LINE}\n`),
+            },
+    );
+  }
+
+  if (options.skill) {
+    const shipped = await councilSkills(ctx);
+    const on = shipped.filter((k) => !turnedOff.includes(k.name));
+    const left = shipped.filter((k) => turnedOff.includes(k.name)).map((k) => k.name);
+    const foreign = on.filter((k) => k.state === 'foreign');
+    const skills = on.filter((k) => k.state !== 'foreign');
+    const todo = skills.filter((k) => k.state !== 'current');
+    const where = path.join(ctx.home, '.claude', 'skills');
+    const said = (list: Array<{ name: string }>) => (list.length < 3 ? list.map((k) => k.name).join(' and ') : `${list.slice(0, -1).map((k) => k.name).join(', ')} and ${list.at(-1)!.name}`);
+    const leftOut = left.length ? ` ${left.join(' and ')} ${left.length === 1 ? 'is' : 'are'} turned off on the Agents page, so setup leaves ${left.length === 1 ? 'it' : 'them'} out.` : '';
+    const notOurs = foreign.length ? ` ${foreignNote(foreign.map((k) => k.target))}` : '';
+    const copy = todo.filter((k) => k.state === 'none');
+    const update = todo.filter((k) => k.state === 'ours');
+    steps.push(
+      todo.length === 0
+        ? { id: 'council-skills', label: 'Council skills', detail: `${skills.length ? `${said(skills)} in ${where} ${skills.length === 1 ? 'is' : 'are'} up to date.` : 'None to copy.'}${notOurs}${leftOut}` }
+        : {
+            id: 'council-skills',
+            label: 'Council skills',
+            detail: `${[copy.length ? `Copy ${said(copy)}` : '', update.length ? `Update ${said(update)}` : ''].filter(Boolean).join('; ')} ${copy.length ? 'to' : 'in'} ${where}, so every session can start a council review or analysis, and the orchestrator can clean up the backlog.${notOurs}${leftOut}`,
+            apply: async () => {
+              for (const k of todo) await copyIfStillOurs(k);
+            },
+          },
+    );
+  }
+
+  const guardrailStable = stableOf(ctx, 'the guardrail line');
+  if (options.guardrails && !guardrailStable.ok) {
+    steps.push({ id: 'guardrails', label: 'Guardrails', detail: guardrailStable.reason });
+  } else if (options.guardrails && guardrailStable.ok) {
+    const memory = (await readText(claude.claudeMd)) ?? '';
+    const cli = guardrailStable.cli;
+    const plan = planGuardrailLines(memory, cli, app.guardrailsMarkdown);
+    const left = editedNote(plan.edited);
+    if (plan.rewrite) {
+      // A clone that moved, a brew install, or an older line: only the lines Bulbboard wrote change, in
+      // place, to this install's node and CLI and today's names. A copy of the file is kept once.
+      steps.push({
+        id: 'guardrails', label: 'Guardrails',
+        detail:
+          `Repoint the guardrail lines Bulbboard wrote in ${claude.claudeMd} (${plan.rewrite}) at ${quotedPair(cli)} guardrail and @${app.guardrailsMarkdown}, ` +
+          `leaving every other line; a copy of the file is kept as ${path.basename((await backupOf(claude.claudeMd)).file)}.${left}`,
+        apply: async () => {
+          const again = planGuardrailLines((await readText(claude.claudeMd)) ?? '', cli, app.guardrailsMarkdown);
+          if (again.next !== null) await writeWithCopy(claude.claudeMd, again.next);
+        },
+      });
+    } else if (plan.next !== null) {
+      steps.push({
+        id: 'guardrails', label: 'Guardrails',
+        detail:
+          `Add ${plan.added.length === 2 ? 'two lines' : 'one line'} to ${claude.claudeMd}: ` +
+          `${plan.added.map((line) => (line.startsWith('@') ? line : 'how to record a guardrail')).join(', and ')}, so new sessions start with the active guardrails.${left}`,
+        apply: () => appendLines(claude.claudeMd, plan.added.map((line) => `${line}\n`).join('')),
+      });
+    } else {
+      steps.push({ id: 'guardrails', label: 'Guardrails', detail: `${claude.claudeMd} already imports the guardrails.${left}` });
+    }
+  }
+
+  const statusStable = stableOf(ctx, 'the status line');
+  if (options.statusLine && !statusStable.ok) {
+    steps.push({ id: 'statusline', label: 'Status line', detail: statusStable.reason });
+  } else if (options.statusLine && statusStable.ok) {
+    const settings = await readClaudeSettings(claude.claudeSettings);
+    const command = statusLineCommand(statusStable.cli);
+    const current = settings === 'unreadable' ? undefined : isRecord(settings.statusLine) ? settings.statusLine.command : undefined;
+    if (settings === 'unreadable') {
+      steps.push({ id: 'statusline', label: 'Status line', detail: `${claude.claudeSettings} is not valid JSON; left alone. Plan usage stays unknown.` });
+    } else if (current === command) {
+      steps.push({ id: 'statusline', label: 'Status line', detail: 'Bulbboard’s status line is set.' });
+    } else if (current !== undefined && !ourStatusLine(current, command)) {
+      steps.push({
+        id: 'statusline', label: 'Status line',
+        detail: `You have your own status line, so it is kept. For plan usage, have it also pipe its input to ${command}.`,
+      });
+    } else {
+      steps.push({
+        id: 'statusline', label: 'Status line',
+        detail: `${current === undefined ? 'Set' : `Repoint (it names ${String(current)}, an older form or another install)`} statusLine in ${claude.claudeSettings} to ${command} (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}).`,
+        apply: async () => {
+          const fresh = await readClaudeSettings(claude.claudeSettings);
+          if (fresh === 'unreadable') throw new Error(`${claude.claudeSettings} became unreadable`);
+          // Ours already (an older form, a moved clone, another install): keep what else is in it, such as padding.
+          const before = isRecord(fresh.statusLine) ? fresh.statusLine : {};
+          await writeClaudeSettings(claude.claudeSettings, { ...fresh, statusLine: { ...before, type: 'command', command, refreshInterval: 30 } });
+        },
+      });
+    }
+  }
+
+  const cliStable = stableOf(ctx, 'the command link');
+  if (options.cli && !cliStable.ok) {
+    steps.push({ id: 'cli', label: 'Command', detail: cliStable.reason });
+  } else if (options.cli && cliStable.ok) {
+    const bin = path.join(ctx.home, '.local', 'bin');
+    const link = path.join(bin, CLI);
+    const target = cliStable.cli.script;
+    const onPath = (ctx.env.PATH ?? '').split(':').includes(bin);
+    let existing: string | null = null;
+    try {
+      existing = await readlink(link);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') existing = 'not a link';
+    }
+    const owner = existing === null ? null : ourLink(existing, link, target);
+    if (owner === 'current') steps.push({ id: 'cli', label: 'Command', detail: `${link} is set.` });
+    else if (owner === 'foreign') steps.push({ id: 'cli', label: 'Command', detail: `${link} exists and is not Bulbboard's; left alone.` });
+    else if (owner === 'stale') {
+      steps.push({
+        id: 'cli', label: 'Command',
+        detail: !existsSync(path.resolve(bin, existing!))
+          ? `${link} points at ${existing}, which is gone (the clone moved, or brew upgraded); link it to ${target}.`
+          : `${link} points at ${existing}, another Bulbboard install (a clone moved to brew or npm, or the other way); repoint it to ${target}.`,
+        apply: async () => {
+          await rm(link, { force: true });
+          await symlink(target, link);
+        },
+      });
+    } else {
+      steps.push({
+        id: 'cli', label: 'Command',
+        detail: `Link ${link} to bin/${CLI}.mjs.${onPath ? '' : ` ${bin} is not on your PATH; add it to use "${CLI}" in a terminal.`}`,
+        apply: async () => {
+          await mkdir(bin, { recursive: true });
+          await symlink(target, link);
+        },
+      });
+    }
+  }
+
+  // The kind, node and root this setup ran with, for the Mac app: it starts the server without a terminal, so
+  // it cannot know where an nvm node or a moved clone is. The stable pair (opt for Homebrew, never /Cellar/);
+  // a new setup run after an upgrade or a move sets it. An entry of the older form ({node, root}, no kind) is
+  // written again once, in this form.
+  const runtimeStable = stableOf(ctx, 'the Mac app’s record');
+  if (!runtimeStable.ok) {
+    steps.push({ id: 'runtime', label: 'Runtime', detail: runtimeStable.reason });
+  } else {
+    const want = { kind: runtimeStable.info.kind, node: runtimeStable.cli.node, root: runtimeStable.root };
+    let saved: unknown = null;
+    try {
+      saved = JSON.parse((await readText(app.runtime)) ?? 'null');
+    } catch {
+      // Unreadable: written again.
+    }
+    const pinned = pinnedNote(runtimeStable.info);
+    steps.push(
+      isRecord(saved) && saved.kind === want.kind && saved.node === want.node && saved.root === want.root
+        ? { id: 'runtime', label: 'Runtime', detail: `${app.runtime} names this node and install.${pinned}` }
+        : {
+            id: 'runtime', label: 'Runtime',
+            detail: `Remember ${want.kind} install ${want.root} with ${want.node} in ${app.runtime}: the Mac app starts the server with them, and finds an install that moved.${pinned}`,
+            apply: () => writeAtomically(app.runtime, `${JSON.stringify(want, null, 2)}\n`, 0o600),
+          },
+    );
+  }
+
+  const login = options.login ? platformOf(ctx).startAtLogin : null;
+  const loginStable = stableOf(ctx, 'start at login');
+  if (login && !loginStable.ok) {
+    steps.push({ id: 'login', label: 'Start at login', detail: loginStable.reason });
+  } else if (login && loginStable.ok) {
+    const target = loginTargetOf(loginStable, ctx.env);
+    const text = login.text(target);
+    const current = await readText(login.file);
+    if (current === text && login.status().on) {
+      steps.push({ id: 'login', label: 'Start at login', detail: `${login.file} is up to date.` });
+    } else {
+      const settingsPort = Number((JSON.parse((await readText(app.settings)) ?? '{}') as { port?: unknown }).port) || SETTINGS.port.default;
+      const busy = await ctx.portBusy(settingsPort);
+      // Checked before anything is stopped: a busy port that is our own job's is no reason to leave it down.
+      const ownPid = busy ? await ownLoginItem(ctx, login, settingsPort) : null;
+      if (ownPid !== null) {
+        const restart = options.restartLogin === true;
+        steps.push({
+          id: 'login', label: 'Start at login',
+          detail: restart
+            ? `Port ${settingsPort} is held by Bulbboard's own login item (pid ${ownPid}). Write ${login.file}, then ${login.manager} stops it and starts it again from the new file: Bulbboard is down for a few seconds. Logs go to ${path.join(app.dir, 'server.log')}.`
+            : `Port ${settingsPort} is held by Bulbboard's own login item (pid ${ownPid}), which keeps running. Write ${login.file}; it is used the next time the login item starts. In a terminal, bulbboard setup restarts it.`,
+          apply: () => login.install(target, { start: restart, replace: restart }),
+        });
+      } else {
+        steps.push({
+          id: 'login', label: 'Start at login',
+          detail: busy
+            ? `Write ${login.file}. Port ${settingsPort} is in use (npm start?), so it is not started now: stop that server, then run ${login.startCommand}.`
+            : `Write ${login.file} and start Bulbboard with ${login.manager}. Logs go to ${path.join(app.dir, 'server.log')}.`,
+          apply: () => login.install(target, { start: !busy, replace: current !== null }),
+        });
+      }
+    }
+  }
+
+  if (options.app && platformOf(ctx).os === 'darwin') steps.push(await appStep(ctx));
+
+  // Claude Code's trust for Bulbboard's own two folders, as its trust prompt would give it (src/trust.ts):
+  // the orchestrator and reviews start there. No other folder; repos are trusted on the page.
+  const trust = await ownFolderTrust([app.orchestrator, app.reviews], { home: ctx.home, env: ctx.env, backupDir: path.join(app.dir, 'trust-backups') });
+  steps.push({ id: 'trust', label: 'Folder trust', detail: trust.detail, ...(trust.apply ? { apply: trust.apply } : {}) });
+  return steps;
+}
+
+/** What `npm run setup -- --remove` takes back. Findings, settings and the token are always kept. */
+export async function planRemove(ctx: InstallContext): Promise<Step[]> {
+  const steps: Step[] = [];
+  const claude = setupPaths(ctx.home);
+
+  const login = platformOf(ctx).startAtLogin;
+  if (login && (await readText(login.status().file)) !== null) {
+    steps.push({
+      id: 'login', label: 'Start at login',
+      detail: login.manager === 'launchctl' ? `Stop Bulbboard's LaunchAgent and remove ${login.status().file}.` : `Stop Bulbboard's login item and remove ${login.status().file}.`,
+      apply: () => login.uninstall(),
+    });
+  }
+
+  if ((await builtFrom(appBundle(ctx.home))) !== null) {
+    steps.push({
+      id: 'app', label: 'Mac app',
+      detail: `Remove ${appBundle(ctx.home)}. Quit the app first if it is open: it keeps running until you do. Its settings stay.`,
+      apply: async () => {
+        await removeApp(ctx.home);
+      },
+    });
+  }
+
+  const settings = await readClaudeSettings(claude.claudeSettings);
+  // What --remove recognises as ours is the same as setup's, in both forms; for npx (nothing stable) the running pair stands in.
+  const mine: CliPair = (() => {
+    const stable = stableOf(ctx, '');
+    return stable.ok ? stable.cli : { node: ctx.node, script: cliFile(ctx.projectRoot) };
+  })();
+  if (settings !== 'unreadable' && isRecord(settings.statusLine) && ourStatusLine(settings.statusLine.command, statusLineCommand(mine))) {
+    steps.push({
+      id: 'statusline', label: 'Status line',
+      detail: `Remove Bulbboard's statusLine from ${claude.claudeSettings}.`,
+      apply: async () => {
+        const fresh = await readClaudeSettings(claude.claudeSettings);
+        if (fresh === 'unreadable') return;
+        const { statusLine: _ours, ...rest } = fresh;
+        await writeClaudeSettings(claude.claudeSettings, rest);
+      },
+    });
+  }
+
+  // A skill you edited is yours now, as is one Bulbboard did not write: only a copy of ours, unedited, goes.
+  const mineToRemove = (k: { state: string } | null) => k !== null && (k.state === 'current' || k.state === 'ours');
+  const park = await shippedSkill(ctx, PARK_FINDING);
+  if (park && mineToRemove(park)) {
+    steps.push({ id: 'skill', label: 'Findings skill', detail: `Remove ${park.target}.`, apply: () => rm(park.target, { recursive: true }) });
+  }
+
+  const ourCouncil = (await councilSkills(ctx)).filter(mineToRemove);
+  if (ourCouncil.length) {
+    steps.push({
+      id: 'council-skills',
+      label: 'Council skills',
+      detail: `Remove ${ourCouncil.map((k) => k.target).join(' and ')}.`,
+      apply: async () => {
+        for (const k of ourCouncil) await rm(k.target, { recursive: true });
+      },
+    });
+  }
+
+  // The two lines Bulbboard wrote, from whichever clone wrote them; no other line. One edited by hand stays.
+  const markdown = appPaths(ctx.env).guardrailsMarkdown;
+  const writtenBySetup = (line: string) => line === `@${markdown}` || guardrailLinePath(line) !== null;
+  const claudeMdText = (await readText(claude.claudeMd)) ?? '';
+  const left = editedNote(editedGuardrailLines(claudeMdText, markdown), 'remove');
+  if (claudeMdText.split('\n').some(writtenBySetup)) {
+    steps.push({
+      id: 'guardrails', label: 'Guardrails',
+      detail: `Remove the guardrail lines from ${claude.claudeMd}. The guardrails stay in ${appPaths(ctx.env).guardrails}.${left}`,
+      apply: async () => {
+        const current = (await readText(claude.claudeMd)) ?? '';
+        await writeFile(claude.claudeMd, current.split('\n').filter((line) => !writtenBySetup(line)).join('\n'));
+      },
+    });
+  } else if (left) {
+    steps.push({ id: 'guardrails', label: 'Guardrails', detail: `Nothing Bulbboard wrote is left in ${claude.claudeMd}.${left}` });
+  }
+
+  const memory = await readText(claude.claudeMd);
+  if (memory?.includes(CLAUDE_MD_LINE)) {
+    steps.push({
+      id: 'claude-md', label: 'CLAUDE.md',
+      detail: `Remove the ${PARK_FINDING} line from ${claude.claudeMd}.`,
+      apply: async () => {
+        const current = (await readText(claude.claudeMd)) ?? '';
+        await writeFile(claude.claudeMd, current.replace(`${CLAUDE_MD_LINE}\n`, '').replace(CLAUDE_MD_LINE, ''));
+      },
+    });
+  }
+
+  const link = path.join(ctx.home, '.local', 'bin', CLI);
+  try {
+    if (ourLink(await readlink(link), link, mine.script) !== 'foreign') {
+      steps.push({ id: 'cli', label: 'Command', detail: `Remove the link ${link}.`, apply: () => rm(link) });
+    }
+  } catch {
+    // No link.
+  }
+
+  const app = appPaths(ctx.env);
+  if ((await readText(app.runtime)) !== null) {
+    steps.push({ id: 'runtime', label: 'Runtime', detail: `Remove ${app.runtime}, where the Mac app finds node and the clone.`, apply: () => rm(app.runtime, { force: true }) });
+  }
+  const kept = (await readdir(app.dir).catch(() => [])).length ? ` ${app.dir} (settings, token, usage readings) is kept too.` : '';
+  steps.push({ id: 'kept', label: 'Kept', detail: `Findings stay in ~/.claude/findings.${kept}` });
+  return steps;
+}

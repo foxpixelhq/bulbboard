@@ -1,0 +1,37 @@
+[
+  {
+    "name": "reads the text back whole, in UTF-8, as the script does",
+    "os": "linux",
+    "reason": "test/notify.test.ts: drives osascript, which exists on macOS only"
+  },
+  {
+    "name": "checks iCloud state only every 10 minutes",
+    "os": "linux",
+    "reason": "test/repos.test.ts: find -flags +dataless is macOS only (iCloud's evicted files)"
+  },
+  {
+    "name": "on macOS, finds an ACL chmod +a gave without changing the mode bits",
+    "os": "linux",
+    "reason": "test/modules.test.ts: chmod +a (ACLs) is macOS only"
+  },
+  {
+    "name": "heavy-run slots (macOS file locks)",
+    "os": "linux",
+    "reason": "test/heavyRun.test.ts: open(2) takes a flock (O_EXLOCK) only on macOS; heavy-run has no Linux port yet; remove when heavy-run gets a Linux lock port"
+  },
+  {
+    "name": "bulbboard heavy-run with real processes",
+    "os": "linux",
+    "reason": "test/heavyRunCli.test.ts: heavy-run needs macOS file locks; it has no Linux port yet; remove when heavy-run gets a Linux lock port"
+  },
+  {
+    "name": "finds the app for http links on this Mac without a prompt, opening nothing",
+    "os": "linux",
+    "reason": "test/launch.test.ts: the default app for http links is read from macOS's Launch Services"
+  },
+  {
+    "name": "is drawn in whole points and centred, at 1x and 2x, on a light and a dark bar",
+    "os": "linux",
+    "reason": "test/menubar.test.ts: draws the Mac app's lamp with AppKit, which exists on macOS only"
+  }
+]

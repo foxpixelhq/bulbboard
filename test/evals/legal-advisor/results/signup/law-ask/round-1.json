@@ -1,0 +1,11 @@
+{"questions": [
+{"topic": "gdpr-information", "jurisdiction": "EU", "instrument": "gdpr"},
+{"topic": "gdpr-legal-basis", "jurisdiction": "EU", "instrument": "gdpr"},
+{"topic": "gdpr-retention", "jurisdiction": "EU", "instrument": "gdpr"},
+{"topic": "gdpr-processors", "jurisdiction": "EU", "instrument": "gdpr"},
+{"topic": "gdpr-transfers", "jurisdiction": "EU", "instrument": "gdpr"},
+{"topic": "eprivacy-cookies", "jurisdiction": "EU", "instrument": "eprivacy"},
+{"topic": "eprivacy-cookies", "jurisdiction": "PL", "instrument": "electronic-communications-law"},
+{"topic": "operator-identification", "jurisdiction": "PL", "instrument": "e-services-act"},
+{"topic": "terms-of-service", "jurisdiction": "PL", "instrument": "e-services-act"}
+]}

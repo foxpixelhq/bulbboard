@@ -1,0 +1,28 @@
+name: Bug report
+description: Something Bulbboard shows or does wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      placeholder: "1. Start a background session in …\n2. …"
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `claude --version`, `node --version`, and the macOS version. `bulbboard checkup` helps too.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Leave out tokens, paths you would rather keep private, and anything from your sessions you would not post publicly.
+      render: text

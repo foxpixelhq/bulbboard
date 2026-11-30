@@ -1,0 +1,18 @@
+# Changelog
+
+What changed in each version of Bulbboard, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Each version is a tag `vX.Y.Z` on `main`; how to release
+one and how the page updates to it is in [docs/updates.md](docs/updates.md).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-30
+
+The first public release. Before it, Bulbboard was developed in a private repository through 227 releases, from
+0.1.0 (2026-10-30) to 0.99.4 (2026-11-30); this file starts here.
+
+### Added
+
+- Everything [README.md](README.md) describes: the page of every Claude Code session on one machine, the
+  orchestrator, council reviews and analyses, guardrails, the `bulbboard` command and the Mac app.

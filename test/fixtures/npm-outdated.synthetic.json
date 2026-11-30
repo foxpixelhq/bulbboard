@@ -1,0 +1,31 @@
+{
+  "left-pad": {
+    "wanted": "1.3.0",
+    "latest": "1.3.0",
+    "dependent": "web-app",
+    "location": ""
+  },
+  "zod": [
+    {
+      "current": "3.22.4",
+      "wanted": "3.25.0",
+      "latest": "4.1.0",
+      "dependent": "web-app",
+      "location": "/Users/dev/code/web-app/node_modules/zod"
+    },
+    {
+      "current": "3.25.0",
+      "wanted": "3.25.0",
+      "latest": "4.1.0",
+      "dependent": "ui",
+      "location": "/Users/dev/code/web-app/packages/ui/node_modules/zod"
+    }
+  ],
+  "my-fork": {
+    "current": "1.0.0",
+    "wanted": "git",
+    "latest": "git",
+    "dependent": "web-app",
+    "location": "/Users/dev/code/web-app/node_modules/my-fork"
+  }
+}

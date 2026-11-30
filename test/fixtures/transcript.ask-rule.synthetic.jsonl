@@ -1,0 +1,10 @@
+{"type": "custom-title", "customTitle": "fixture-ada-push-gate", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "agent-name", "agentName": "fixture-ada-push-gate", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "permission-mode", "permissionMode": "auto", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"parentUuid": null, "attachment": {"type": "hook_success"}, "type": "attachment", "uuid": "a1", "timestamp": "2026-11-17T08:29:31.488Z", "isSidechain": false, "cwd": "/Users/ada/code/app", "version": "2.1.326", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"parentUuid": "a1", "type": "user", "message": {"role": "user", "content": "Run exactly this one command: git push /Users/ada/code/push-test.git HEAD:refs/heads/push-gate-test"}, "uuid": "u1", "timestamp": "2026-11-17T08:29:31.582Z", "permissionMode": "auto", "isSidechain": false, "cwd": "/Users/ada/code/app", "version": "2.1.326", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"parentUuid": "u1", "attachment": {"type": "date"}, "type": "attachment", "uuid": "a2", "timestamp": "2026-11-17T08:29:32.637Z", "isSidechain": false, "cwd": "/Users/ada/code/app", "version": "2.1.326", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "last-prompt", "lastPrompt": "Run exactly this one command: git push /Users/ada/code/push-test.git HEAD:refs/heads/push-gate-test", "leafUuid": "a2", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "api-request", "id": "r1", "timestamp": "2026-11-17T08:29:33.018Z", "version": "2.1.326", "querySource": "repl_main_thread", "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "cost-state", "totalCostUSD": 0.005, "modelUsage": {"claude-haiku-5-5": {"inputTokens": 2, "outputTokens": 220}}, "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}
+{"type": "tools-used", "tools": ["Bash"], "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07"}

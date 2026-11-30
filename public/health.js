@@ -1,0 +1,213 @@
+// @ts-check
+// Health's words and lamps (docs/health.md). Every item of Health is one short sentence and at most one action;
+// whatever needs more is in docs/health.md, behind a link. The sentences are built here, from plain data, so a
+// test can read all of them (test/health.test.ts) without a browser. Working services and passing checks show
+// the lamp's Working look, problems Calling, what is off Quiet (docs/lamps.md).
+
+import { REPO_URL } from './brand.js';
+
+/** @import { LampState } from './dom.js' */
+/** @import { KeepAwakeStatus } from '../src/keepAwake.ts' */
+
+/** The longest sentence an item of Health may say, in characters; test/health.test.ts fails on any longer one. */
+export const HEALTH_TEXT_MAX = 100;
+
+export const HEALTH_DOCS = `${REPO_URL}/blob/main/docs/health.md`;
+
+/** The headings of docs/health.md that Health links to; test/health.test.ts holds each to a heading there. */
+export const HEALTH_ANCHORS = ['old-login', 'changed-surface', 'protected-folders', 'wsl', 'mods', 'folder-trust', 'stopped-sessions', 'leftover-processes', 'data-sources', 'setup', 'law-research', 'refused-requests', 'warnings'];
+
+/** @param {string} anchor */
+export const healthDocs = (anchor) => `${HEALTH_DOCS}#${anchor}`;
+
+/**
+ * The lamp state Health draws for a mark (the lamps' rule, as everywhere on the page): Working (busy) only for a session
+ * running now, so a passing check or a connected service is Quiet, a problem Calls (warn, bad), and what is off or
+ * unknown stays Quiet. Health has no session of its own, so the state is the mark's own.
+ * @param {LampState} state ok, warn, bad, off, unknown or any other lamp state
+ * @returns {LampState}
+ */
+export const healthLamp = (state) => state;
+
+/** At most `max` names, then how many more. @param {string[]} list */
+function someNames(list, max = 2) {
+  return list.length > max ? `${list.slice(0, max).join(', ')} and ${list.length - max} more` : list.join(', ');
+}
+
+/** @type {Record<string, string>} */
+const MCP_HINT = {
+  'needs-auth': 'Run /mcp in any Claude Code session to sign in.',
+  failed: 'Run claude mcp get with this name to see why.',
+};
+
+/**
+ * Skills line of Setup: the skills in ~/.claude/skills against the ones this version ships (src/setup.ts, readSkills).
+ * @param {{ stale?: string[], missing?: string[] } | null | undefined} skills
+ * @param {string} [setupCommand]
+ */
+export function skillsItem(skills, setupCommand = 'bulbboard setup') {
+  const stale = skills?.stale ?? [];
+  const missing = skills?.missing ?? [];
+  const label = 'Skills';
+  if (!stale.length && !missing.length) return { ok: true, label, text: 'The skills are the ones this version ships.' };
+  const parts = [...(stale.length ? [`out of date: ${someNames(stale)}`] : []), ...(missing.length ? [`missing: ${someNames(missing)}`] : [])];
+  return { ok: false, label, text: `Skills ${parts.join('; ')}; run ${setupCommand}.` };
+}
+
+/** Whether the person turned the bulbboard-park-finding skill off on the Agents page: setup leaves it and its CLAUDE.md line out. */
+export const parkFindingOff = (/** @type {{ skills?: { off?: string[] } }} */ setup) => Boolean(setup.skills?.off?.includes('bulbboard-park-finding'));
+
+/**
+ * The Start at login line, from what the server reports for this system (state.startAtLogin; src/platform/).
+ * @param {{ startAtLogin?: { file: string, on: boolean } | null, noStartAtLogin?: string | null }} state
+ */
+function loginItem({ startAtLogin, noStartAtLogin }) {
+  const label = 'Start at login';
+  if (!startAtLogin) {
+    // The platform's own reason when it is one short sentence.
+    const short = noStartAtLogin && noStartAtLogin.length <= HEALTH_TEXT_MAX && !/[.!?]\s+\S/.test(noStartAtLogin);
+    return { ok: false, label, text: short ? noStartAtLogin : 'Not available on this system.', unavailable: true };
+  }
+  const how = startAtLogin.file.endsWith('.service') ? 'systemd user unit' : 'LaunchAgent';
+  return { ok: startAtLogin.on, label, text: startAtLogin.on ? `Bulbboard starts when you log in (${how}).` : `Runs only while npm start runs; setup adds a ${how}.` };
+}
+
+/**
+ * What setup has and has not done, one sentence each; also counted on the Health tab.
+ * @param {*} state
+ * @param {(agent: string) => string} product the agent's program as the page names it
+ */
+export function setupItems(state, product) {
+  const { setup, limits } = state;
+  if (!setup) return [];
+  const command = setup.setupCommand ?? 'bulbboard setup';
+  return [
+    { ok: setup.claudeVersion !== null, label: product(setup.agent), text: setup.claudeVersion ?? 'Does not answer: install it and sign in.' },
+    {
+      ok: setup.statusLine === 'bulbboard',
+      label: 'Plan usage',
+      text:
+        setup.statusLine === 'bulbboard'
+          ? 'Read from the status line.'
+          : setup.statusLine === 'other'
+            ? 'Your own status line does not feed it.'
+            : `No status line, so usage is unknown${limits.pauseAt.fiveHour > 0 || limits.pauseAt.sevenDay > 0 ? ' and nothing pauses' : ''}.`,
+    },
+    skillsItem(setup.skills, command),
+    parkFindingOff(setup)
+      ? { ok: true, label: 'Findings', text: 'The bulbboard-park-finding skill is turned off.' }
+      : { ok: setup.skill && setup.claudeMd, label: 'Findings', text: setup.skill && setup.claudeMd ? 'Sessions park findings with a skill.' : `Sessions lack the bulbboard-park-finding skill: run ${command}.` },
+    loginItem(state),
+  ];
+}
+
+/** A server's status as `claude mcp list` words it ("✓ Connected"); what to do about a failed one is its tile's sentence. @param {{ statusText: string }} server */
+export const mcpText = (server) => server.statusText;
+
+/** How a folder's trust stands, in one sentence. @param {*} f @param {(p: string) => string} tilde */
+export function trustText(f, tilde) {
+  if (f.trusted) {
+    if (f.by === 'own') return 'Trusted.';
+    if (f.by === 'repo') return `Trusted with its repo ${tilde(f.from)}.`;
+    return `Trusted by ${tilde(f.from)}.`;
+  }
+  return f.refused ? 'Claude Code starts no session here.' : 'Not trusted.';
+}
+
+/** The sentence under Folder trust when ~/.claude.json cannot be read. @param {string} file @param {(p: string) => string} tilde */
+export const trustErrorText = (file, tilde) => `Cannot read ${tilde(file)}.`;
+
+/** The one sentence a trust confirmation asks, naming the folder or how many. @param {string[]} names */
+export const trustAsk = (names) => (names.length === 1 ? `Trust ${names[0]} so Claude Code runs its hooks and MCP servers?` : `Trust these ${names.length} folders so Claude Code runs their hooks and MCP servers?`);
+
+/**
+ * The line under Claude Code's version: whether every surface Bulbboard reads is as expected.
+ * @param {{ checks: Array<{ ok: boolean | null }> }} report
+ */
+export function claudeLine(report) {
+  const changed = report.checks.filter((c) => c.ok === false).length;
+  return changed ? `${changed} ${changed === 1 ? 'surface' : 'surfaces'} changed.` : 'Every surface Bulbboard reads is as expected.';
+}
+
+/**
+ * The Keep awake panel's one line (the dialog keeps its longer words: awakeNow in awake.js).
+ * @param {KeepAwakeStatus} status state.keepAwake
+ * @param {number} working sessions at work now
+ * @returns {{ lamp: LampState, text: string, detail?: string }}
+ */
+export function awakeLine(status, working = 0) {
+  const tool = status.tool ?? 'caffeinate';
+  const at = (/** @type {number} */ ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (status.problem) return { lamp: 'warn', text: `${tool} could not run.`, detail: status.problem };
+  if (status.mode === 'off') return { lamp: 'off', text: 'Sleep is allowed.' };
+  if (!status.running) return { lamp: 'off', text: 'Nothing holds it awake now.' };
+  if (status.mode !== 'always' && status.stopsAt) return { lamp: 'ok', text: `Awake until ${at(status.stopsAt)} unless a session starts.` };
+  return { lamp: 'ok', text: working > 0 ? 'Awake while sessions work.' : 'Awake.' };
+}
+
+/** @typedef {{ tone: 'bad' | 'warn', title: string, text: string, docs?: string, tip?: string, action?: { label: string, name: string } | null, passing?: boolean, informational?: boolean, word?: string }} HealthTile */
+
+/**
+ * What the Health lamp counts: the tiles that ask the person to act (bad, or warn with something to do), not the ones
+ * that pass by themselves (a check running) or only inform (a folder in iCloud, a WSL note, a listed mod, a warning).
+ * One source with the tiles Health draws, so the lamp and the view cannot drift.
+ * @param {HealthTile[]} tiles
+ * @returns {{ n: number, bad: boolean }}
+ */
+export function healthCount(tiles) {
+  const asking = tiles.filter((t) => !t.passing && !t.informational);
+  return { n: asking.length, bad: asking.some((t) => t.tone === 'bad') };
+}
+
+/**
+ * The problems Health shows as tiles, each one sentence and at most one action (a link to docs/health.md, or a
+ * button the server names). `tone` is bad or warn; `tip` is the long text, kept as a tooltip.
+ * @param {*} state
+ * @param {{ tilde: (p: string) => string, setup: Array<{ ok: boolean, unavailable?: boolean, label: string, text: string }>, untrusted: Array<{ kind: string, folder: string }> }} ctx
+ * @returns {HealthTile[]}
+ */
+export function healthTiles(state, { tilde, setup, untrusted }) {
+  /** @type {HealthTile[]} */
+  const tiles = [];
+  for (const server of state.mcp ?? []) {
+    if (server.health === 'failed' || server.health === 'needs-auth') {
+      tiles.push({ tone: server.health === 'failed' ? 'bad' : 'warn', title: server.name.replace(/^claude\.ai /, ''), text: MCP_HINT[server.health] ?? '' });
+    }
+  }
+  for (const check of state.checkup?.checks.filter((/** @type {{ ok: boolean | null }} */ c) => c.ok === false) ?? []) {
+    tiles.push({ tone: 'bad', title: check.surface, text: check.short ?? 'Claude Code changed something Bulbboard reads.', docs: check.docs ?? 'changed-surface', tip: check.detail });
+  }
+  for (const item of setup.filter((i) => !i.ok && !i.unavailable)) tiles.push({ tone: 'warn', title: item.label, text: item.text, docs: 'setup' });
+  for (const [name, source] of Object.entries(state.sources)) {
+    if (source.error) {
+      tiles.push({ tone: 'bad', title: `${name.charAt(0).toUpperCase()}${name.slice(1)} could not be read`, text: source.updatedAt ? 'Older data is shown meanwhile.' : 'There is no data for it yet.', docs: 'data-sources', tip: source.error });
+    }
+  }
+  if (state.cleanup?.error) tiles.push({ tone: 'bad', title: 'Removing stopped sessions failed', text: 'The latest cleanup run failed.', docs: 'stopped-sessions', tip: state.cleanup.error });
+  if (state.leftovers?.error) tiles.push({ tone: 'bad', title: 'Ending leftover processes failed', text: 'The latest clean-up run failed.', docs: 'leftover-processes', tip: state.leftovers.error });
+  if (state.settings.restartNeeded.length) tiles.push({ tone: 'warn', title: 'Restart Bulbboard', text: 'A setting applies after a restart.' });
+  // Law research: the server words it (src/healthTile.ts lawSandboxTile).
+  if (state.lawResearch) {
+    const t = state.lawResearch;
+    tiles.push({ tone: t.tone, title: t.title, text: t.cause, docs: t.action ? undefined : 'law-research', tip: t.fix ?? undefined, action: t.action, passing: t.passing });
+  }
+  // A session sent a person-only request as the page and was refused: the server words it (src/personOnly.ts).
+  if (state.personOnly) tiles.push({ tone: state.personOnly.tone, title: state.personOnly.title, text: state.personOnly.cause, docs: 'refused-requests', tip: state.personOnly.fix ?? undefined });
+  // Claude Code's configuration changed since the person last saw it: workers wait for the button (src/configWatch.ts).
+  if (state.configChange) tiles.push({ tone: state.configChange.tone, title: state.configChange.title, text: state.configChange.cause, tip: state.configChange.fix ?? undefined, action: state.configChange.action, word: state.configChange.word });
+  // The Bulbboard Mac app runs and macOS denied its notifications: the server words it (src/healthTile.ts appNotificationsTile).
+  if (state.appNotifications) {
+    const n = state.appNotifications;
+    tiles.push({ tone: n.tone, title: n.title, text: n.cause, tip: n.fix ?? undefined, action: n.action });
+  }
+  for (const f of untrusted) {
+    const what = f.kind === 'reviews' ? 'Reviews' : 'The orchestrator';
+    tiles.push({ tone: 'warn', title: `Claude Code does not trust the ${f.kind === 'reviews' ? 'reviews' : 'orchestrator'} folder`, text: `${what} cannot start in ${tilde(f.folder)}.`, docs: 'folder-trust' });
+  }
+  const report = state.checkup;
+  for (const f of report?.folders ?? []) tiles.push({ tone: 'warn', title: `Repo folder ${tilde(f.path)}`, text: 'macOS or iCloud may get in its way.', docs: 'protected-folders', informational: true });
+  if (report?.wsl) tiles.push({ tone: 'warn', title: 'WSL: idle shutdown', text: 'WSL may stop while sessions run.', docs: 'wsl', informational: true, tip: [report.wsl.idle, report.wsl.files].filter(Boolean).join(' ') });
+  if (report?.mods) tiles.push({ tone: 'warn', title: 'Worker guard: Claude Code mods', text: `${report.mods.mods.length === 1 ? 'A mod' : `${report.mods.mods.length} mods`} can switch off the worker guard.`, docs: 'mods', informational: true, tip: [report.mods.text, report.mods.advice].filter(Boolean).join(' ') });
+  for (const w of state.warnings ?? []) tiles.push({ tone: 'warn', title: 'Bulbboard warns', text: 'One thing it read looked wrong.', docs: 'warnings', informational: true, tip: w });
+  return tiles;
+}

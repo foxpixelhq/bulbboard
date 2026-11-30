@@ -1,0 +1,19 @@
+{
+  "state": "failed",
+  "detail": "exit 1 before init: shell-init: error retrieving current directory: getcwd: cannot access parent directories: Operation not permitted",
+  "tempo": "idle",
+  "template": "bg",
+  "respawnFlags": ["-n", "pixel-worker"],
+  "intent": "",
+  "name": "pixel-worker",
+  "nameSource": "user",
+  "sessionId": "3b9d2f10-1111-4222-8333-444455556666",
+  "resumeSessionId": "3b9d2f10-1111-4222-8333-444455556666",
+  "daemonShort": "3b9d2f10",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/Documents/pixel",
+  "createdAt": "2026-11-11T15:01:00.000Z",
+  "updatedAt": "2026-11-11T15:01:01.000Z",
+  "firstTerminalAt": null,
+  "backend": "daemon"
+}

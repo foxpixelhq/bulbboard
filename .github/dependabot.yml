@@ -1,0 +1,8 @@
+# The workflows' actions are pinned to full commit SHAs (the release tag in a comment beside each);
+# Dependabot moves them by pull request, so a moved tag never runs new code unreviewed.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

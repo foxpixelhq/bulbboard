@@ -1,0 +1,6 @@
+/* Applied only while a screenshot is taken (playwright.config.ts, toHaveScreenshot.stylePath).
+   xterm shows its scrollbar for a moment after the terminal scrolls and then fades it, so whether a
+   screenshot catches it depends on timing, not on the page. */
+.xterm .scrollbar {
+  visibility: hidden !important;
+}

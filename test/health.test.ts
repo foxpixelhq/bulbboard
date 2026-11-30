@@ -1,0 +1,182 @@
+// Health (public/health.js, docs/health.md): every item is one short sentence and at most one action, the
+// lamp of a passing check is Working and of a problem Calling, and what needs more words is in docs/health.md
+// behind a link to a heading that exists. Pure functions on made-up states, tested without a browser; the page
+// draws them (test/e2e/health.spec.ts, test/visual/trust.spec.ts).
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+// @ts-expect-error: plain JavaScript served to the page, without types.
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, healthLamp, healthTiles, mcpText, setupItems, skillsItem, trustAsk, trustErrorText, trustText } from '../public/health.js';
+// @ts-expect-error: plain JavaScript served to the page, without types.
+import { lampLook } from '../public/dom.js';
+import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
+import { demoState } from '../src/demo.ts';
+import { lawSandboxTile } from '../src/healthTile.ts';
+import { configTile } from '../src/configWatch.ts';
+import { PersonGate } from '../src/personOnly.ts';
+
+type Any = any;
+const tilde = (p: string) => p.replace('/Users/ada', '~');
+const product = (agent: string) => agent;
+const NOW = Date.UTC(2026, 10, 26, 10, 0);
+const LONG = 'a'.repeat(300);
+
+/** The demo's state with every problem Health can name at once, and the same with none. */
+function troubled(): Any {
+  const s: Any = demoState(NOW);
+  s.mcp = [
+    { name: 'claude.ai Gmail', health: 'needs-auth', statusText: '! Needs authentication' },
+    { name: 'playwright', health: 'failed', statusText: '✗ Failed to connect' },
+    { name: 'filesystem', health: 'connected', statusText: '✓ Connected' },
+  ];
+  const outlived = outlivedCheck({ sessions: [{ name: 'the orchestrator', why: 'daemon-before-login' }, { name: 'pixel-tasks-board', why: 'orphaned' }], daemon: { pid: 6788, stopAny: true } });
+  s.checkup = {
+    ...s.checkup,
+    checks: [...s.checkup.checks, outlived, outlivedCheck({ sessions: [{ name: 'w1', why: 'before-login' }] }), { surface: 'Flags: --bg, --resume, --name, --model, --effort', ok: false, detail: LONG }],
+    folders: [{ path: '/Users/ada/Documents/app', protectedBy: 'Documents', icloud: true }],
+    wsl: { idle: LONG, files: LONG },
+    mods: { mods: ['m'], managed: false, text: LONG, advice: LONG },
+  };
+  for (const name of Object.keys(s.sources)) s.sources[name] = { ...s.sources[name], error: LONG, updatedAt: NOW };
+  s.cleanup = { ...s.cleanup, error: LONG };
+  s.leftovers = { ...s.leftovers, error: LONG };
+  s.settings = { ...s.settings, restartNeeded: ['port'] };
+  s.warnings = [LONG];
+  s.setup = { ...s.setup, claudeVersion: null, statusLine: 'none', skills: { stale: ['a', 'b', 'c', 'd', 'e'], missing: ['f', 'g', 'h'] }, skill: false, claudeMd: false };
+  s.startAtLogin = null;
+  s.limits = { ...s.limits, pauseAt: { fiveHour: 90, sevenDay: 90 } };
+  return s;
+}
+
+/** Health's tile after `times` requests from inside a session were refused (src/personOnly.ts), the last a page-only action. */
+async function refusedTile(times: number): Promise<Any> {
+  // A clock a second on per call: each refusal is a line, so each sender is named.
+  let t = 0;
+  const gate = new PersonGate({ origin: async () => ({ from: 'session', sender: 202, sessionId: 'worker' }), processName: async () => 'curl', log: () => {}, now: () => (t += 1_000) });
+  for (let i = 0; i < times; i++) await gate.check('settings.update', { remoteAddress: '127.0.0.1', remotePort: 50000 + i, localPort: 4747 });
+  return gate.tile();
+}
+
+/** Every sentence Health says for `state`, by where it says it. */
+function sentences(state: Any, extra: Any = {}): Array<[string, string]> {
+  const setup = setupItems(state, product) as Any[];
+  const out: Array<[string, string]> = [];
+  for (const t of healthTiles(state, { tilde, setup, untrusted: extra.untrusted ?? [] })) out.push([`tile ${t.title}`, t.text]);
+  for (const i of setup) out.push([`setup ${i.label}`, i.text]);
+  // A server's status is Claude Code's own word with its glyph ("! Needs authentication"): the glyph is no sentence end.
+  for (const m of state.mcp ?? []) out.push([`mcp ${m.name}`, mcpText(m).replace(/^[^\p{L}\p{N}]+\s*/u, '')]);
+  for (const f of state.trust?.folders ?? []) out.push([`trust ${f.name}`, trustText(f, tilde)]);
+  out.push(['claude', claudeLine(state.checkup)]);
+  return out;
+}
+
+/** The limit as the task set it: one short sentence is at most 100 characters (public/health.js HEALTH_TEXT_MAX may be lower, never higher). */
+const LIMIT = 100;
+
+describe('Health says one short sentence per item', () => {
+  it(`no sentence is longer than ${LIMIT} characters or runs on into a second one, in the quiet state and in the troubled one`, async () => {
+    const quiet: Any = demoState(NOW);
+    const trust = troubled().trust;
+    const refused = { ...trust, folders: trust.folders.map((f: Any, i: number) => (i === 0 ? { ...f, trusted: false, refused: LONG } : i === 1 ? { ...f, trusted: true, by: 'repo', from: '/Users/ada/work/a-repo-with-a-rather-long-folder-name-main' } : { ...f, trusted: true, by: 'parent', from: '/Users/ada/work' })) };
+    const all = [
+      ...sentences(quiet),
+      ...sentences(troubled(), { untrusted: [{ kind: 'reviews', folder: '/Users/ada/.config/bulbboard/reviews' }, { kind: 'orchestrator', folder: '/Users/ada/.config/bulbboard/orchestrator' }] }),
+      ...sentences({ ...troubled(), trust: refused, lawResearch: lawSandboxTile({ state: 'blocked', claude: '2.1.400', why: LONG }) }),
+      ...sentences({ ...troubled(), lawResearch: lawSandboxTile({ state: 'checking', claude: '2.1.400' }) }),
+      ...sentences({ ...troubled(), personOnly: await refusedTile(1) }),
+      ...sentences({ ...troubled(), personOnly: await refusedTile(1234) }),
+      ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
+      ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
+    ];
+    assert.ok(all.length > 40, `the states exercise every item (${all.length})`);
+    assert.ok(HEALTH_TEXT_MAX <= LIMIT, `the page's own limit (${HEALTH_TEXT_MAX}) is not above ${LIMIT}`);
+    const tooLong = all.filter(([, text]) => text.length > LIMIT).map(([where, text]) => `${where} (${text.length}): ${text}`);
+    const runOn = all.filter(([, text]) => /[.!?]\s+\S/.test(text)).map(([where, text]) => `${where}: ${text}`);
+    assert.deepEqual(tooLong, [], 'sentences over the limit');
+    assert.deepEqual(runOn, [], 'items of more than one sentence');
+  });
+
+  it('the Keep awake line, the trust confirmation and the other fixed sentences are short too', () => {
+    const lines = [
+      ...(['off', 'while-working', 'always'] as const).flatMap((mode) => [
+        awakeLine({ mode, running: false }, 0),
+        awakeLine({ mode, running: true, since: NOW, stopsAt: mode === 'always' ? null : NOW + 120_000 }, 0),
+        awakeLine({ mode, running: true, since: NOW }, 2),
+        awakeLine({ mode, running: true, tool: 'systemd-inhibit', problem: LONG }, 1),
+      ]).map((l: Any) => l.text),
+      trustAsk(['~/work/some-long-folder-name']),
+      trustAsk(['a', 'b', 'c']),
+      trustErrorText('/Users/ada/.claude.json', tilde),
+      skillsItem({ stale: ['a', 'b', 'c', 'd'], missing: [] }, 'npm run setup').text,
+    ];
+    for (const text of lines) assert.ok(text.length <= LIMIT && !/[.!?]\s+\S/.test(text), text);
+    assert.match(awakeLine({ mode: 'while-working', running: true, since: NOW, stopsAt: NOW + 120_000 }, 0).text, /^Awake until .+ unless a session starts\.$/, 'says when it stops');
+    assert.equal(awakeLine({ mode: 'always', running: true, since: NOW, stopsAt: NOW + 120_000 }, 0).text, 'Awake.', 'always has no stop');
+  });
+});
+
+describe('the lamps of Health', () => {
+  it('a passing check or a connected service is Quiet, a problem Calling, what is off Quiet', () => {
+    assert.equal(lampLook(healthLamp('ok')), 'quiet');
+    assert.equal(lampLook(healthLamp('warn')), 'waiting');
+    assert.equal(lampLook(healthLamp('bad')), 'waiting');
+    assert.equal(lampLook(healthLamp('off')), 'quiet');
+    assert.equal(lampLook(healthLamp('unknown')), 'quiet');
+    assert.deepEqual(
+      ['on', 'running', 'off', 'problem'].map((k) => lampLook(healthLamp(awakeLine(k === 'on' ? { mode: 'always', running: true } : k === 'running' ? { mode: 'while-working', running: true, stopsAt: NOW + 1 } : k === 'off' ? { mode: 'off', running: false } : { mode: 'always', running: true, problem: 'x' }, 0).lamp))),
+      ['quiet', 'quiet', 'quiet', 'waiting'],
+      'Keep awake: running and off are Quiet (no session of the person runs), a problem Calling',
+    );
+  });
+
+  it('every problem tile calls (warn or bad) and carries one action: a link to docs/health.md or the server\'s button, never both', async () => {
+    const state = { ...troubled(), lawResearch: lawSandboxTile({ state: 'blocked', claude: '2.1.400', why: 'x' }), personOnly: await refusedTile(2) };
+    const tiles = healthTiles(state, { tilde, setup: setupItems(state, product), untrusted: [{ kind: 'reviews', folder: '/Users/ada/r' }] }) as Any[];
+    assert.ok(tiles.length >= 15);
+    // A session that tried a person-only route: the server's words, the link to docs/health.md and the details as the tip.
+    const refused = tiles.find((t) => t.title === 'A session tried to act as you');
+    assert.deepEqual([refused?.tone, refused?.text, refused?.docs, /^The last: settings\.update, sent by curl/.test(refused?.tip ?? '')], ['bad', 'Bulbboard refused it 2 times: only you may do that, from the page.', 'refused-requests', true]);
+    assert.equal(healthTiles({ ...state, personOnly: null }, { tilde, setup: setupItems(state, product), untrusted: [] }).some((t: Any) => t.docs === 'refused-requests'), false);
+    // Claude Code's configuration changed: the server's words, the changes as the tip, and the button that acknowledges it.
+    const changed = healthTiles({ ...state, configChange: configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.action?.name === 'config.acknowledge') as Any;
+    assert.deepEqual([changed?.tone, changed?.title, changed?.text, changed?.action.label, changed?.tip.startsWith('/Users/ada/.claude/settings.json changed (found when w1 started or resumed). ')], ['bad', "Claude Code's configuration changed", 'Workers are not started or resumed until you look at it.', 'I have seen it', true]);
+    assert.equal(changed?.word, 'needs you', 'the mark says what the person does, not that something failed');
+    for (const t of [...tiles, changed]) {
+      assert.ok(['warn', 'bad'].includes(t.tone), t.title);
+      assert.ok(!(t.action && t.docs), `${t.title}: one action`);
+      assert.equal(lampLook(t.tone), 'waiting', t.title);
+    }
+  });
+});
+
+describe('what Health leaves to docs/health.md', () => {
+  const docs = readFileSync(new URL('../docs/health.md', import.meta.url), 'utf8');
+  const headings = new Set([...docs.matchAll(/^## (.+)$/gm)].map((m) => m[1]!.toLowerCase().replace(/\s/g, '-')));
+
+  it('every heading Health links to exists there', () => {
+    for (const anchor of HEALTH_ANCHORS as string[]) assert.ok(headings.has(anchor), `docs/health.md has "## ${anchor}"`);
+  });
+
+  it('every docs anchor a tile or a check names is one of them', () => {
+    const state = troubled();
+    const used = new Set<string>();
+    for (const t of healthTiles(state, { tilde, setup: setupItems(state, product), untrusted: [{ kind: 'reviews', folder: '/r' }] }) as Any[]) if (t.docs) used.add(t.docs);
+    for (const c of [outlivedCheck({ sessions: [{ name: 'w', why: 'orphaned' }] }), outlivedCheck({ sessions: [{ name: 'w', why: 'daemon-before-login' }] })]) used.add(c.docs!);
+    assert.ok(used.size >= 8, [...used].join(', '));
+    for (const anchor of used) assert.ok((HEALTH_ANCHORS as string[]).includes(anchor), `${anchor} is a listed heading`);
+  });
+
+  it('the outlived-login check says its short sentence and where the long one is', () => {
+    const check = outlivedCheck({ sessions: [{ name: 'w1', why: 'before-login' }] });
+    assert.equal(check.surface, OUTLIVED_CHECK);
+    assert.equal(check.short, 'A session started before you logged in again.');
+    assert.equal(check.docs, 'old-login');
+    // Health shows that sentence, and the check's own long words as the tooltip, not the changed-surface one.
+    const state = troubled();
+    const tiles = healthTiles(state, { tilde, setup: [], untrusted: [] }) as Any[];
+    const tile = tiles.find((t) => t.title === OUTLIVED_CHECK && t.docs === 'old-login');
+    assert.equal(tile?.text, 'The background service started before you logged in again.');
+    assert.match(tile?.tip, /^Claude Code's background service \(process 6788\) started before you logged in again/);
+    assert.equal(tiles.find((t) => t.title.startsWith('Flags:'))?.text, 'Claude Code changed something Bulbboard reads.');
+  });
+});

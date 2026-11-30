@@ -1,0 +1,9 @@
+{
+  "id": "tally",
+  "name": "Tally",
+  "version": "0.1.0",
+  "main": "module.js",
+  "server": "server.js",
+  "connect": ["https://tally.example.com"],
+  "description": "An example module for the tests with a server part: verbs, a poller, state, Needs-you and a brief section."
+}

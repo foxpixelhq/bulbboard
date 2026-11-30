@@ -1,0 +1,3 @@
+kept 958e4708 — its worktree is still at “/Users/ada/code/storefront/.claude/worktrees/checkout-totals”
+  1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “probe”. It exists on no remote, so deleting the worktree would lose it.
+  push it and run 'claude rm 958e4708' again, or discard the worktree and its commits: claude rm 958e4708 --discard-unpushed 4ee8e3fc9bfb01042668da95377daffb7e74ef37@a9b84b6f986e8e33cec7db67c7f1beaa

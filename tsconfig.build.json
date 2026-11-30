@@ -1,0 +1,17 @@
+{
+  // What npm pack ships: src/*.ts compiled to lib/*.js, one file for one, with the imports' .ts rewritten
+  // to .js. Type stripping does not work under node_modules, so a package cannot ship the sources.
+  // bin/bulbboard.mjs runs lib/ when lib/main.js exists and src/main.ts does not.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "lib",
+    "rewriteRelativeImportExtensions": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": ["src"],
+  "exclude": []
+}

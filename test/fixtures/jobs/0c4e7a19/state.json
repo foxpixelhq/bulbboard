@@ -1,0 +1,30 @@
+{
+  "state": "working",
+  "detail": "waiting for CI on main, then a release",
+  "tempo": "idle",
+  "inFlight": {
+    "tasks": 1,
+    "queued": 0,
+    "kinds": ["local_bash"],
+    "drainableMonitors": 0
+  },
+  "fan": [{ "id": "k2v9qhd0p", "kind": "shell", "label": "R=/Users/dev/code/bulbboard; until gh run list …", "startedAt": 1794476001000 }],
+  "output": null,
+  "children": null,
+  "template": "bg",
+  "respawnFlags": ["-n", "bulbboard-orchestrator"],
+  "intent": "",
+  "name": "bulbboard-orchestrator",
+  "nameSource": "user",
+  "sessionId": "0c4e7a19-292e-4e31-85f6-7cce93819e83",
+  "resumeSessionId": "0c4e7a19-292e-4e31-85f6-7cce93819e83",
+  "daemonShort": "0c4e7a19",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/.config/bulbboard/orchestrator",
+  "providerEnv": {},
+  "backend": "daemon",
+  "createdAt": "2026-11-09T14:26:56.345Z",
+  "updatedAt": "2026-11-12T09:20:00.000Z",
+  "firstTerminalAt": "2026-11-09T14:26:56.400Z",
+  "lastTerminalAt": "2026-11-12T09:20:00.000Z"
+}

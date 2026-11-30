@@ -1,0 +1,18 @@
+{
+  "state": "failed",
+  "detail": "exit 1 before init: Error: Cannot find module './cli.js'",
+  "tempo": "idle",
+  "template": "bg",
+  "respawnFlags": ["-n", "docs-fix"],
+  "intent": "",
+  "name": "docs-fix",
+  "nameSource": "user",
+  "sessionId": "7c1e0a55-aaaa-4bbb-8ccc-dddddddddddd",
+  "daemonShort": "7c1e0a55",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/Developer/docs",
+  "createdAt": "2026-11-11T13:00:00.000Z",
+  "updatedAt": "2026-11-11T13:00:01.000Z",
+  "firstTerminalAt": null,
+  "backend": "daemon"
+}

@@ -1,0 +1,326 @@
+// npm run release -- X.Y.Z: sets the version, commits it and makes the tag vX.Y.Z, on a clean main
+// with a CHANGELOG.md section for that version and every released section as its tag has it (origin's
+// tags fetched first). It pushes nothing: a person (or the orchestrator, once allowed) runs the release
+// gate (the local one; CI runs in the public repository and is off in the private one) before any push, pushes main, and only then pushes the tag, which
+// is what clones update to. A tag on origin is never moved: a fix is a new patch version. docs/updates.md
+// has the whole flow.
+import { realpathSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { isRecord } from '../src/parsers/errors.ts';
+import { type Runner, type RunResult, run } from '../src/run.ts';
+import { recordCounts } from './test-counts.ts';
+import { markRelease } from '../src/restartBlockers.ts';
+import {
+  FETCH_ORIGIN,
+  GIT_ENV,
+  ORIGIN_TAGS,
+  type Version,
+  compareVersions,
+  type ChangelogSection,
+  firstLine,
+  hasSecurityGroup,
+  insecureTransport,
+  packageVersion,
+  parseChangelog,
+  parseVersion,
+  tagVersion,
+  versionText,
+} from '../src/updates.ts';
+
+export interface ReleaseOptions {
+  root: string;
+  version: string;
+  run: Runner;
+  /** YYYY-MM-DD, for an Unreleased section that becomes this version. */
+  today: string;
+}
+
+/** `warning`: origin's tags could not be fetched, so the changelog was checked against the clone's tags only. */
+export type ReleaseResult = { ok: true; tag: string; message: string; warning?: string } | { ok: false; message: string; warning?: string };
+
+const fail = (message: string, warning?: string): ReleaseResult => (warning ? { ok: false, message, warning } : { ok: false, message });
+
+/**
+ * Fetches origin's main and release tags into refs/bulbboard/origin-tags, as the update check does (your
+ * own refs/tags stay as they are). Returns a warning when it could not, or null; a clone with no origin
+ * has nothing to fetch. A transport without authentication is not fetched from at all.
+ */
+export async function fetchOriginTags(root: string, run: Runner): Promise<string | null> {
+  const fallback = 'CHANGELOG.md was checked against the tags this clone has.';
+  const url = await run('git', ['remote', 'get-url', 'origin'], { cwd: root, timeoutMs: 30_000 });
+  if (url.code !== 0 || url.stdout.trim() === '') return null;
+  const scheme = insecureTransport(url.stdout.trim());
+  if (scheme) return `origin is reached over ${scheme}://, which has no authentication, so its tags were not fetched; ${fallback}`;
+  const fetched = await run('git', FETCH_ORIGIN, { cwd: root, timeoutMs: 60_000, env: GIT_ENV });
+  if (fetched.code === 0) return null;
+  const why = fetched.timedOut ? 'origin did not answer in time' : firstLine(fetched).replace(/[.\s]+$/, '');
+  return `Could not fetch origin's release tags (${why}), so ${fallback}`;
+}
+
+/** A version's section of a changelog as written: its heading up to the next `## `, without trailing blank lines. */
+export function changelogSection(text: string, version: string): string | null {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
+  if (start < 0) return null;
+  const end = lines.findIndex((line, i) => i > start && line.startsWith('## '));
+  return lines
+    .slice(start, end < 0 ? undefined : end)
+    .join('\n')
+    .trimEnd();
+}
+
+const quote = (line: string | undefined): string =>
+  line === undefined ? '(end of section)' : JSON.stringify(line.length > 100 ? `${line.slice(0, 99)}…` : line);
+
+export interface ChangedSection {
+  version: string;
+  /** What `git show <rev>:CHANGELOG.md` takes to read the section as released. */
+  rev: string;
+  message: string;
+}
+
+/**
+ * The released sections of `changelog` that are no longer what their tag vX.Y.Z has, newest first. A tag
+ * counts here (refs/tags) and on origin as the server's update check last fetched it
+ * (refs/bulbboard/origin-tags). A merge without a conflict can put new entries into a section released
+ * while the branch was open; this is what catches it. Throws when git cannot answer, so a tag is never
+ * passed unchecked. With `mergedIntoHead`, only tags whose commit is in HEAD's history count: a test run
+ * is not failed by a release made on another branch or clone while it runs (the release itself checks all).
+ */
+export async function changedReleasedSections(root: string, changelog: string, run: Runner, options: { mergedIntoHead?: boolean } = {}): Promise<ChangedSection[]> {
+  const after = await changelogAfter(root);
+  const git = async (...args: string[]) => {
+    const result = await run('git', args, { cwd: root, timeoutMs: 30_000 });
+    if (result.spawnError) throw new Error(`git did not start: ${result.spawnError}`);
+    if (result.timedOut) throw new Error(`git ${args[0]} did not finish within 30 s.`);
+    if (result.truncated) throw new Error(`git ${args[0]} gave more output than it can read.`);
+    return result;
+  };
+  // Each tag with the commit it names, in one call: the ref's own object, or for an annotated tag the
+  // object the tag points at. Only a tag of a tag still needs a rev-parse. (One git process per tag made
+  // this check take minutes on a busy Mac.)
+  const refs = await git('for-each-ref', '--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)', ...(options.mergedIntoHead ? ['--merged', 'HEAD'] : []), 'refs/tags/', `${ORIGIN_TAGS}/`);
+  if (refs.code !== 0) throw new Error(`git for-each-ref did not work: ${refs.stderr.trim() || refs.stdout.trim()}`);
+  const tags: { version: Version; name: string; ref: string; commit: string }[] = [];
+  // Your own tags first, so a tag both here and on origin is named as yours (git show v0.4.0:CHANGELOG.md).
+  const local = (ref: string) => (ref.startsWith('refs/tags/') ? 0 : 1);
+  const lines = refs.stdout.split('\n').filter(Boolean).map((line) => line.split('\t'));
+  for (const [ref = '', type, object, peeledType, peeled] of lines.sort((a, b) => local(a[0] ?? '') - local(b[0] ?? ''))) {
+    const name = ref.slice(ref.startsWith('refs/tags/') ? 'refs/tags/'.length : ORIGIN_TAGS.length + 1);
+    const version = tagVersion(name);
+    if (!version) continue;
+    // A release up to bulbboard.changelogAfter is history this CHANGELOG.md no longer keeps.
+    if (after && compareVersions(version, after) <= 0) continue;
+    const commit =
+      type === 'commit'
+        ? (object ?? '')
+        : peeledType === 'commit'
+          ? (peeled ?? '')
+          : peeledType === 'tag'
+            ? (await git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`)).stdout.trim()
+            : '';
+    // The same tag here and on origin is checked once.
+    if (commit && !tags.some((t) => t.name === name && t.commit === commit)) tags.push({ version, name, ref, commit });
+  }
+  tags.sort((a, b) => compareVersions(b.version, a.version));
+
+  // The changelog at each tag, a few git processes at a time.
+  const shows: RunResult[] = new Array(tags.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(6, tags.length) }, async () => {
+      while (next < tags.length) {
+        const i = next++;
+        shows[i] = await git('show', `${tags[i]!.commit}:CHANGELOG.md`);
+      }
+    }),
+  );
+  const changed: ChangedSection[] = [];
+  for (const [at, { version, name, ref }] of tags.entries()) {
+    const v = versionText(version);
+    const shown = shows[at]!;
+    // A tag without a changelog, or one that never described itself, has nothing to keep.
+    const sealed = shown.code === 0 ? changelogSection(shown.stdout, v) : null;
+    const now = changelogSection(changelog, v);
+    if (sealed === null || now === sealed) continue;
+    const mine = local(ref) === 0;
+    const tag = mine ? `tag ${name}` : `origin's tag ${name}`;
+    const rev = mine ? name : ref;
+    if (now === null) {
+      changed.push({ version: v, rev, message: `[${v}] is gone from CHANGELOG.md; ${tag} has it.` });
+      continue;
+    }
+    const was = sealed.split('\n');
+    const is = now.split('\n');
+    let i = 0;
+    while (was[i] === is[i]) i++;
+    changed.push({ version: v, rev, message: `[${v}] differs from ${tag} at line ${i + 1} of the section. Here: ${quote(is[i])} At the tag: ${quote(was[i])}.` });
+  }
+  return changed;
+}
+
+/**
+ * package.json's bulbboard.changelogAfter: CHANGELOG.md keeps only the releases after this version, the history
+ * before it being one paragraph (the public repository starts there). Null without one, as on a full history.
+ */
+async function changelogAfter(root: string): Promise<Version | null> {
+  try {
+    const pkg: unknown = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    const own = isRecord(pkg) && isRecord(pkg.bulbboard) ? pkg.bulbboard.changelogAfter : undefined;
+    return typeof own === 'string' ? parseVersion(own) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest version, up to `upto`, whose changelog section lists something under Security (the rule is
+ * `hasSecurityGroup`: an empty group does not count). What package.json had (`carried`) counts as well when it is
+ * a plain X.Y.Z up to `upto`, so a release without a Security group keeps the older fix, and the field never drops
+ * below a real earlier fix. A carried value above `upto` is no fix of any release up to it: it is not a candidate
+ * (the caller drops it), so the field is never written above the version released. Null when there is none.
+ */
+function newestSecurityFix(sections: ChangelogSection[], upto: Version, carried: string | null): string | null {
+  const candidates = [...sections.filter((s) => hasSecurityGroup([s])).map((s) => parseVersion(s.version)), carried === null ? null : parseVersion(carried)];
+  const found = candidates.filter((v): v is Version => v !== null && compareVersions(v, upto) <= 0).sort((a, b) => compareVersions(b, a));
+  return found.length ? versionText(found[0]!) : null;
+}
+
+/**
+ * Makes the release. While it runs, a mark in the clone's git folder (src/restartBlockers.ts, RELEASE_MARK) tells a
+ * server that runs from this clone to wait with its restart onto the newer build until the release commit and tag are made.
+ */
+export async function release(options: ReleaseOptions): Promise<ReleaseResult> {
+  const gitDir = await options.run('git', ['rev-parse', '--path-format=absolute', '--git-dir'], { cwd: options.root, timeoutMs: 30_000 });
+  const unmark = gitDir.code === 0 && gitDir.stdout.trim() ? markRelease(gitDir.stdout.trim()) : () => {};
+  try {
+    return await releaseSteps(options);
+  } finally {
+    unmark();
+  }
+}
+
+async function releaseSteps({ root, version, run, today }: ReleaseOptions): Promise<ReleaseResult> {
+  const next = parseVersion(version);
+  if (!next) return fail(`"${version}" is not a version. Give X.Y.Z, for example 0.3.0.`);
+  const tag = `v${version}`;
+  const git = (...args: string[]) => run('git', args, { cwd: root, timeoutMs: 30_000 });
+
+  const branch = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
+  if (branch.code !== 0 || branch.stdout.trim() !== 'main') {
+    return fail(`Releases are made on main; this clone is on ${branch.code === 0 ? branch.stdout.trim() : 'a detached HEAD'}.`);
+  }
+  const status = await git('status', '--porcelain', '--untracked-files=no');
+  if (status.code !== 0 || status.stdout.trim() !== '') return fail('main has uncommitted changes. Commit or stash them first.');
+  if ((await git('rev-parse', '--quiet', '--verify', `refs/tags/${tag}`)).code === 0) return fail(`The tag ${tag} already exists.`);
+
+  const pkgFile = path.join(root, 'package.json');
+  const lockFile = path.join(root, 'package-lock.json');
+  const pkgText = await readFile(pkgFile, 'utf8');
+  const current = packageVersion(pkgText);
+  if (!current) return fail('package.json has no X.Y.Z version.');
+  if (compareVersions(next, parseVersion(current)!) < 0) return fail(`${version} is lower than the current version ${current}.`);
+
+  // The changelog says what the version changed: its own section, or Unreleased renamed to it.
+  const changelogFile = path.join(root, 'CHANGELOG.md');
+  let changelog = await readFile(changelogFile, 'utf8').catch(() => null);
+  if (changelog === null) return fail('There is no CHANGELOG.md.');
+  const warning = (await fetchOriginTags(root, run)) ?? undefined;
+  let changed: ChangedSection[];
+  try {
+    changed = await changedReleasedSections(root, changelog, run);
+  } catch (error) {
+    return fail(`Could not compare CHANGELOG.md with the release tags: ${(error as Error).message}`, warning);
+  }
+  if (changed.length) {
+    return fail(
+      [
+        'CHANGELOG.md changes a version that is already released (a merge can do that without a conflict):',
+        ...changed.map((c) => `  - ${c.message}`),
+        `A released section stays exactly as its tag has it (git show ${changed[0]!.rev}:CHANGELOG.md). Move new entries under [Unreleased], put the section back, commit, and release again.`,
+      ].join('\n'),
+      warning,
+    );
+  }
+  const sections = parseChangelog(changelog);
+  const own = sections.find((s) => s.version === version);
+  const unreleased = sections.find((s) => s.version === 'Unreleased');
+  const entries = (s: typeof own) => s?.groups.reduce((n, g) => n + g.items.length, 0) ?? 0;
+  if (own) {
+    if (entries(own) === 0) return fail(`The ${version} section of CHANGELOG.md lists no changes.`);
+  } else if (entries(unreleased) > 0) {
+    changelog = changelog.replace(/^## \[Unreleased\][^\n]*$/m, `## [Unreleased]\n\n## [${version}] - ${today}`);
+  } else {
+    return fail(`CHANGELOG.md has no section for ${version} and nothing under Unreleased. Write what changed first.`);
+  }
+
+  const files: string[] = [];
+  if (changelog !== (await readFile(changelogFile, 'utf8'))) {
+    await writeFile(changelogFile, changelog);
+    files.push('CHANGELOG.md');
+  }
+  // bulbboard.lastSecurityFix travels in the published manifest, so installs that read no changelog can mark a
+  // security update. It is settled here, outside the branch that changes the version: a rerun at the same version
+  // must also write it when it is missing or stale.
+  const pkg = JSON.parse(pkgText) as Record<string, unknown>;
+  const fields = isRecord(pkg.bulbboard) ? pkg.bulbboard : {};
+  const fix = newestSecurityFix(parseChangelog(changelog), next, typeof fields.lastSecurityFix === 'string' ? fields.lastSecurityFix : null);
+  // A value package.json has that no release up to this one can back (above this version, or not an X.Y.Z) is
+  // dropped, never published: the field is never above the version it ships in.
+  const fixChanged = fix !== (typeof fields.lastSecurityFix === 'string' ? fields.lastSecurityFix : null);
+  if (current !== version || fixChanged) {
+    pkg.version = version;
+    if (fixChanged) {
+      const { lastSecurityFix: _old, ...rest } = fields;
+      pkg.bulbboard = fix === null ? rest : { ...rest, lastSecurityFix: fix };
+    }
+    await writeFile(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
+    files.push('package.json');
+  }
+  if (current !== version) {
+    const lockText = await readFile(lockFile, 'utf8').catch(() => null);
+    if (lockText !== null) {
+      const lock = JSON.parse(lockText) as { version?: string; packages?: Record<string, { version?: string }> };
+      lock.version = version;
+      if (lock.packages?.['']) lock.packages[''].version = version;
+      await writeFile(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
+      files.push('package-lock.json');
+    }
+  }
+  // The test count at this release (scripts/test-counts.ts), from the last whole `npm test` run on this tree.
+  const tree = (await git('rev-parse', 'HEAD^{tree}')).stdout.trim();
+  const counts = recordCounts(version, tree, { baseline: path.join(root, 'test', 'test-counts.json'), lastRun: path.join(root, '.cache', 'test-counts.json') });
+  if (counts.written) files.push('test/test-counts.json');
+  if (files.length) {
+    const added = await git('add', '--', ...files);
+    const committed = added.code === 0 ? await git('commit', '--quiet', '-m', `Release ${tag}`, '--', ...files) : added;
+    if (committed.code !== 0) return fail(`git commit did not work: ${committed.stderr.trim() || committed.stdout.trim()}`);
+  }
+  const tagged = await git('tag', '-a', tag, '-m', `Bulbboard ${version}`);
+  if (tagged.code !== 0) return fail(`git tag did not work: ${tagged.stderr.trim() || tagged.stdout.trim()}`);
+  return {
+    ok: true,
+    tag,
+    message: [
+      `${files.length ? `Committed Release ${tag} (${files.join(', ')}) and tagged` : 'Tagged'} it as ${tag}. Nothing was pushed. To publish it, in this order:`,
+      '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
+      '  2. git push origin main',
+      '  3. where CI runs (the public repository; it is off in the private one), wait until it passes for that commit',
+      `  4. git push origin ${tag}    (clones update to it from here on; a tag is never moved, a fix is a new version)`,
+    ].join('\n'),
+    ...(warning || counts.note ? { warning: [warning, counts.note].filter(Boolean).join(' ') } : {}),
+  };
+}
+
+// Run as a script (npm run release). The same test as import.meta.main.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  const root = path.resolve(import.meta.dirname, '..');
+  const version = process.argv[2] ?? '';
+  const local = new Date();
+  const today = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+  const result = await release({ root, version: version.replace(/^v/, ''), run, today });
+  if (result.warning) console.warn(`Warning: ${result.warning}`);
+  console.log(result.message);
+  process.exitCode = result.ok ? 0 : 1;
+}

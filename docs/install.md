@@ -1,0 +1,185 @@
+# Install and set up
+
+Bulbboard comes three ways: from Homebrew, from npm, and as a clone of this
+repository for contributors. Each ends with `bulbboard setup`, which makes the same changes whichever way
+you installed it.
+
+## Requirements
+
+- **macOS 13 or newer.** Bulbboard supports macOS only; it is tested on macOS 26, and the app is built for macOS 13.
+- **Claude Code 2.1.330 or newer**, signed in. With an older Claude Code Bulbboard still starts and warns
+  (`bulbboard checkup`, Calls for you).
+- **Node 24.3 or newer** for npm and a clone. Homebrew installs its own `node`.
+- **On a Mac: the Xcode Command Line Tools** (`xcode-select --install`) for git and for the Swift compiler
+  that builds the Mac app on your machine. Without them setup skips the app and says so.
+
+Keep your repos in a folder of their own, such as `~/Developer` or `~/code`, not in Documents, Desktop,
+Downloads or iCloud Drive: [macOS and your repo folders](macos-folders.md) says why.
+
+## Homebrew
+
+```sh
+brew install foxpixelhq/tap/bulbboard
+bulbboard setup --dry-run      # every change it would make; changes nothing
+bulbboard setup                # asks once, then makes them
+```
+
+The formula is for macOS and installs Bulbboard with Homebrew's `node`. Everything setup writes outside
+the package (the login item, the status line, the guardrail line, the Mac app's `runtime.json`) points at
+Homebrew's stable `opt` paths, not at a versioned folder, so a `brew upgrade` does not break them.
+
+## npm
+
+```sh
+npm install -g bulbboard
+bulbboard setup --dry-run
+bulbboard setup
+```
+
+node-pty, the terminal library, comes prebuilt. If your npm prefix is not writable by your user (a system Node in `/usr`), the
+page cannot update Bulbboard for you and gives the `sudo` command to run yourself; a Node of your own
+(nvm, fnm, or a prefix in your home) avoids that.
+
+`npx bulbboard` runs it once, but setup refuses the login item, the status line and the other changes
+there: npx's cache is deleted without notice, and they would stop working. Install it with
+`npm install -g bulbboard` to keep it.
+
+## From a clone
+
+For contributors, or to run the newest `main`:
+
+```sh
+git clone https://github.com/foxpixelhq/bulbboard.git && cd bulbboard
+npm install                  # node-pty's helper is made executable by setup and at every start
+npm run setup -- --dry-run   # shows every change it would make
+npm run setup                # asks once, then makes them
+```
+
+`npm run setup` is `bulbboard setup` run from the clone. In a clone the `allowScripts` entry for node-pty
+in `package.json` applies, so npm 10, 11 and 12 all install it the same way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rest.
+
+## The setup guide and signing in
+
+Setup on the command line is optional. Run `bulbboard serve` (`npm start` in a clone); a first start opens
+your browser on a **setup guide**: your agent, sign-in, your name and repo folders (it counts the repos in
+each), the same changes `bulbboard setup` makes (each with its own button, the exact change shown first,
+and an undo), the orchestrator's folder trust, and how it works. Settings has "Run the setup guide" to see
+it again.
+
+The first step is the choice of agent. Bulbboard drives Claude Code and nothing else yet: Claude is
+chosen, and ChatGPT / OpenAI (Codex) and OpenCode are shown as **planned, not supported yet**, dimmed and
+not a choice. For each the step says whether its program is on your `PATH`, which is all it looks at:
+a planned agent is never started, not even for `--version`. The next step is the sign-in, with the Model
+and Effort that sessions you start from the page use (Settings has them under Sessions, next to Agent),
+and what each way to use Claude Code turns off:
+
+| You use | Works | Off in Bulbboard |
+| --- | --- | --- |
+| A Claude plan (Pro, Max, Team; `claude auth login` with claude.ai) | everything | nothing |
+| A Console account (API key billing) | sessions, the board, tasks, reviews | plan usage, the pause at plan usage, continuing after a limit resets (Claude Code reports no plan limits for it) |
+| A cloud provider (Amazon Bedrock, Google Vertex, Microsoft Foundry, set up in Claude Code) | the same | the same |
+
+Bulbboard takes no key or token on the page and writes none to disk; signing in happens in a terminal
+(the page opens `claude auth login` in one), and the account's e-mail is shown from `claude auth status`
+each time, never stored. A key in `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` where Bulbboard runs does
+not reach the sessions it starts.
+
+`bulbboard setup --agent claude` is the same as `bulbboard setup`. Any other agent (`--agent codex`) stops
+at once with the sentence that it is planned, not supported yet, and changes nothing on disk.
+
+Only looking? In a clone, `npm install && npm run demo` serves the page with made-up data at
+http://127.0.0.1:4749, with no Claude Code needed.
+
+## What setup changes
+
+`bulbboard setup` can:
+
+| Change | Why | Skip with |
+| --- | --- | --- |
+| Create `~/.config/bulbboard/settings.json` with your repo folders and name (only if missing): `~/Developer` when it exists, else the usual places it finds. It warns when they lie in a folder macOS protects or iCloud syncs | So Repos shows your repos on first start | |
+| Copy the `bulbboard-park-finding` skill to `~/.claude/skills` and add one line to `~/.claude/CLAUDE.md` | Sessions park findings instead of fixing them in the wrong branch | `--no-skill` |
+| Copy the `bulbboard-council-review`, `bulbboard-council-analysis` and `bulbboard-backlog-cleanup` skills to `~/.claude/skills` (a step of its own, "Council skills") | Any session can ask for a council; the orchestrator cleans up the backlog when a plan item closes | `--no-skill` |
+| Add two lines to `~/.claude/CLAUDE.md`: how to record a guardrail, and `@~/.config/bulbboard/guardrails.md` | New sessions start with the active guardrails | `--no-guardrails` |
+| Set `statusLine` in `~/.claude/settings.json` to run `bin/statusline.mjs` with this install's `node`, only if you have none (a copy is kept as `settings.json.before-bulbboard`) | Plan usage readings | `--no-statusline` |
+| Link `~/.local/bin/bulbboard` to the CLI | `bulbboard` in your terminal (a clone has no other) | `--no-cli` |
+| Write `~/.config/bulbboard/runtime.json` with the kind of install, its `node` and its folder | The Mac app starts the server with them, and finds an install that moved | |
+| Write a LaunchAgent (it starts that same `node` by its full path) and start it | Bulbboard runs from login | `--no-login` |
+| Build the Bulbboard app into `~/Applications` with `swiftc` (about 20 seconds, nothing is downloaded). Skipped, with the advice, when there is no Swift compiler. `bulbboard app` does only this step | A window with the page and a lamp in the menu bar ([mac-app.md](mac-app.md)) | `--no-app` |
+
+Every path setup writes outside the package is one that stays the same across updates: Homebrew's `opt`
+folder, the npm prefix, or the clone. `bulbboard setup --remove` takes back only what it added (the Mac
+app included); findings, settings and the token are kept.
+
+## Node from nvm or fnm, or a moved clone
+
+The login item and the Mac app start the server in a login shell, which does not read `.zshrc`, where nvm
+and fnm put `node` on the `PATH`. So setup writes the full path of the node it ran with. After an nvm or
+fnm upgrade (the old path is gone), or after you move a clone, run `bulbboard setup` again: it updates the
+LaunchAgent, `statusLine`, the guardrail line in `CLAUDE.md`, the `bulbboard` link and
+`runtime.json`, and only the lines Bulbboard wrote (a copy of `CLAUDE.md` and `settings.json` is kept the
+first time). Until then the server log (`~/.config/bulbboard/server.log`) and the Mac app say which `node`
+is missing and what to run.
+
+## Opening the page
+
+Without the login item, `bulbboard serve` (`npm start` in a clone) runs the server in the foreground. On a
+first start (no settings yet) it opens the page in your browser; after that, `bulbboard open` does. If a
+Bulbboard already runs on the port (the login item, say), `bulbboard serve` prints its link and exits; if
+something else holds the port, it says so and exits with an error.
+
+Open the link Bulbboard prints in the terminal, `http://127.0.0.1:4747/#token=…`, or run
+`bulbboard open`. Without a terminal (the login item, the Mac app) the link stays out of the log, and
+`bulbboard url` prints it. The token lives in `~/.config/bulbboard/token`, so the link stays the
+same across restarts. When Bulbboard opens the page itself (`bulbboard open`, a first start), it hands
+`open.html`, a redirect page in the same folder, to the app that opens http links, so the token never
+shows in a process's arguments, which other accounts on the machine can read with `ps`. `bulbboard open`
+first checks that the listener on the port runs as you. `open.html` is deleted as soon as the page has
+loaded through it (and after five minutes at the latest). If a link leaked, `bulbboard token rotate` (or
+Settings › Help › Rotate the token) replaces the token without a restart: every earlier link stops working, open
+terminals are disconnected, the CLI and the Mac app follow, and an open page needs the new link
+(`bulbboard open`).
+
+## Your own status line
+
+If you keep your own status line, have it also pass its input to `bin/statusline.mjs` in the Bulbboard
+folder; that script prints a short line (`Opus · context 33% · 5h 42% · week 12%`) you can use or ignore.
+
+## Updating
+
+The page offers each new release (the version beside Settings gets a dot) and **Update** does the work
+for you; [updates.md](updates.md) says exactly what it runs and how to go back. By hand:
+
+| Installed with | Update | Then |
+| --- | --- | --- |
+| Homebrew | `brew upgrade foxpixelhq/tap/bulbboard` | Bulbboard notices that its old folder is gone and restarts by itself |
+| npm | `npm install -g bulbboard@latest` | the page says **Restart to update** |
+| a clone | `git pull --ff-only && npm ci` on `main` | the page says **Restart to update** |
+
+Setup does not need to run again after an update, with one exception: the skills it copied into
+`~/.claude/skills`. When a release changes one, Health says so (**Skills out of date**) and
+`bulbboard setup` replaces it (`npm run setup` in a clone). Setup replaces only a copy it made and nobody edited since: a skill of that name it did not write, or a copy you edited, stays as it is, and setup says so. The other paths it
+wrote stay the same. When a release changes the Mac app, the page shows **Rebuild the app**
+(`bulbboard app` does the same). `bulbboard --version` says which version runs and how it was installed.
+Turning off **Check for updates** in Settings stops the checks that run on their own; **Check now** still works.
+
+## Uninstall
+
+Background sessions belong to Claude Code, not to Bulbboard. Stop the ones you want gone on the page
+first; uninstalling Bulbboard leaves them running.
+
+Take back what setup added **before** you remove the package: `--remove` needs the files it installed to
+recognise what is its own.
+
+```sh
+bulbboard setup --remove      # the login item, status line, skills, the lines in ~/.claude/CLAUDE.md,
+                              # the command link and the Mac app; nothing else
+brew uninstall bulbboard      # Homebrew
+npm uninstall -g bulbboard    # npm
+rm -rf ~/.config/bulbboard    # optional: settings, token, task board, decisions, guardrails, reviews, archive
+```
+
+For a clone, run `npm run setup -- --remove` in it, then delete the folder. Your repos, your Claude Code
+settings outside the lines setup added, and your sessions' conversations are not touched. If you
+removed the package first, the login item finds its files gone and stops without restarting; delete
+`~/Library/LaunchAgents/com.bulbboard.server.plist`, the `statusLine` entry in `~/.claude/settings.json` and the lines Bulbboard added to
+`~/.claude/CLAUDE.md` by hand.

@@ -1,0 +1,19 @@
+{
+  "state": "blocked",
+  "detail": "",
+  "tempo": "idle",
+  "template": "bg",
+  "respawnFlags": ["-n", "pixel-worker"],
+  "intent": "",
+  "name": "pixel-worker",
+  "nameSource": "user",
+  "sessionId": "3b9d2f10-1111-4222-8333-444455556666",
+  "resumeSessionId": "3b9d2f10-1111-4222-8333-444455556666",
+  "daemonShort": "5a6e8c21",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/Documents/pixel",
+  "createdAt": "2026-11-11T15:20:00.000Z",
+  "updatedAt": "2026-11-11T15:20:03.000Z",
+  "firstTerminalAt": "2026-11-11T15:20:00.080Z",
+  "backend": "daemon"
+}

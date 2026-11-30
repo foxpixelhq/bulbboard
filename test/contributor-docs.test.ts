@@ -1,0 +1,155 @@
+// The rules for contributors and their agents: AGENTS.md, the one-line CLAUDE.md, the commit
+// format, what CONTRIBUTING says CI runs (against ci.yml), the pull request template and the contact addresses.
+// Every command and path AGENTS.md names must exist, and nothing personal to the maintainer may be in it.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { findPrivate } from './private-words.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const read = (file: string) => readFileSync(`${root}${file}`, 'utf8');
+const agents = read('AGENTS.md');
+const contributing = read('CONTRIBUTING.md');
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+const SUBJECT = /^\[[A-Z][A-Za-z]*(?: [A-Za-z]+)*\] [A-Z][^\n]*$/;
+
+describe('AGENTS.md and CLAUDE.md', () => {
+  it('has a CLAUDE.md that only imports AGENTS.md, so Claude Code and the other tools read one file', () => {
+    assert.equal(read('CLAUDE.md'), '@AGENTS.md\n');
+  });
+
+  it('keeps CLAUDE.local.md out of git', () => {
+    assert.ok(read('.gitignore').split('\n').includes('CLAUDE.local.md'));
+  });
+
+  it('is short, and starts with its own name', () => {
+    assert.ok(agents.startsWith('# AGENTS.md\n'));
+    assert.ok(agents.split('\n').length <= 60, 'at most 60 lines');
+  });
+
+  it('names only npm scripts that package.json has', () => {
+    const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
+    const used = [...agents.matchAll(/npm run ([a-z:-]+)/g)].map((m) => m[1]!);
+    assert.ok(used.length >= 6, used.join(' '));
+    for (const name of used) assert.ok(name in scripts, `npm run ${name}`);
+    assert.ok('test' in scripts, 'npm test');
+  });
+
+  it('names only files and folders that exist', () => {
+    const paths = [...agents.matchAll(/`((?:src|test|docs|scripts|public|bin|skills|reviewers|\.github)\/[^`\s<>*]*|[A-Z][A-Z_]*\.md|package\.json)`/g)].map((m) => m[1]!);
+    assert.ok(paths.length >= 12, paths.join(' '));
+    for (const p of paths.filter((q) => !q.endsWith('.local.txt'))) assert.ok(existsSync(`${root}${p.replace(/\/$/, '')}`), p);
+    for (const p of ['test/fixtures/*.recorded.*', 'test/private-words.local.txt']) assert.ok(agents.includes(p), p);
+    // The helpers it tells an agent to use are in the file it names.
+    const helpers = read('test/helpers.ts');
+    for (const fn of ['scratch', 'startBulbboard']) assert.match(helpers, new RegExp(`export (async )?function ${fn}\\(`));
+  });
+
+  it('states the commit format, and the same one as CONTRIBUTING', () => {
+    assert.match(agents, /`\[Area\] Imperative summary`/);
+    assert.match(agents, /e\.g\. `\[Tasks\] Make Tasks more simple`/);
+    assert.match(agents, /An agent never signs off in its own name/);
+  });
+
+  it('holds nothing that is the maintainer\'s own: no decision or task ids, accounts, private repos, languages or machine guardrails', () => {
+    for (const word of [/\bd\d{1,3}\b/, /\bt\d{2,3}\b/, /dawidflo/i, /\/Users\//, /[ąćęłńóśźż]/i, /orchestrator/i, /worktree/i]) {
+      assert.doesNotMatch(agents, word);
+    }
+    // The maintainer's private project and tool names are not spelled out here: each person lists their
+    // own in test/private-words.local.txt (git-ignored), and this checks the file against that list.
+    assert.equal(findPrivate(agents), null, 'a word of test/private-words.local.txt');
+  });
+});
+
+describe('CONTRIBUTING.md', () => {
+  it('gives the commit format, and every example commit message follows it', () => {
+    assert.match(flat(contributing), /Commit subjects and pull request titles read `\[Area\] Imperative summary`, the area being the part of the app the change is about: `\[Tasks\] Make Tasks more simple`/);
+    const messages = [...contributing.matchAll(/git commit [^\n]*-m "([^"]+)"/g)].map((m) => m[1]!);
+    assert.ok(messages.length >= 1);
+    for (const message of messages) assert.match(message, SUBJECT);
+    assert.ok(SUBJECT.test('[Tasks] Make Tasks more simple'));
+    assert.ok(!SUBJECT.test('Say what changed'));
+  });
+
+  it('tells agents and contributors to check the effect of a change everywhere it shows, with the new repo example', () => {
+    const effect = /check(?:s)? the effect of the change in every place it should show[^]*adds a repo also checks the repo appears in the list, the board, the counters and the stored file/;
+    assert.match(flat(agents), effect);
+    assert.match(flat(read('docs/testing.md')), /asserts the observable effect of the change in every place it should show[^]*A test that adds a repo does not stop at "it was added": it checks that the repo appears in the list, the board, the counters and the stored file/);
+  });
+
+  it('says what CI runs, and each part of it is in ci.yml', () => {
+    const text = flat(contributing);
+    assert.doesNotMatch(text, /CI runs the tests and the typecheck/);
+    const ci = read('.github/workflows/ci.yml');
+    const claims: Array<[RegExp, RegExp]> = [
+      [/the typecheck/, /npm run typecheck/],
+      [/`npm test` in gate mode on Node 24\.3 and 24/, /node: \['24\.3\.0', '24'\][^]*run: npm test/],
+      [/a dry run of the mutation list/, /mutation-check\.ts --dry/],
+      [/the demo build/, /build-demo\.ts/],
+      [/a Swift typecheck of the Mac app/, /swiftc -typecheck/],
+      [/the visual tests in Chromium and WebKit on macOS 26/, /runs-on: macos-26[^]*playwright install chromium webkit[^]*npm run test:visual/],
+    ];
+    for (const [said, done] of claims) {
+      assert.match(text, said);
+      assert.match(ci, done, `ci.yml does not do: ${said}`);
+    }
+    assert.doesNotMatch(read('docs/testing.md'), /CI is off/, 'docs/testing.md agrees with it');
+  });
+
+  it('pins every action of the workflows to a full commit SHA, with its version in a comment, so a moved tag runs no new code', () => {
+    const SHA = /^\s*(?:- )?uses:\s+[\w.-]+\/[\w./-]+@[0-9a-f]{40}\s+# v\d+(?:\.\d+)*\s*$/;
+    /** The `uses:` lines of a workflow that are not pinned (a path inside this repository, ./, is no tag). */
+    const unpinned = (text: string) => text.split('\n').filter((line) => /^\s*(?:- )?uses:\s/.test(line) && !/^\s*(?:- )?uses:\s+\.\//.test(line) && !SHA.test(line));
+    const files = readdirSync(`${root}.github/workflows`).filter((name) => /\.ya?ml$/.test(name));
+    assert.ok(files.length >= 3, 'the workflows are found');
+    for (const file of files) assert.deepEqual(unpinned(read(`.github/workflows/${file}`)), [], file);
+    const sha = '11d5960a326750d5838078e36cf38b85af677262';
+    assert.equal(unpinned(`      - uses: actions/checkout@v4`).length, 1, 'a tag alone is refused');
+    assert.equal(unpinned(`      - uses: actions/checkout@${sha}`).length, 1, 'a SHA with no version beside it is refused');
+    assert.equal(unpinned(`      - uses: actions/checkout@${sha.slice(0, 7)} # v4.4.0`).length, 1, 'a short SHA is refused');
+    assert.equal(unpinned(`      - uses: actions/checkout@${sha} # v4.4.0\n        uses: actions/deploy-pages@${sha} # v4.0.5`).length, 0, 'a pinned one passes, in a list item or a key');
+    assert.match(read('.github/dependabot.yml'), /package-ecosystem: github-actions\s+directory: \/\s+schedule:\s+interval: weekly/, 'Dependabot moves the pins by pull request, weekly');
+  });
+
+  it('names npm run test:diff, which exists, in the commands and in the pull request template', () => {
+    assert.ok('test:diff' in JSON.parse(read('package.json')).scripts);
+    assert.match(contributing, /^npm run test:diff /m);
+    assert.match(read('.github/pull_request_template.md'), /`npm run typecheck` and `npm run test:diff` pass/);
+  });
+});
+
+describe('the pull request template', () => {
+  it('hints at the title format with an example that follows it', () => {
+    const hint = /<!-- Title: \[Area\] Imperative summary, e\.g\. (\[[^\]]+\] [^>]+?) -->/.exec(read('.github/pull_request_template.md'));
+    assert.ok(hint, 'the hint is there');
+    assert.match(hint[1]!, SUBJECT);
+  });
+});
+
+describe('what the docs say about CI and the release gate', () => {
+  it('say CI is off in the private repository and runs in the public one, and that the release gate is local', () => {
+    assert.match(flat(read('docs/updates.md')), /The release gate is local\. CI \(`\.github\/workflows\/ci\.yml`\) is off in the private repository and runs in the public one/);
+    for (const file of ['docs/updates.md', 'docs/security-model.md', 'scripts/release.ts', 'test/release.test.ts']) {
+      assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again/, file);
+    }
+    assert.match(flat(read('docs/security-model.md')), /CI runs in the public repository and is off in the private one/);
+    assert.match(read('scripts/release.ts'), /'  3\. where CI runs \(the public repository; it is off in the private one\), wait until it passes/);
+    const workflow = read('.github/workflows/package.yml');
+    assert.doesNotMatch(workflow, /CI is off for this private repository/);
+    assert.match(flat(workflow), /CI is off for the private repository and runs in the public one/);
+  });
+});
+
+describe('the contact addresses', () => {
+  it('are security@bulbboard.com for a security report and hello@bulbboard.com for a conduct report, with no placeholder left', () => {
+    const security = read('SECURITY.md');
+    const conduct = read('CODE_OF_CONDUCT.md');
+    assert.match(security, /\[security@bulbboard\.com\]\(mailto:security@bulbboard\.com\)/);
+    assert.match(conduct, /\[hello@bulbboard\.com\]\(mailto:hello@bulbboard\.com\)/);
+    assert.doesNotMatch(security, /SECURITY CONTACT|to be filled in/);
+    assert.doesNotMatch(conduct, /CONDUCT CONTACT|to be filled in/);
+    assert.doesNotMatch(security, /hello@bulbboard/);
+    assert.doesNotMatch(conduct, /security@bulbboard/);
+  });
+});

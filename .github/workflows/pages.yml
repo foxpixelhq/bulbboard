@@ -1,0 +1,46 @@
+name: Demo site
+
+# The demo with made-up data (scripts/build-demo.ts) on GitHub Pages. It runs only once the
+# repository is public and Pages is set to deploy from GitHub Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read only for the build, which runs npm packages; only deploy may publish to Pages.
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      # Only the terminal library's files are needed; node-pty is not built.
+      - run: npm ci --ignore-scripts
+      - run: node scripts/build-demo.ts
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: dist/demo
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

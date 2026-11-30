@@ -1,0 +1,92 @@
+{
+  "name": "bulbboard",
+  "version": "1.0.0",
+  "description": "Local dashboard and orchestrator for running many Claude Code sessions at once: sessions, terminals, plan usage, findings, MCP health and outdated packages.",
+  "license": "MIT",
+  "author": "Dawid Florczak (https://www.linkedin.com/in/dawid-florczak-84595286/)",
+  "homepage": "https://bulbboard.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foxpixelhq/bulbboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/foxpixelhq/bulbboard/issues"
+  },
+  "keywords": [
+    "claude-code",
+    "dashboard",
+    "orchestrator",
+    "developer-tools",
+    "macos",
+    "terminal",
+    "ai-agents",
+    "local-first"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24.3"
+  },
+  "bulbboard": {
+    "claudeCode": "2.1.330",
+    "lastSecurityFix": "0.96.11",
+    "changelogAfter": "0.99.4"
+  },
+  "files": [
+    "bin/bulbboard.mjs",
+    "bin/statusline.mjs",
+    "lib/",
+    "public/",
+    "reviewers/",
+    "skills/",
+    "mac/Bulbboard.swift",
+    "mac/icon.svg",
+    "mac/build-app.sh",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "start": "node bin/bulbboard.mjs serve",
+    "open": "node bin/bulbboard.mjs serve --open",
+    "setup": "node bin/bulbboard.mjs setup",
+    "test": "node scripts/test.ts",
+    "test:unit": "node scripts/test.ts unit",
+    "test:e2e": "node scripts/test.ts e2e",
+    "test:diff": "node scripts/test-diff.ts",
+    "test:visual": "playwright test --config playwright.config.ts",
+    "test:visual:smoke": "playwright test --config playwright.config.ts states.spec.ts --project chromium --grep \"typical state desktop.*dark\" --reporter=line",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/visual && tsc --noEmit -p test/e2e && tsc --noEmit -p bin && tsc --noEmit -p tsconfig.page.json",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "postpack": "node -e \"fs.rmSync('lib',{recursive:true,force:true})\"",
+    "app": "sh mac/build-app.sh",
+    "demo": "node scripts/build-demo.ts --serve",
+    "screenshots": "node scripts/build-demo.ts --screenshots",
+    "check:review-isolation": "node scripts/check-review-isolation.ts",
+    "release": "node scripts/release.ts",
+    "rollback": "node scripts/rollback.ts",
+    "package": "node scripts/package.ts",
+    "test:package": "node --test --test-timeout=600000 test/package-smoke.check.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/mcp": "0.0.85",
+    "@playwright/test": "1.64.1",
+    "@types/node": "^25.9.9",
+    "@types/ws": "8.18.2",
+    "playwright-core": "1.64.1",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/headless": "6.0.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0",
+    "ws": "8.23.1"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
+  },
+  "bin": {
+    "bulbboard": "bin/bulbboard.mjs"
+  }
+}

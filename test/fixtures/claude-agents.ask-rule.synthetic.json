@@ -1,0 +1,14 @@
+[
+  {
+    "pid": 61234,
+    "id": "7b38e2a1",
+    "cwd": "/Users/ada/code/app",
+    "kind": "background",
+    "startedAt": 1794904169027,
+    "sessionId": "7b38e2a1-0c4f-4d2e-9a61-3f5b8c2d1e07",
+    "name": "fixture-ada-push-gate",
+    "status": "waiting",
+    "waitingFor": "permission prompt",
+    "state": "blocked"
+  }
+]

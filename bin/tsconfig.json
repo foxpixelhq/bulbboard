@@ -1,0 +1,10 @@
+{
+  // The command line and the status line script, plain ES modules for Node: checked by tsc where a
+  // file starts with // @ts-check, with the types from src/ as JSDoc imports (npm run typecheck).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["*.mjs"]
+}

@@ -1,0 +1,2 @@
+removed e7d1a5c3
+  worktree: “/Users/ada/code/storefront/.claude/worktrees/checkout-copy”

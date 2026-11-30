@@ -1,0 +1,25 @@
+[
+  {
+    "pid": 41201,
+    "id": "e5f6a7b8",
+    "cwd": "/Users/ada/code/payments-api",
+    "kind": "background",
+    "startedAt": 1790000200001,
+    "sessionId": "e5f6a7b8-2222-4222-8222-000000000001",
+    "name": "fixture-ada-ask",
+    "status": "idle",
+    "state": "blocked"
+  },
+  {
+    "pid": 41202,
+    "id": "f9a0b1c2",
+    "cwd": "/Users/ada/code/payments-api",
+    "kind": "background",
+    "startedAt": 1790000200002,
+    "sessionId": "f9a0b1c2-3333-4333-8333-000000000002",
+    "name": "fixture-ada-perm",
+    "status": "waiting",
+    "waitingFor": "permission prompt",
+    "state": "blocked"
+  }
+]

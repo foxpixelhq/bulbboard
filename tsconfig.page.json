@@ -1,0 +1,15 @@
+{
+  // The page (public/), plain ES modules for the browser: checked by tsc where a file starts with
+  // // @ts-check, with the types from src/ as JSDoc imports (npm run typecheck). Not in public/, which the
+  // demo copies whole to GitHub Pages. public/app.js is not checked yet (test/ts-check.test.ts
+  // lists it).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": ["public/*.js"],
+  "exclude": []
+}

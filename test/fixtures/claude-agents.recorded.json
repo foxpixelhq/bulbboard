@@ -1,0 +1,47 @@
+[
+  {
+    "pid": 41001,
+    "cwd": "/Users/ada/code/payments-api",
+    "kind": "interactive",
+    "startedAt": 1790000000001,
+    "sessionId": "0a000001-1111-4111-8111-000000000001",
+    "name": "payments-api-1",
+    "status": "idle"
+  },
+  {
+    "pid": 41002,
+    "cwd": "/Users/ada/code/storefront",
+    "kind": "interactive",
+    "startedAt": 1790000000002,
+    "sessionId": "0a000002-2222-4222-8222-000000000002",
+    "name": "storefront-1",
+    "status": "busy"
+  },
+  {
+    "pid": 41003,
+    "cwd": "/Users/ada/code/design-system",
+    "kind": "interactive",
+    "startedAt": 1790000000003,
+    "sessionId": "0a000003-3333-4333-8333-000000000003",
+    "name": "design-system-1",
+    "status": "idle"
+  },
+  {
+    "pid": 41004,
+    "cwd": "/Users/ada/code/ada-labs/docs-site",
+    "kind": "interactive",
+    "startedAt": 1790000000004,
+    "sessionId": "0a000004-4444-4444-8444-000000000004",
+    "name": "docs-site-1",
+    "status": "idle"
+  },
+  {
+    "pid": 41005,
+    "cwd": "/Users/ada/code/app",
+    "kind": "interactive",
+    "startedAt": 1790000000005,
+    "sessionId": "0a000005-5555-4555-8555-000000000005",
+    "name": "app-1",
+    "status": "busy"
+  }
+]

@@ -1,0 +1,5 @@
+backgrounded · e7d1a5c3 · fixture-ada-probe
+  claude agents             list sessions
+  claude attach e7d1a5c3    open in this terminal
+  claude logs e7d1a5c3      show recent output
+  claude stop e7d1a5c3      stop this session

@@ -1,0 +1,58 @@
+name: Package
+
+# The `package` job: npm run package on a release tag, and a dev
+# run on a pull request: npm pack, the content check, the tarball installed into a temp prefix, and the
+# installed command run (--version, selftest, serve with GET / = 200, url). It publishes nothing: the
+# publish steps are printed by the script for a person to run.
+#
+# Written, never run: CI is off for the private repository and runs in the public one, so its first run is
+# there, and the ubuntu leg has not been tried by anyone (node-pty has to be built there: the runner has the build tools, but whether npm
+# runs node-pty's install script on its own depends on the npm of the runner; if the smoke step says the
+# terminals do not work, that is the place to look).
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/package.ts'
+      - 'scripts/formula.rb.tmpl'
+      - 'tsconfig.build.json'
+      - '.github/workflows/package.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    name: package (${{ matrix.os }})
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The tag must be there: step 1 of the script wants HEAD to be v<version>.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      # Only tsc is needed to build lib/ (prepack); the terminal library is installed from the tarball.
+      - run: npm ci --ignore-scripts
+      # A tag is a release: the clean tree and the tag are checked. Anything else is a --dev run, and the
+      # script says so on every run.
+      - name: npm run package
+        run: npm run package ${{ startsWith(github.ref, 'refs/tags/v') && '' || '-- --dev' }}
+      # What was packed, for whoever ships it by hand; not published from here.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.os == 'macos-26'
+        with:
+          name: bulbboard-release
+          path: dist/release/
+          if-no-files-found: error

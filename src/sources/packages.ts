@@ -1,0 +1,188 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { isRecord } from '../parsers/errors.ts';
+import { type OutdatedPackage, parseNpmOutdated } from '../parsers/outdated.ts';
+import { type Runner, describeFailure } from '../run.ts';
+import type { Repo } from './repos.ts';
+
+export type PackageCheck =
+  | { state: 'ok'; checkedAt: number; durationMs: number; packages: OutdatedPackage[] }
+  | { state: 'error'; checkedAt: number; durationMs: number; error: string }
+  | { state: 'skipped'; checkedAt: number; cause: SkipCause; reason: string };
+
+export type SkipCause = 'cloud' | 'not-installed';
+
+export interface PackageStatus {
+  check: PackageCheck | null;
+  pending: boolean;
+}
+
+export interface PackageCheckerOptions {
+  run: Runner;
+  cacheFile: string;
+  concurrency: number;
+  timeoutMs: number;
+  maxAgeMs: number;
+  now?: () => number;
+  /** Repos to leave alone (the ones hidden from the page): never queued, and dropped if already waiting. */
+  ignore?: (repoPath: string) => boolean;
+}
+
+const CACHE_VERSION = 1;
+
+export const NOT_INSTALLED_REASON =
+  'Dependencies are not installed in this clone, so there is nothing to compare. Run npm install here to see versions.';
+
+export const CLOUD_REASON =
+  'Some files in this clone are only in iCloud, and npm outdated would make macOS download them. To include it, select the folder in Finder and choose Download Now.';
+
+/**
+ * Runs `npm outdated --json` per repo through a small queue and keeps the results on disk.
+ * npm can take minutes on a slow registry, so checks are cached for maxAgeMs and capped by a timeout.
+ */
+export class PackageChecker {
+  #options: PackageCheckerOptions;
+  #now: () => number;
+  #ignore: (repoPath: string) => boolean;
+  #results = new Map<string, PackageCheck>();
+  #repos = new Map<string, Repo>();
+  #queue: string[] = [];
+  #running = new Set<string>();
+  #saving: Promise<void> = Promise.resolve();
+  #idleWaiters: Array<() => void> = [];
+
+  constructor(options: PackageCheckerOptions) {
+    this.#options = options;
+    this.#now = options.now ?? Date.now;
+    this.#ignore = options.ignore ?? (() => false);
+  }
+
+  async load(): Promise<void> {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await readFile(this.#options.cacheFile, 'utf8'));
+    } catch {
+      return;
+    }
+    if (!isRecord(raw) || raw.version !== CACHE_VERSION || !isRecord(raw.results)) return;
+    for (const [repoPath, check] of Object.entries(raw.results)) {
+      if (isRecord(check) && typeof check.state === 'string' && typeof check.checkedAt === 'number') {
+        this.#results.set(repoPath, check as unknown as PackageCheck);
+      }
+    }
+  }
+
+  status(repoPath: string): PackageStatus {
+    return {
+      check: this.#results.get(repoPath) ?? null,
+      pending: this.#running.has(repoPath) || this.#queue.includes(repoPath),
+    };
+  }
+
+  get queue(): { running: number; queued: number } {
+    return { running: this.#running.size, queued: this.#queue.length };
+  }
+
+  /**
+   * Queues every npm repo whose last check is missing, too old, or skipped for a reason that has gone.
+   * Ignored repos are left out; once one is no longer ignored, the next call checks it if its result is out of date.
+   */
+  ensureFresh(repos: Repo[]): void {
+    for (const repo of repos) {
+      if (!repo.hasPackageJson || this.#ignore(repo.path)) continue;
+      this.#repos.set(repo.path, repo);
+      const check = this.#results.get(repo.path);
+      const stale =
+        !check ||
+        this.#now() - check.checkedAt > this.#options.maxAgeMs ||
+        (check.state === 'skipped' && skipCause(repo) === null);
+      if (stale) this.#enqueue(repo.path);
+    }
+    this.#pump();
+  }
+
+  /** Queues one repo whatever the age of its last check. False when the path is not a known npm repo, or is ignored. */
+  request(repoPath: string): boolean {
+    if (!this.#repos.has(repoPath) || this.#ignore(repoPath)) return false;
+    this.#enqueue(repoPath);
+    this.#pump();
+    return true;
+  }
+
+  /** Resolves when the queue is empty and nothing is running. Used by tests. */
+  idle(): Promise<void> {
+    if (this.#running.size === 0 && this.#queue.length === 0) return this.#saving;
+    return new Promise<void>((resolve) => this.#idleWaiters.push(resolve)).then(() => this.#saving);
+  }
+
+  #enqueue(repoPath: string): void {
+    if (!this.#running.has(repoPath) && !this.#queue.includes(repoPath)) this.#queue.push(repoPath);
+  }
+
+  #pump(): void {
+    while (this.#running.size < this.#options.concurrency && this.#queue.length > 0) {
+      const repoPath = this.#queue.shift()!;
+      // Hidden while it waited.
+      if (this.#ignore(repoPath)) continue;
+      this.#running.add(repoPath);
+      void this.#check(repoPath).then((check) => {
+        this.#results.set(repoPath, check);
+        this.#running.delete(repoPath);
+        this.#persist();
+        this.#pump();
+        if (this.#running.size === 0 && this.#queue.length === 0) {
+          for (const resolve of this.#idleWaiters.splice(0)) resolve();
+        }
+      });
+    }
+  }
+
+  async #check(repoPath: string): Promise<PackageCheck> {
+    const checkedAt = this.#now();
+    const repo = this.#repos.get(repoPath);
+    const cause = repo ? skipCause(repo) : null;
+    if (cause !== null) return { state: 'skipped', checkedAt, cause, reason: SKIP_REASON[cause] };
+    const { timeoutMs } = this.#options;
+    const result = await this.#options.run('npm', ['outdated', '--json'], {
+      cwd: repoPath,
+      timeoutMs,
+      env: { npm_config_update_notifier: 'false', npm_config_fund: 'false' },
+    });
+    const durationMs = result.durationMs;
+    // Exit code 1 means "something is outdated", not failure. npm also prints its own errors as JSON.
+    if (!result.timedOut && result.spawnError === null && result.stdout.trim() !== '') {
+      try {
+        const packages = parseNpmOutdated(result.stdout);
+        if (result.code === 0 || result.code === 1) return { state: 'ok', checkedAt, durationMs, packages };
+      } catch (err) {
+        return { state: 'error', checkedAt, durationMs, error: (err as Error).message };
+      }
+    }
+    if (result.code === 0 && !result.timedOut) return { state: 'ok', checkedAt, durationMs, packages: [] };
+    return { state: 'error', checkedAt, durationMs, error: describeFailure('npm outdated', result, timeoutMs) };
+  }
+
+  #persist(): void {
+    const file = this.#options.cacheFile;
+    const body = JSON.stringify({ version: CACHE_VERSION, results: Object.fromEntries(this.#results) });
+    this.#saving = this.#saving
+      .then(async () => {
+        await mkdir(path.dirname(file), { recursive: true });
+        const temp = `${file}.${process.pid}.tmp`;
+        await writeFile(temp, body);
+        await rename(temp, file);
+      })
+      .catch(() => {
+        // A failed cache write only costs a re-check after restart.
+      });
+  }
+}
+
+const SKIP_REASON: Record<SkipCause, string> = { cloud: CLOUD_REASON, 'not-installed': NOT_INSTALLED_REASON };
+
+function skipCause(repo: Repo): SkipCause | null {
+  // Evicted git files mean a stale clone, so node_modules is most likely evicted too.
+  if (repo.cloud.npm || repo.cloud.git) return 'cloud';
+  if (!repo.hasNodeModules) return 'not-installed';
+  return null;
+}

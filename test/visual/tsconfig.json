@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // The visual tests run code in the page (page.evaluate), so they see the DOM as well as Node.
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": [".", "../../playwright.config.ts"],
+  "exclude": []
+}

@@ -1,0 +1,11 @@
+{"round": 1, "read": "2026-11-21", "sources": [
+{"question": 1, "instrument": "GDPR (Regulation (EU) 2016/679) art. 13 and 14", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 2, "instrument": "GDPR art. 6 and 7", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 3, "instrument": "GDPR art. 5(1)(e)", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 4, "instrument": "GDPR art. 28", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 5, "instrument": "GDPR chapter V (art. 44-49)", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 7, "instrument": "GDPR art. 30 (paraphrase only, no quotation)", "url": "https://publications.europa.eu/resource/cellar/3e485e15-11bd-11e6-ba9a-01aa75ed71a1.0006.03/DOC_1", "read": "2026-11-21"},
+{"question": 8, "instrument": "Ustawa o swiadczeniu uslug droga elektroniczna art. 5 (jt. Dz.U. 2024 poz. 1513)", "url": "https://api.sejm.gov.pl/eli/acts/DU/2024/1513/text.html", "read": "2026-11-21"},
+{"question": 11, "instrument": "Ustawa o swiadczeniu uslug droga elektroniczna art. 9 and 10 (jt. Dz.U. 2024 poz. 1513)", "url": "https://api.sejm.gov.pl/eli/acts/DU/2024/1513/text.html", "read": "2026-11-21"},
+{"question": 12, "instrument": "Ustawa o swiadczeniu uslug droga elektroniczna art. 8 (jt. Dz.U. 2024 poz. 1513)", "url": "https://api.sejm.gov.pl/eli/acts/DU/2024/1513/text.html", "read": "2026-11-21"}
+]}

@@ -1,0 +1,21 @@
+{
+  "state": "done",
+  "detail": "fix committed, tests green",
+  "tempo": "idle",
+  "inFlight": { "tasks": 0, "queued": 0, "kinds": [] },
+  "template": "bg",
+  "respawnFlags": ["-n", "limits-fix"],
+  "intent": "",
+  "name": "limits-fix",
+  "nameSource": "user",
+  "sessionId": "1f2e3d4c-5555-4666-8777-888899990000",
+  "resumeSessionId": "1f2e3d4c-5555-4666-8777-888899990000",
+  "daemonShort": "1f2e3d4c",
+  "cliVersion": "2.1.322",
+  "cwd": "/Users/dev/Documents/bulbboard",
+  "createdAt": "2026-11-11T12:00:00.000Z",
+  "updatedAt": "2026-11-11T12:40:00.000Z",
+  "firstTerminalAt": "2026-11-11T12:00:00.050Z",
+  "lastTerminalAt": "2026-11-11T12:40:00.000Z",
+  "backend": "daemon"
+}

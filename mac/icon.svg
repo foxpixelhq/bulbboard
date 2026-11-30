@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The page's wordmark mark (svg.brand in public/index.html, 24-unit box) on a full-bleed 1024 square:
+       four lamps on a 2x2 grid, scale 34 (lamp r 3.2 -> 109, ring stroke 1.6 -> 54, centres at 12 +- 5 -> 342 / 682).
+       Top-left gold filled (working), top-right gold ring (idle), bottom-left mauve ring (stopped), bottom-right rose filled (calling).
+       macOS 26 cuts its own rounded square out of the icon, so no transparent margin and no rounded corners here:
+       qlmanage paints transparency white and macOS shows that white as a rim. -->
+  <defs>
+    <radialGradient id="body" cx="50%" cy="0%" r="120%">
+      <stop offset="0" stop-color="#6A3A7A"/>
+      <stop offset="1" stop-color="#3B1F46"/>
+    </radialGradient>
+    <radialGradient id="gold" cx="38%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#FFF6E2"/>
+      <stop offset="0.45" stop-color="#FFD38B"/>
+      <stop offset="1" stop-color="#C9944A"/>
+    </radialGradient>
+    <radialGradient id="rose" cx="38%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#FFE9E4"/>
+      <stop offset="0.45" stop-color="#FF8F8F"/>
+      <stop offset="1" stop-color="#C95A63"/>
+    </radialGradient>
+    <radialGradient id="glow-gold" cx="50%" cy="50%" r="50%">
+      <stop offset="0.5" stop-color="#FFD38B" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FFD38B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-rose" cx="50%" cy="50%" r="50%">
+      <stop offset="0.5" stop-color="#FF8F8F" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FF8F8F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#body)"/>
+  <!-- glows of the two lit lamps -->
+  <circle cx="342" cy="342" r="230" fill="url(#glow-gold)"/>
+  <circle cx="682" cy="682" r="230" fill="url(#glow-rose)"/>
+  <!-- sockets -->
+  <g fill="#1D0F23">
+    <circle cx="342" cy="342" r="156"/>
+    <circle cx="682" cy="342" r="156"/>
+    <circle cx="342" cy="682" r="156"/>
+    <circle cx="682" cy="682" r="156"/>
+  </g>
+  <!-- lamps -->
+  <circle cx="342" cy="342" r="109" fill="url(#gold)"/>
+  <circle cx="682" cy="342" r="109" fill="none" stroke="#E9B96A" stroke-width="54"/>
+  <circle cx="342" cy="682" r="109" fill="none" stroke="#A46F98" stroke-width="54"/>
+  <circle cx="682" cy="682" r="109" fill="url(#rose)"/>
+</svg>

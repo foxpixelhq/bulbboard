@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bulbboard</title>
+    <!-- The version and commit of these page files: the server fills it in as it sends the page
+         (src/server.ts, withBuild). Left empty by a Bulbboard older than that (public/version.js). -->
+    <meta name="bulbboard-build" content="" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="vendor/xterm.css" />
+    <link rel="stylesheet" href="palette.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <!-- What Bulbboard is doing while the page cannot show the board (status.js). Open from the start,
+         so the first paint already says so; status.js makes it modal. While Bulbboard works the exchange
+         shows (exchange.js): the world map of the bulbboard.com hero, behind the title, with no city names;
+         dimmed and silent when Bulbboard is not running, else the board of lamps; both are decoration, hidden from screen readers. -->
+    <dialog class="status-screen" id="status-screen" open aria-labelledby="status-title" data-kind="starting" data-mood="live">
+      <div class="status-exchange" aria-hidden="true"><div class="exchange-stage" id="status-exchange"></div></div>
+      <div class="status-board" aria-hidden="true"><div class="status-lights" id="status-lights"></div></div>
+      <div class="status-message" id="status-message" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">
+        <h2 class="status-title" id="status-title">One moment, please…</h2>
+        <div class="status-steps" id="status-steps" hidden></div>
+        <div class="status-detail" id="status-detail">Starting Bulbboard…</div>
+      </div>
+      <p class="status-retry" id="status-retry" hidden></p>
+      <div class="status-actions" id="status-actions"></div>
+    </dialog>
+
+    <!-- Views (Repos, Tasks, Inbox, Activity, Health, and any section other code registers) have their
+         own address, #/inbox and so on: one registry (sections.js) draws their links here and in the
+         phone's bar. The terminal dock on the right is on every view and is never redrawn, so terminals
+         keep their history.
+         One header, laid out by the width (styles.css): from 1200 px a rail down the left (the brand, Jump,
+         the orchestrator, the sections, then the plan, the workers, Keep awake and Settings at its foot);
+         narrower, a toolbar with the sections as tabs (the rail's own parts are left out); on a phone, the
+         sections move to the bottom bar. -->
+    <header class="toolbar" id="toolbar">
+      <h1 class="wordmark"><svg class="brand" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="3.2" fill="#ffd38b"></circle><circle cx="17" cy="7" r="3.2" fill="none" stroke="#e9b96a" stroke-width="1.6"></circle><circle cx="7" cy="17" r="3.2" fill="none" stroke="#a46f98" stroke-width="1.6"></circle><circle cx="17" cy="17" r="3.2" fill="#ff8f8f"></circle></svg><span class="wordmark-text">Bulbboard</span></h1>
+      <!-- Jump, ask or run: opens the palette (#palette), as ⌘K (Ctrl+K off the Mac) does. Narrower than the
+           rail, the search button in the toolbar opens it. -->
+      <button type="button" class="jump rail-only" id="jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+K">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        <span class="jump-text">Jump, ask or run…</span>
+        <kbd class="jump-key">⌘K</kbd>
+      </button>
+      <!-- The orchestrator above the sections: its lamp, what it does, its model; opens its terminal (renderRailOrchestrator). -->
+      <div class="rail-orch rail-only" id="rail-orch"></div>
+      <nav class="views" id="views" aria-label="Views"></nav>
+      <div class="toolbar-end">
+        <button type="button" class="quiet-button jump-small" id="jump-small" aria-haspopup="dialog" aria-label="Jump, ask or run" aria-keyshortcuts="Meta+K" title="Jump, ask or run (⌘K)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        </button>
+        <a href="#/setup" class="setup-chip" id="setup-chip" hidden></a>
+        <div class="usage" id="usage" aria-label="Plan usage"></div>
+        <a class="rail-workers rail-only" id="rail-workers" href="#/activity"></a>
+        <span id="awake"></span>
+        <!-- The exchange lamp (updates.js, exchange-lamp.js): Bulbboard's own state in one lamp, a count and a word; opens the panel below. -->
+        <button type="button" class="version-chip" id="version-chip" aria-haspopup="dialog" aria-expanded="false" aria-controls="exchange-panel" hidden></button>
+        <button type="button" class="quiet-button settings-button" id="open-settings" aria-haspopup="dialog" aria-label="Settings"><svg class="settings-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
+      </div>
+    </header>
+
+    <!-- The ⌘K palette (palette.js for its rules, openPalette in app.js): one field to jump, ask or run, a
+         combobox over a listbox of groups in a fixed order: Calls for you, Go to, Actions, then one per module.
+         Enter runs the selected line; Stop and the like ask for a second Enter. Esc closes it and focus goes
+         back where it came from. -->
+    <dialog class="palette" id="palette" aria-label="Jump, ask or run">
+      <div class="palette-field">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        <label for="palette-q" class="visually-hidden">Jump, ask or run</label>
+        <input id="palette-q" type="text" role="combobox" aria-expanded="false" aria-controls="palette-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Number, please?" />
+        <kbd>esc</kbd>
+      </div>
+      <div class="palette-list" id="palette-list" role="listbox" aria-label="Results"></div>
+      <p class="palette-note" id="palette-note" role="status" aria-live="polite"></p>
+      <div class="palette-foot" aria-hidden="true">
+        <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+        <span><kbd>↵</kbd> run</span>
+        <span><kbd>esc</kbd> close</span>
+        <span class="palette-foot-end">Sessions, repos, tasks and actions</span>
+      </div>
+    </dialog>
+    <!-- The one toast (toast.js): what an action answered, for a while, and the notes that stay until answered (the page
+         error, "Updated to"). -->
+    <div class="palette-toast" id="palette-toast" role="status" hidden></div>
+
+    <!-- The exchange lamp's panel (updates.js): a non-modal dialog under the lamp, a sheet over the bottom bar on a phone. Focus goes to
+         its heading when it opens; Esc, the lamp and Close shut it and give focus back to the lamp. What it lists: Restart to update,
+         Rebuild the app, Reload (an older page), Restart to apply a setting, the update, the page error. -->
+    <div class="exchange-panel" id="exchange-panel" role="dialog" aria-labelledby="exchange-title" hidden>
+      <header class="exchange-head">
+        <h2 id="exchange-title" tabindex="-1">Bulbboard itself</h2>
+        <button type="button" class="quiet-button" id="exchange-close">Close</button>
+      </header>
+      <div class="update-panel" id="exchange-body"></div>
+    </div>
+
+    <div class="shell" id="shell">
+      <main class="views-area">
+        <!-- On every view: the Now strip (renderCall, renderOrchestrator and renderLamps in app.js), then one lamp per repo. Views switch only
+             what is below. The strip has a fixed height, so nothing below moves when a call comes or goes.
+             What may enter it: the oldest call for you, the orchestrator's line, one count per lamp state,
+             and later one line of a module; never progress, logs, toasts or finished work (the Inbox has
+             those). What the lamps mean is static: the same language everywhere (styles.css, lamps). -->
+        <section class="now" id="now" aria-label="Now">
+          <div class="now-call" id="now-call"></div>
+          <div class="now-side">
+            <section class="now-orch" id="orchestrator" aria-labelledby="orchestrator-title">
+              <h2 class="now-orch-title" id="orchestrator-title">Orchestrator</h2>
+              <div class="now-orch-line" id="orchestrator-line"></div>
+            </section>
+            <div class="now-lamps">
+              <ul class="now-counts" id="now-lamps" aria-label="Sessions by state"><li>Starting Bulbboard…</li></ul>
+              <details class="lamp-legend">
+                <summary>What the lamps mean</summary>
+                <ul id="lamp-legend-list"></ul>
+              </details>
+            </div>
+            <!-- At most one line from each module (public/modules.js), after the page's own line when a module
+                 waits for approval; hidden while there is none. -->
+            <div class="now-module" id="now-module" hidden></div>
+          </div>
+          <!-- Says a new call aloud, once; nothing else (announceCalls). -->
+          <p class="visually-hidden" id="now-status" role="status" aria-live="polite"></p>
+        </section>
+        <div class="overview" id="overview">
+          <!-- Outside Repos the board of lamps folds to this one row (syncOverview in app.js); it opens the board where you are. -->
+          <button type="button" class="overview-toggle" id="overview-toggle" aria-expanded="false" aria-controls="board" hidden></button>
+          <section class="board" id="board" aria-label="Every repo at a glance. A lit lamp means a session at work."></section>
+        </div>
+
+        <section class="view" id="view-repos" aria-labelledby="repos-title">
+          <section class="lines">
+            <div class="lines-head">
+              <h2 id="repos-title">Repos</h2>
+              <div class="filters">
+                <input type="search" id="filter" placeholder="Filter by repo or branch" aria-label="Filter repos" />
+                <label class="toggle"><input type="checkbox" id="live-only" /> Live sessions only</label>
+              </div>
+            </div>
+            <!-- The repo rows' columns, named; sticks under the toolbar while the list scrolls. Where the columns stack
+                 (the Repos list narrower than 720 px) it is hidden and each cell names itself (renderRepos, styles.css). -->
+            <div class="repo-head" id="repo-head" hidden>
+              <span aria-hidden="true"></span>
+              <h3>Repo</h3>
+              <h3>Branch</h3>
+              <h3>Changes</h3>
+              <h3>Sessions</h3>
+              <h3>Packages</h3>
+            </div>
+            <ul class="repo-list" id="repo-list" aria-labelledby="repos-title"></ul>
+          </section>
+        </section>
+
+        <section class="view" id="view-tasks" aria-labelledby="tasks-title" hidden>
+          <header class="view-head">
+            <h2 id="tasks-title">Tasks</h2>
+            <p class="view-lede task-counts" id="task-counts" hidden></p>
+          </header>
+          <div class="task-bar">
+            <div class="segments task-repos" id="task-repos" role="group" aria-label="Show the tasks of"></div>
+            <button type="button" class="action-button" id="task-new" data-key="task-new">New task</button>
+          </div>
+          <form class="task-form" id="task-form" aria-labelledby="task-form-title" hidden></form>
+          <div class="task-board" id="task-board"></div>
+          <p class="visually-hidden" id="task-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <!-- Feature and business ideas for later, apart from the task board (src/ideas.ts). -->
+        <section class="view" id="view-roadmap" aria-labelledby="roadmap-title" hidden>
+          <header class="view-head">
+            <h2 id="roadmap-title">Roadmap</h2>
+            <p class="view-lede task-counts" id="idea-counts" hidden></p>
+          </header>
+          <div class="task-bar">
+            <p class="view-lede idea-lede">Feature and business ideas for later, apart from the plan in Tasks. Bugs, tech debt and what a session notices go to the Inbox and to Tasks, not here.</p>
+            <div class="segments task-repos" id="idea-repos" role="group" aria-label="Show the ideas of"></div>
+            <button type="button" class="action-button" id="idea-new" data-key="idea-new">New idea</button>
+          </div>
+          <form class="task-form" id="idea-form" aria-labelledby="idea-form-title" hidden></form>
+          <div class="task-board" id="idea-board"></div>
+          <p class="visually-hidden" id="idea-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <!-- The person's standing orders and decisions, which the orchestrator keeps to (src/decisions.ts). -->
+        <section class="view" id="view-decisions" aria-labelledby="decisions-title" hidden>
+          <header class="view-head">
+            <h2 id="decisions-title">Decisions</h2>
+            <p class="view-lede decisions-lede" id="decisions-lede">Standing orders you gave the orchestrator, such as “up to 4 workers at a time”. It gets them back after a compaction and at a handoff.</p>
+          </header>
+          <div class="decisions" id="decisions"></div>
+        </section>
+
+        <section class="view" id="view-inbox" aria-labelledby="inbox-title" hidden>
+          <header class="view-head">
+            <h2 id="inbox-title">Inbox</h2>
+            <p class="view-lede" id="inbox-lede"></p>
+          </header>
+          <!-- Needs you: what only the person can move besides a call (a folder macOS refused, the plan
+               pause, a stale server…), each whole with its buttons; it was on the Board until 0.18.
+               Under it, quieter, the notices: what nothing waits on (src/state.ts, needWeight). -->
+          <section class="needs" id="needs" aria-labelledby="needs-title" hidden>
+            <h3 id="needs-title">Needs you</h3>
+            <ul class="needs-list" id="needs-list" aria-labelledby="needs-title"></ul>
+          </section>
+          <section class="needs needs-notices" id="notices" aria-labelledby="notices-title" hidden>
+            <h3 id="notices-title">For your information</h3>
+            <ul class="needs-list" id="notices-list" aria-labelledby="notices-title"></ul>
+          </section>
+          <div class="inbox">
+            <div class="inbox-list" id="inbox-list"></div>
+            <div class="inbox-detail" id="inbox-detail" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- What agents keep for themselves, read-only: findings, guardrails and reviews (public/notes.js). Nothing here waits for you,
+             except a guardrail that asks for your tap (src/guardrails.ts). -->
+        <section class="view" id="view-notes" aria-labelledby="notes-title" hidden>
+          <header class="view-head">
+            <h2 id="notes-title">Agent notes</h2>
+            <p class="view-lede" id="notes-lede"></p>
+          </header>
+          <div class="task-bar">
+            <div class="segments task-repos" id="notes-repos" role="group" aria-label="Show the notes of"></div>
+          </div>
+          <div class="notes">
+            <div class="inbox-list" id="notes-list"></div>
+            <div class="inbox-detail" id="notes-detail" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-activity" aria-labelledby="activity-title" hidden>
+          <header class="view-head">
+            <h2 id="activity-title">Activity</h2>
+            <p class="view-lede" id="activity-lede"></p>
+          </header>
+          <!-- One column, full width: two meters and two charts read best stacked. The sessions are in Repos, the buttons for them in Health. -->
+          <div class="view-column">
+            <section class="panel" aria-labelledby="usage-title">
+              <h3 id="usage-title">Plan usage</h3>
+              <div class="usage-pair" id="usage-detail"></div>
+            </section>
+            <section class="panel" aria-labelledby="tokens-title">
+              <h3 id="tokens-title">Tokens per day</h3>
+              <div id="tokens"></div>
+            </section>
+            <section class="panel" aria-labelledby="tokens-repo-title">
+              <h3 id="tokens-repo-title">Tokens per repo</h3>
+              <div id="tokens-repo"></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="view-health" aria-labelledby="health-title" hidden>
+          <header class="view-head">
+            <h2 id="health-title">Health</h2>
+            <p class="view-lede" id="health-lede" data-health-text></p>
+          </header>
+          <div class="tiles" id="health-problems"></div>
+          <div class="view-grid">
+            <section class="panel" id="fleet-panel" aria-labelledby="fleet-title">
+              <h3 id="fleet-title">Background sessions</h3>
+              <div id="fleet"></div>
+            </section>
+            <section class="panel" aria-labelledby="mcp-title">
+              <h3 id="mcp-title">MCP servers</h3>
+              <div id="mcp"></div>
+            </section>
+            <section class="panel" id="setup-panel" aria-labelledby="setup-title">
+              <h3 id="setup-title">Setup</h3>
+              <div id="setup"></div>
+            </section>
+            <section class="panel" id="awake-panel" aria-labelledby="awake-panel-title">
+              <h3 id="awake-panel-title">Keep awake</h3>
+              <div id="awake-health"></div>
+            </section>
+            <section class="panel" id="trust-panel" aria-labelledby="trust-title">
+              <h3 id="trust-title">Folder trust</h3>
+              <div id="trust"></div>
+            </section>
+            <section class="panel" aria-labelledby="claude-title">
+              <h3 id="claude-title">Claude Code</h3>
+              <div id="claude"></div>
+              <div class="source-line" id="claude-sessions"></div>
+            </section>
+          </div>
+        </section>
+        <section class="view" id="view-setup" aria-labelledby="setup-guide-title" hidden>
+          <header class="view-head guide-head">
+            <div>
+              <h2 id="setup-guide-title">Set up Bulbboard</h2>
+              <p class="view-lede">Six short steps. Each says what it checks, and what it changes before it changes anything.</p>
+            </div>
+            <button type="button" class="quiet-button" id="guide-skip">Skip setup</button>
+          </header>
+          <div class="guide">
+            <ol class="guide-steps" id="guide-steps"></ol>
+            <div class="guide-body" id="guide-body"><p class="quiet">Loading the steps…</p></div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="dock" id="dock" aria-label="Terminals">
+        <div class="dock-handle" id="dock-handle" role="separator" aria-orientation="vertical" aria-label="Terminal width" tabindex="0"></div>
+        <p class="dock-hint" id="dock-hint" role="status" hidden>Release to hide the middle panel</p>
+        <div class="dock-rail" id="dock-rail"></div>
+        <section class="console" aria-labelledby="console-title">
+          <div class="console-bar">
+            <h2 id="console-title" class="visually-hidden">Terminals</h2>
+            <div class="console-tabrow">
+              <div class="console-tabs" id="console-tabs" role="tablist" aria-label="Open terminals"></div>
+              <div id="console-close"></div>
+            </div>
+            <div class="console-actions" id="console-actions"></div>
+            <button type="button" class="dock-toggle" id="dock-collapse" aria-label="Hide terminals" title="Hide terminals (⌘J)">⇥</button>
+          </div>
+          <div class="console-screen" id="console-screen"></div>
+        </section>
+      </aside>
+    </div>
+
+    <nav class="tabbar" id="tabbar" aria-label="Views"></nav>
+
+    <dialog class="settings settings-main" id="settings-dialog" aria-labelledby="settings-title"></dialog>
+    <dialog class="settings awake-dialog" id="awake-dialog" aria-labelledby="awake-title"></dialog>
+    <dialog class="settings update-dialog" id="update-dialog" aria-labelledby="update-title"></dialog>
+    <dialog class="settings update-dialog" id="updated-dialog" aria-labelledby="updated-title"></dialog>
+    <dialog class="settings orch-board" id="orch-board" aria-labelledby="orch-board-title"></dialog>
+    <dialog class="settings orch-board board-detail" id="task-detail" aria-labelledby="task-detail-title"></dialog>
+    <!-- The guided tour (tour.js): a modal over the whole page, a ring round the part a step points at and
+         a card with what it does. It starts once after the setup guide, and from Settings. -->
+    <dialog class="tour" id="tour" aria-labelledby="tour-title"></dialog>
+  </body>
+</html>

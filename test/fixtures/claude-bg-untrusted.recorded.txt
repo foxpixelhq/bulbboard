@@ -1,0 +1,1 @@
+Workspace not trusted. Run `claude` in /Users/ada/code/untrusted-checkout once and accept the trust prompt, then retry.

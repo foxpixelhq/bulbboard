@@ -1,0 +1,59 @@
+class Bulbboard < Formula
+  desc "One local page for all your Claude Code sessions"
+  homepage "https://bulbboard.com"
+  url "https://github.com/{{REPO}}/releases/download/v{{VERSION}}/bulbboard-{{VERSION}}.tgz"
+  sha256 "{{SHA256}}"
+  license "MIT"
+
+  livecheck do
+    url :stable
+    strategy :github_latest
+  end
+
+  depends_on :macos
+  depends_on "node"
+
+  def install
+    # --ignore-scripts is in std_npm_args: node-pty comes as prebuilds, nothing is compiled.
+    system "npm", "install", *std_npm_args
+    pkg = libexec/"lib/node_modules/bulbboard"
+    arch = Hardware::CPU.arm? ? "arm64" : "x64"
+    pty = pkg/"node_modules/node-pty"
+    (pty/"prebuilds").children.each { |d| rm_r d if d.basename.to_s != "darwin-#{arch}" }
+    rm_r [pty/"src", pty/"deps", pty/"third_party"].select(&:exist?)
+    chmod 0755, pty/"prebuilds/darwin-#{arch}/spawn-helper"
+    (pkg/"install.json").write <<~JSON
+      {"kind":"homebrew","root":"#{opt_libexec}/lib/node_modules/bulbboard",
+       "node":"#{formula_opt_bin("node")}/node","formula":"foxpixelhq/tap/bulbboard"}
+    JSON
+    (bin/"bulbboard").write_env_script pkg/"bin/bulbboard.mjs", PATH: "#{formula_opt_bin("node")}:$PATH"
+  end
+
+  def caveats
+    <<~EOS
+      Finish the setup (it shows every change before it makes it):
+        bulbboard setup
+      It installs the status line and skills, Start at login and, if Xcode's command line tools are
+      there, the Bulbboard app in ~/Applications. Bulbboard needs Claude Code 2.1.330 or newer.
+      Before `brew uninstall bulbboard`, run `bulbboard setup --remove`.
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/bulbboard --version")
+    ENV["BULBBOARD_HOME"] = testpath/"home"
+    system bin/"bulbboard", "selftest"
+    # The port is a setting, not a flag: BULBBOARD_PORT.
+    port = free_port
+    ENV["BULBBOARD_PORT"] = port.to_s
+    # Not on a terminal: serve opens a browser on its first start only when stdout is one.
+    pid = spawn bin/"bulbboard", "serve", [:out, :err] => (testpath/"serve.log").to_s
+    sleep 3
+    assert_match "Bulbboard", shell_output("curl -s http://127.0.0.1:#{port}/")
+  ensure
+    if pid
+      Process.kill("TERM", pid)
+      Process.wait(pid)
+    end
+  end
+end

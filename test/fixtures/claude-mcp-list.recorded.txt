@@ -1,0 +1,5 @@
+Checking MCP server health…
+
+docs: node /Users/ada/mcp/demo-server.mjs docs - ✔ Connected
+tickets: node /Users/ada/mcp/demo-server.mjs tickets - ✔ Connected
+search: http://127.0.0.1:9/mcp (HTTP) - ✘ Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?

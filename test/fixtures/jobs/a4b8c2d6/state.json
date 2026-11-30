@@ -1,0 +1,21 @@
+{
+  "state": "working",
+  "detail": "stuck on a startup dialog",
+  "tempo": "blocked",
+  "output": null,
+  "children": null,
+  "linkScanOffset": 0,
+  "template": "bg",
+  "providerEnv": { "CLAUDE_BG_SESSION_CREDENTIAL": "env-login" },
+  "name": "fixture-ada-mcp",
+  "nameSource": "user",
+  "sessionId": "a4b8c2d6-1f3e-4a57-8b90-c2d4e6f80a1b",
+  "resumeSessionId": "a4b8c2d6-1f3e-4a57-8b90-c2d4e6f80a1b",
+  "daemonShort": "a4b8c2d6",
+  "cwd": "/Users/ada/code/bulbboard",
+  "createdAt": "2026-11-24T17:38:51.160Z",
+  "updatedAt": "2026-11-24T17:40:07.856Z",
+  "firstTerminalAt": null,
+  "backend": "daemon",
+  "needs": "open this session to continue setup"
+}

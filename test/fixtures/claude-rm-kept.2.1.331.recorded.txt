@@ -1,0 +1,3 @@
+kept e7d1a5c3 — its worktree is still at “/Users/ada/code/storefront/.claude/worktrees/checkout-copy”
+  The worktree has uncommitted changes. Deleting it would lose them.
+  commit or stash them and run 'claude rm e7d1a5c3' again, or remove the session from 'claude agents' (ctrl+x twice) to discard them

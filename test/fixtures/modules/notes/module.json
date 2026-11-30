@@ -1,0 +1,7 @@
+{
+  "id": "notes",
+  "name": "Notes",
+  "version": "0.1.0",
+  "main": "module.js",
+  "description": "An example module for the tests: one section, one Now line, one palette group, one task field."
+}

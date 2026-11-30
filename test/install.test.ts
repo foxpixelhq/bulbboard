@@ -1,0 +1,482 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
+import { PARK_FINDING } from '../src/brand.ts';
+import { COPY_MARK, copySkill } from '../src/skillCopy.ts';
+import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, launchAgentPlist, guardrailLines, planInstall, planRemove, setStartAtLogin } from '../src/install.ts';
+import { installInfo } from '../src/installKind.ts';
+import { removedLater, scratch } from './helpers.ts';
+
+const projectRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+/** The node that ran setup: a version manager's, which a login shell does not find. */
+const FAKE_NODE = '/Users/ada/.nvm/versions/node/v24.3.0/bin/node';
+const ALL = { login: true, statusLine: true, skill: true, cli: true, guardrails: true };
+
+function context(extra: Partial<InstallContext> = {}) {
+  const home = scratch(null, 'install');
+  mkdirSync(path.join(home, 'Documents', 'GitHub'), { recursive: true });
+  const calls: string[][] = [];
+  const ctx: InstallContext = {
+    home,
+    projectRoot,
+    env: { BULBBOARD_HOME: path.join(home, '.config', 'bulbboard'), PATH: `/usr/bin:${home}/.local/bin` },
+    gitName: 'Ada Lovelace',
+    exec: async (command, args) => {
+      // Reading whether iCloud syncs Documents (src/macAccess.ts) changes nothing, so it is not recorded.
+      if (command !== 'xattr') calls.push([command, ...args]);
+      return { code: 0, stdout: '', stderr: '' };
+    },
+    portBusy: async () => false,
+    uid: 501,
+    node: FAKE_NODE,
+    os: 'darwin', // the LaunchAgent steps below are macOS's, on whatever machine the tests run
+    ...extra,
+  };
+  return { ctx, home, calls };
+}
+
+/** Every file and folder under `dir`, relative and sorted: what a step wrote, wherever it wrote it. */
+const tree = (dir: string): string[] => (readdirSync(dir, { recursive: true }) as string[]).sort();
+
+async function applyAll(steps: Array<{ apply?: () => Promise<void> }>) {
+  for (const step of steps) await step.apply?.();
+}
+
+describe('planInstall', () => {
+  it('trusts no folder from inside a Claude Code session, or before Claude Code made its config', async () => {
+    const { ctx, home } = context();
+    const none = (await planInstall(ctx, ALL)).find((s) => s.id === 'trust')!;
+    assert.equal(none.apply, undefined);
+    assert.match(none.detail, /is not there yet: run claude once/);
+    writeFileSync(path.join(home, '.claude.json'), '{"projects": {}}\n');
+    for (const env of [{ CLAUDE_CODE_SESSION_ID: 'abc' }, { CLAUDECODE: '1' }]) {
+      const step = (await planInstall({ ...ctx, env: { ...ctx.env, ...env } }, ALL)).find((s) => s.id === 'trust')!;
+      assert.equal(step.apply, undefined, JSON.stringify(env));
+      assert.match(step.detail, /inside a Claude Code session, which never trusts a folder\. Trust them on the page/);
+    }
+    assert.equal(readFileSync(path.join(home, '.claude.json'), 'utf8'), '{"projects": {}}\n');
+  });
+
+  it('changes nothing while planning, then sets everything up, and a second run finds nothing to do', async () => {
+    const { ctx, home, calls } = context();
+    // Claude Code ran once: its config is there, with nothing trusted.
+    const claudeJson = `${JSON.stringify({ numStartups: 1, projects: {} }, null, 2)}\n`;
+    writeFileSync(path.join(home, '.claude.json'), claudeJson, { mode: 0o600 });
+    const steps = await planInstall(ctx, ALL);
+    assert.deepEqual(steps.map((s) => s.label), ['Settings', 'Findings skill', 'CLAUDE.md', 'Council skills', 'Guardrails', 'Status line', 'Command', 'Runtime', 'Start at login', 'Folder trust']);
+    assert.ok(steps.every((s) => s.apply));
+    assert.deepEqual(tree(home), ['.claude.json', 'Documents', path.join('Documents', 'GitHub')], 'planning wrote nothing anywhere in the home folder');
+    assert.equal(readFileSync(path.join(home, '.claude.json'), 'utf8'), claudeJson);
+
+    await applyAll(steps);
+    const settings = JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), 'utf8'));
+    assert.deepEqual(settings, { roots: ['~/Documents/GitHub'], operatorName: 'Ada Lovelace' });
+    const memory = readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8');
+    assert.match(memory, /bulbboard-park-finding skill/);
+    assert.ok(memory.includes(`@${path.join(home, '.config', 'bulbboard', 'guardrails.md')}\n`), 'imports the guardrails');
+    assert.match(memory, /bin\/bulbboard\.mjs' guardrail "<what went wrong>" --rule/);
+    const claudeSettings = JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.deepEqual(claudeSettings.statusLine, { type: 'command', command: `'${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'statusline.mjs')}'`, refreshInterval: 30 });
+    assert.equal(readlinkSync(path.join(home, '.local', 'bin', 'bulbboard')), path.join(projectRoot, 'bin', 'bulbboard.mjs'));
+    const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
+    assert.ok(plist.includes(`exec '${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}' serve`), 'the absolute node and script, not whatever a login shell finds');
+    assert.doesNotMatch(plist, /exec node /);
+    assert.deepEqual(calls, [['launchctl', 'bootstrap', 'gui/501', path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist')]]);
+    // Bulbboard's own two folders, made and trusted for Claude Code; nothing else in its config changed.
+    const real = realpathSync(home);
+    const trusted = JSON.parse(readFileSync(path.join(home, '.claude.json'), 'utf8'));
+    assert.deepEqual(trusted, {
+      numStartups: 1,
+      projects: {
+        [path.join(real, '.config', 'bulbboard', 'orchestrator')]: { hasTrustDialogAccepted: true },
+        [path.join(real, '.config', 'bulbboard', 'reviews')]: { hasTrustDialogAccepted: true },
+      },
+    });
+
+    const again = await planInstall(ctx, ALL);
+    assert.deepEqual(again.filter((s) => s.apply).map((s) => s.label), []);
+  });
+
+  it('keeps your own status line and other settings, and backs the file up before changing it', async () => {
+    const { ctx, home } = context();
+    mkdirSync(path.join(home, '.claude'));
+    const file = path.join(home, '.claude', 'settings.json');
+    writeFileSync(file, JSON.stringify({ statusLine: { type: 'command', command: '~/bin/my-line.sh' } }));
+    const kept = (await planInstall(ctx, { ...ALL, login: false })).find((s) => s.label === 'Status line')!;
+    assert.equal(kept.apply, undefined);
+    assert.match(kept.detail, /your own status line/);
+
+    writeFileSync(file, JSON.stringify({ model: 'opus' }));
+    await applyAll(await planInstall(ctx, { ...ALL, login: false }));
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).model, 'opus');
+    assert.deepEqual(JSON.parse(readFileSync(`${file}.before-bulbboard`, 'utf8')), { model: 'opus' });
+  });
+
+  it('writes the LaunchAgent but does not start it while a server already holds the port', async () => {
+    const { ctx, calls } = context({ portBusy: async () => true });
+    const step = (await planInstall(ctx, { login: true, statusLine: false, skill: false, cli: false, guardrails: false })).find((s) => s.label === 'Start at login')!;
+    assert.match(step.detail, /Port 4747 is in use/);
+    await step.apply!();
+    assert.deepEqual(calls.filter((c) => c[1] !== 'print'), [], 'not started (only asked: launchctl print changes nothing)');
+    assert.equal(readFileSync(path.join(ctx.home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8'), launchAgentPlist(ctx), 'but written');
+  });
+});
+
+describe('the council skills', () => {
+  const skillFile = (home: string, name: string) => path.join(home, '.claude', 'skills', name, 'SKILL.md');
+  const ours = (name: string) => readFileSync(path.join(projectRoot, 'skills', name, 'SKILL.md'), 'utf8');
+
+  it('copies bulbboard-council-review, bulbboard-council-analysis and bulbboard-backlog-cleanup into the scratch home, updates an unedited copy of an older version, and leaves an up-to-date one', async () => {
+    const { ctx, home } = context();
+    const step = (await planInstall(ctx, ALL)).find((s) => s.label === 'Council skills')!;
+    assert.equal(step.id, 'council-skills');
+    assert.match(step.detail, /Copy bulbboard-council-review, bulbboard-council-analysis and bulbboard-backlog-cleanup to /);
+    await step.apply!();
+    for (const name of COUNCIL_SKILLS) {
+      assert.equal(readFileSync(skillFile(home, name), 'utf8'), ours(name), name);
+      assert.ok(existsSync(path.join(path.dirname(skillFile(home, name)), COPY_MARK)), `${name}: marked as setup's copy`);
+    }
+    assert.match(ours('bulbboard-council-review'), /^---\nname: bulbboard-council-review\ndescription: Use when /);
+    assert.match(ours('bulbboard-council-analysis'), /^---\nname: bulbboard-council-analysis\ndescription: Use before /);
+    assert.match(ours('bulbboard-council-review'), /bulbboard council-review/);
+    assert.match(ours('bulbboard-council-analysis'), /bulbboard council-analysis/);
+
+    const fresh = (await planInstall(ctx, ALL)).find((s) => s.label === 'Council skills')!;
+    assert.equal(fresh.apply, undefined, 'nothing to do');
+    assert.match(fresh.detail, /up to date/);
+
+    // What an older Bulbboard's setup left: its own copy, with its mark, of a text that has changed since.
+    const older = scratch(null, 'older-package');
+    mkdirSync(path.join(older, 'bulbboard-council-analysis'));
+    writeFileSync(path.join(older, 'bulbboard-council-analysis', 'SKILL.md'), 'an older copy\n');
+    await copySkill(path.join(older, 'bulbboard-council-analysis'), path.dirname(skillFile(home, 'bulbboard-council-analysis')));
+    const stale = (await planInstall(ctx, ALL)).find((s) => s.label === 'Council skills')!;
+    assert.match(stale.detail, /^Update bulbboard-council-analysis in /);
+    await stale.apply!();
+    assert.equal(readFileSync(skillFile(home, 'bulbboard-council-analysis'), 'utf8'), ours('bulbboard-council-analysis'));
+    assert.equal((await planInstall(ctx, ALL)).find((s) => s.label === 'Council skills')!.apply, undefined, 'up to date again');
+    assert.equal((await planInstall(ctx, { ...ALL, skill: false })).find((s) => s.label === 'Council skills'), undefined, '--no-skill leaves them out');
+  });
+
+  it('never replaces or removes a same-named skill it did not write, nor a copy you edited, and says so', async () => {
+    const cases: Array<[string, (dir: string) => Promise<void>]> = [
+      ['a skill of your own', async (dir) => {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: mine\n---\nmy own skill\n');
+      }],
+      ['a copy of ours you edited', async (dir) => {
+        await copySkill(path.join(projectRoot, 'skills', path.basename(dir)), dir);
+        writeFileSync(path.join(dir, 'SKILL.md'), 'my own edit\n');
+      }],
+    ];
+    for (const [what, make] of cases) {
+      const { ctx, home } = context();
+      const dirOf = (name: string) => path.dirname(skillFile(home, name));
+      const theirs = [PARK_FINDING, 'bulbboard-council-review'];
+      for (const name of theirs) await make(dirOf(name));
+      const before = Object.fromEntries(theirs.map((name) => [name, readFileSync(skillFile(home, name), 'utf8')]));
+      const steps = await planInstall(ctx, ALL);
+      const findings = steps.find((s) => s.id === 'skill')!;
+      const council = steps.find((s) => s.id === 'council-skills')!;
+      assert.equal(findings.apply, undefined, `${what}: nothing to apply for the findings skill`);
+      assert.equal(findings.detail, `${dirOf(PARK_FINDING)} holds a skill Bulbboard did not write (or edited since), so setup leaves it alone. Move it away to have Bulbboard's copied there.`, what);
+      assert.match(council.detail, /^Copy bulbboard-council-analysis and bulbboard-backlog-cleanup to /, `${what}: the others are still copied`);
+      assert.ok(council.detail.includes(`${dirOf('bulbboard-council-review')} holds a skill Bulbboard did not write (or edited since), so setup leaves it alone.`), what);
+      await applyAll(steps);
+      for (const name of theirs) assert.equal(readFileSync(skillFile(home, name), 'utf8'), before[name], `${what}: ${name} left as it was`);
+      assert.equal(readFileSync(skillFile(home, 'bulbboard-council-analysis'), 'utf8'), ours('bulbboard-council-analysis'), what);
+      assert.ok(readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8').includes(CLAUDE_MD_LINE), `${what}: the CLAUDE.md line is still added`);
+
+      const remove = await planRemove(ctx);
+      assert.equal(remove.find((s) => s.id === 'skill'), undefined, `${what}: --remove leaves the findings skill`);
+      assert.doesNotMatch(remove.find((s) => s.id === 'council-skills')!.detail, /bulbboard-council-review/, what);
+      await applyAll(remove);
+      for (const name of theirs) assert.equal(readFileSync(skillFile(home, name), 'utf8'), before[name], `${what}: ${name} survives --remove`);
+      assert.equal(existsSync(dirOf('bulbboard-council-analysis')), false, `${what}: setup's own copy goes`);
+    }
+  });
+
+  it('removes only a copy that is still ours', async () => {
+    const { ctx, home } = context();
+    await applyAll(await planInstall(ctx, ALL));
+    writeFileSync(skillFile(home, 'bulbboard-council-review'), 'my own edit\n');
+    const step = (await planRemove(ctx)).find((s) => s.label === 'Council skills')!;
+    assert.match(step.detail, /Remove .*bulbboard-council-analysis/);
+    assert.doesNotMatch(step.detail, /bulbboard-council-review/);
+    await step.apply!();
+    assert.equal(existsSync(path.dirname(skillFile(home, 'bulbboard-council-analysis'))), false);
+    assert.equal(readFileSync(skillFile(home, 'bulbboard-council-review'), 'utf8'), 'my own edit\n', 'an edited copy is yours now');
+  });
+});
+
+describe('planRemove', () => {
+  it('takes back only what setup added', async () => {
+    const { ctx, home } = context();
+    await applyAll(await planInstall(ctx, ALL));
+    const memory = path.join(home, '.claude', 'CLAUDE.md');
+    const guardrails = guardrailLines({ node: FAKE_NODE, script: path.join(projectRoot, 'bin', 'bulbboard.mjs') }, path.join(home, '.config', 'bulbboard', 'guardrails.md'));
+    writeFileSync(memory, `# Mine\n${CLAUDE_MD_LINE}\n- my own rule\n${guardrails}`);
+
+    const steps = await planRemove(ctx);
+    assert.deepEqual(steps.map((s) => s.label), ['Start at login', 'Status line', 'Findings skill', 'Council skills', 'Guardrails', 'CLAUDE.md', 'Command', 'Runtime', 'Kept']);
+    await applyAll(steps);
+    assert.equal(readFileSync(memory, 'utf8'), '# Mine\n- my own rule\n');
+    assert.equal(JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).statusLine, undefined);
+    assert.throws(() => lstatSync(path.join(home, '.local', 'bin', 'bulbboard')));
+    assert.ok(lstatSync(path.join(home, '.config', 'bulbboard', 'settings.json')).isFile(), 'settings are kept');
+  });
+});
+
+describe('setStartAtLogin', () => {
+  const agent = (home: string) => path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist');
+
+  it('writes the LaunchAgent for the next login and starts nothing now: the server that answers is this one', async () => {
+    const { ctx, home, calls } = context();
+    const result = await setStartAtLogin(ctx, true);
+    assert.equal(result.ok, true);
+    assert.equal(readFileSync(agent(home), 'utf8'), launchAgentPlist(ctx));
+    assert.match(result.message, /next login/);
+    assert.deepEqual(calls, [], 'no launchctl: bootstrap would start a second server, bootout would stop this one');
+  });
+
+  it('turned off, removes the LaunchAgent and stops nothing: the server runs on until you stop it', async () => {
+    const { ctx, home, calls } = context();
+    await setStartAtLogin(ctx, true);
+    const result = await setStartAtLogin(ctx, false);
+    assert.equal(result.ok, true);
+    assert.equal(existsSync(agent(home)), false);
+    assert.match(result.message, /keeps running/);
+    assert.deepEqual(calls, []);
+  });
+
+  it('rewrites a LaunchAgent that starts another copy of Bulbboard, and says when nothing changes', async () => {
+    const { ctx, home } = context();
+    mkdirSync(path.dirname(agent(home)), { recursive: true });
+    writeFileSync(agent(home), launchAgentPlist({ ...ctx, projectRoot: '/elsewhere/bulbboard' }));
+    await setStartAtLogin(ctx, true);
+    assert.equal(readFileSync(agent(home), 'utf8'), launchAgentPlist(ctx));
+    assert.match((await setStartAtLogin(ctx, true)).message, /already starts at login/);
+    await setStartAtLogin(ctx, false);
+    assert.match((await setStartAtLogin(ctx, false)).message, /already does not start at login/);
+  });
+});
+
+
+/** The command the LaunchAgent's login shell runs, as the shell reads it. */
+function plistCommand(plist: string): string {
+  const command = /<string>(\[ -x [^]*?)<\/string>/.exec(plist)![1]!;
+  return command.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+}
+
+/** A clone with what setup reads from it: the skill and the two bin files. */
+function clone(): string {
+  const dir = scratch(null, 'clone');
+  cpSync(path.join(projectRoot, 'skills'), path.join(dir, 'skills'), { recursive: true });
+  mkdirSync(path.join(dir, 'bin'));
+  writeFileSync(path.join(dir, 'bin', 'statusline.mjs'), '// statusline\n');
+  // A stand-in for the CLI, which starts the server with `serve`.
+  writeFileSync(path.join(dir, 'bin', 'bulbboard.mjs'), "console.log('server started from', process.cwd(), process.argv[2]);\n");
+  return dir;
+}
+
+describe('the node the server starts with', () => {
+  it('is the absolute path of the node that ran setup, in the plist', () => {
+    const { ctx } = context();
+    const plist = launchAgentPlist(ctx);
+    assert.ok(plistCommand(plist).endsWith(`exec '${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}' serve`));
+    assert.match(plist, /<string>\/bin\/zsh<\/string>\s*<string>-lc<\/string>/, 'still a login shell: claude is found as in a terminal');
+  });
+
+  it('starts that node, from the clone', () => {
+    const root = clone();
+    const { ctx } = context({ projectRoot: root, node: process.execPath });
+    const out = execFileSync('/bin/sh', ['-c', plistCommand(launchAgentPlist(ctx))], { encoding: 'utf8' });
+    assert.match(out.trim(), /^server started from .* serve$/, 'serve, by the script path it was given');
+  });
+
+  /** Runs the plist's command in a shell: exit status and what it said on stderr. */
+  function runPlist(ctx: InstallContext) {
+    const out = spawnSync('/bin/sh', ['-c', plistCommand(launchAgentPlist(ctx))], { encoding: 'utf8' });
+    return { code: out.status, stderr: out.stderr };
+  }
+
+  it('says which node is missing and exits 0, so launchd does not restart it, when that node has moved', () => {
+    const root = clone();
+    const missing = '/Users/ada/.nvm/versions/node/v24.3.0/bin/node';
+    const { code, stderr } = runPlist(context({ projectRoot: root, node: missing }).ctx);
+    assert.equal(code, 0, stderr);
+    assert.ok(stderr.includes(missing), stderr);
+    assert.match(stderr, /bulbboard setup/);
+  });
+
+  it('exits 0 with the reason, not 78, when the script is gone (uninstalled or moved): no restart loop', () => {
+    const root = clone();
+    const { ctx } = context({ projectRoot: root, node: process.execPath });
+    rmSync(path.join(root, 'bin', 'bulbboard.mjs'));
+    const { code, stderr } = runPlist(ctx);
+    assert.equal(code, 0, stderr);
+    assert.ok(stderr.includes(path.join(root, 'bin', 'bulbboard.mjs')), stderr);
+    assert.match(stderr, /uninstalled or moved/);
+  });
+
+  it('a root that is gone does not even reach cd: still exit 0', () => {
+    const { ctx } = context({ projectRoot: '/nonexistent/bulbboard', node: process.execPath });
+    assert.equal(runPlist(ctx).code, 0);
+  });
+
+  it('is remembered for the Mac app by setup, and set again when node has moved', async () => {
+    const { ctx, home } = context();
+    const file = path.join(home, '.config', 'bulbboard', 'runtime.json');
+    const first = (await planInstall(ctx, ALL)).find((s) => s.label === 'Runtime')!;
+    assert.ok(first.apply);
+    assert.ok(first.detail.includes(FAKE_NODE));
+    await first.apply();
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kind: installInfo({ root: projectRoot, execPath: FAKE_NODE }).kind, node: FAKE_NODE, root: projectRoot });
+    assert.equal((await planInstall(ctx, ALL)).find((s) => s.label === 'Runtime')!.apply, undefined, 'nothing to change');
+
+    const upgraded = { ...ctx, node: '/Users/ada/.nvm/versions/node/v24.9.0/bin/node' };
+    await (await planInstall(upgraded, ALL)).find((s) => s.label === 'Runtime')!.apply!();
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).node, upgraded.node);
+  });
+
+  it('is written into a new LaunchAgent after an nvm upgrade, and the old agent is replaced', async () => {
+    const { ctx, home, calls } = context();
+    await applyAll(await planInstall(ctx, ALL));
+    calls.length = 0;
+    const upgraded = { ...ctx, node: '/Users/ada/.nvm/versions/node/v24.9.0/bin/node' };
+    await applyAll(await planInstall(upgraded, ALL));
+    const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
+    assert.ok(plist.includes('v24.9.0/bin/node'));
+    assert.ok(!plist.includes('v24.3.0'));
+    assert.deepEqual(calls.map((c) => c[1]), ['bootout', 'bootstrap']);
+  });
+
+  it('is taken back with the rest: --remove deletes the remembered node', async () => {
+    const { ctx, home } = context();
+    await applyAll(await planInstall(ctx, ALL));
+    await applyAll(await planRemove(ctx));
+    assert.equal(existsSync(path.join(home, '.config', 'bulbboard', 'runtime.json')), false);
+  });
+});
+
+describe('setup after the clone moved', () => {
+  const memoryOf = (home: string) => path.join(home, '.claude', 'CLAUDE.md');
+
+  /** Set up from a clone, put the user's own lines around Bulbboard's, and move the clone. */
+  async function moved() {
+    const before = clone();
+    const { ctx, home } = context({ projectRoot: before });
+    mkdirSync(path.join(home, '.claude'), { recursive: true });
+    writeFileSync(memoryOf(home), '# Mine\n- my own rule\n');
+    writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus' }));
+    await applyAll(await planInstall(ctx, ALL));
+    const after = path.join(path.dirname(before), `moved-${path.basename(before)}`);
+    renameSync(before, after);
+    removedLater(after);
+    // A line of the user's own after Bulbboard's, which setup must not touch.
+    writeFileSync(memoryOf(home), `${readFileSync(memoryOf(home), 'utf8')}- another own rule, mentions ${before}\n`);
+    return { ctx: { ...ctx, projectRoot: after }, home, before, after };
+  }
+
+  it('moves all four places, and the command link, to the new folder', async () => {
+    const { ctx, home, before, after } = await moved();
+    const steps = await planInstall(ctx, ALL);
+    await applyAll(steps);
+
+    const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
+    assert.ok(plist.includes(after) && !plist.includes(before), 'plist');
+    const claudeSettings = JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claudeSettings.statusLine.command, `'${FAKE_NODE}' '${path.join(after, 'bin', 'statusline.mjs')}'`, 'statusLine');
+    assert.equal(claudeSettings.model, 'opus', 'other settings stay');
+    const memory = readFileSync(memoryOf(home), 'utf8');
+    assert.ok(memory.includes(`'${FAKE_NODE}' '${path.join(after, 'bin', 'bulbboard.mjs')}' guardrail "<what went wrong>"`), 'the guardrail line');
+    assert.ok(!memory.includes(`'${path.join(before, 'bin', 'bulbboard.mjs')}'`));
+    assert.equal(JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8')).root, after, 'what the Mac app reads');
+    assert.equal(readlinkSync(path.join(home, '.local', 'bin', 'bulbboard')), path.join(after, 'bin', 'bulbboard.mjs'), 'the command');
+
+    assert.deepEqual((await planInstall(ctx, ALL)).filter((s) => s.apply).map((s) => s.label), [], 'a second run finds nothing to do');
+  });
+
+  it('rewrites only the lines Bulbboard wrote, and keeps a copy of each file the first time', async () => {
+    const { ctx, home, before } = await moved();
+    const memoryBefore = readFileSync(memoryOf(home), 'utf8');
+    await applyAll(await planInstall(ctx, ALL));
+    const memory = readFileSync(memoryOf(home), 'utf8');
+    const isGuardrail = (line: string) => line.includes('guardrail "<what went wrong>"');
+    assert.deepEqual(memory.split('\n').filter((l) => !isGuardrail(l)), memoryBefore.split('\n').filter((l) => !isGuardrail(l)), 'every other line is as it was');
+    assert.ok(memory.includes(`- another own rule, mentions ${before}\n`));
+    assert.equal(readFileSync(`${memoryOf(home)}.before-bulbboard`, 'utf8'), memoryBefore, 'the copy holds the file as it was');
+    assert.deepEqual(JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json.before-bulbboard'), 'utf8')), { model: 'opus' }, 'the first copy stays');
+  });
+
+  it('leaves a guardrail line that is not exactly the one Bulbboard writes', async () => {
+    const { ctx, home } = await moved();
+    const own =
+      `- When the user corrects a mistake, record it with '/elsewhere/bin/bulbboard.mjs' guardrail "x"\n` +
+      `- Record guardrails: '/elsewhere/tool.mjs' guardrail "<what went wrong>" --rule "<what to do instead>" (add --repo <repo> when it only applies there).\n`;
+    writeFileSync(memoryOf(home), readFileSync(memoryOf(home), 'utf8') + own);
+    await applyAll(await planInstall(ctx, ALL));
+    assert.ok(readFileSync(memoryOf(home), 'utf8').endsWith(own));
+  });
+
+  it('leaves a status line of your own, even one named bin/statusline.mjs', async () => {
+    const { ctx, home } = await moved();
+    const mine = scratch(null, 'own-line');
+    mkdirSync(path.join(mine, 'bin'));
+    writeFileSync(path.join(mine, 'bin', 'statusline.mjs'), '// my own\n');
+    const file = path.join(home, '.claude', 'settings.json');
+    writeFileSync(file, JSON.stringify({ statusLine: { type: 'command', command: path.join(mine, 'bin', 'statusline.mjs') } }));
+    const step = (await planInstall(ctx, ALL)).find((s) => s.label === 'Status line')!;
+    assert.equal(step.apply, undefined);
+    assert.match(step.detail, /your own status line/);
+  });
+
+  it('leaves a command link that is not Bulbboard’s, and one that points at a clone that still exists', async () => {
+    const { ctx, home } = await moved();
+    const link = path.join(home, '.local', 'bin', 'bulbboard');
+    renameSync(link, `${link}.old`);
+    symlinkSync(process.execPath, link);
+    assert.equal((await planInstall(ctx, ALL)).find((s) => s.label === 'Command')!.apply, undefined);
+    renameSync(link, `${link}.other`);
+    const other = clone();
+    symlinkSync(path.join(other, 'bin', 'bulbboard.mjs'), link);
+    assert.equal((await planInstall(ctx, ALL)).find((s) => s.label === 'Command')!.apply, undefined);
+  });
+
+  it('is taken back by --remove too, whichever clone wrote the lines', async () => {
+    const { ctx, home } = await moved();
+    await applyAll(await planRemove(ctx));
+    const memory = readFileSync(memoryOf(home), 'utf8');
+    assert.doesNotMatch(memory, /guardrail "<what went wrong>"/);
+    assert.doesNotMatch(memory, /bulbboard-park-finding/);
+    assert.equal(JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).statusLine, undefined);
+    assert.match(memory, /# Mine\n- my own rule\n/);
+  });
+});
+
+describe('setup rewrites the guardrail line of another install (src/brand.ts)', () => {
+  const memoryOf = (home: string) => path.join(home, '.claude', 'CLAUDE.md');
+  const guardrailFor = (cli: string) =>
+    `- When the user corrects a mistake you could make again, record it once: '${cli}' guardrail "<what went wrong>" --rule "<what to do instead>" (add --repo <repo> when it only applies there).`;
+  const guardrailsIn = (text: string) => text.split('\n').filter((l) => l.includes('guardrail "<what went wrong>"'));
+  const current = guardrailFor(`${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}`); // today's form: '<node>' '<cli>'
+
+  for (const [what, cli] of [
+    ['this clone', path.join(projectRoot, 'bin', 'bulbboard.mjs')],
+    ['a clone that is gone', '/gone/clone/bin/bulbboard.mjs'],
+  ] as const) {
+    it(`replaces the guardrail line naming ${path.basename(cli)} of ${what}, and does not add a second one`, async () => {
+      const { ctx, home } = context();
+      mkdirSync(path.join(home, '.claude'), { recursive: true });
+      writeFileSync(memoryOf(home), `# Mine\n${guardrailFor(cli)}\n- my own rule\n`);
+      await applyAll(await planInstall(ctx, ALL));
+      const memory = readFileSync(memoryOf(home), 'utf8');
+      assert.deepEqual(guardrailsIn(memory), [current]);
+      assert.ok(memory.startsWith(`# Mine\n${current}\n- my own rule\n`), 'in the same place');
+    });
+  }
+});

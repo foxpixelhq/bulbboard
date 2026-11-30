@@ -1,0 +1,9 @@
+Checking MCP server health…
+
+claude.ai Slack: https://mcp.slack.com/mcp - ! Needs authentication
+claude.ai Atlassian: https://mcp.atlassian.com/v1/sse (SSE) - ! Needs authentication
+plugin:github:github: https://api.githubcopilot.com/mcp/ (HTTP) - ✗ Failed to connect
+playwright: npx -y @playwright/mcp@latest - ✔ Connected
+pinned: npx @modelcontextprotocol/server-filesystem@2026.1.14 /Users/dev/code - ✔ Connected
+fetch: uvx mcp-server-fetch - ✔ Connected
+odd-one: https://example.test/mcp - Reticulating splines

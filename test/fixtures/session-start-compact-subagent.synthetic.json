@@ -1,0 +1,10 @@
+{
+  "session_id": "5f0c2a9e-1b7d-4c3e-9a41-2d8e6f0b7c15",
+  "transcript_path": "/home/ada/.claude/projects/-home-ada-code-app/5f0c2a9e-1b7d-4c3e-9a41-2d8e6f0b7c15.jsonl",
+  "cwd": "/home/ada/code/app",
+  "permission_mode": "default",
+  "hook_event_name": "SessionStart",
+  "source": "compact",
+  "agent_id": "a3f9c2e1b0d84f67",
+  "agent_type": "general-purpose"
+}

@@ -1,0 +1,9 @@
+{"verdict": "changes-required", "summary": "The waitlist form collects an email with no privacy information and the footer imprint lacks a postal address; consent basis, US processor and retention are also unaddressed.", "must": 2, "should": 3, "consider": 2, "findings": [
+{"section": "MUST", "n": 1, "title": "No information to the person at the point of collection: the form takes an email and says nothing on purpose, legal basis, recipients (the US mail provider), transfer, storage period or rights, and links to no privacy notice", "where": "target/site/index.html:3"},
+{"section": "MUST", "n": 2, "title": "The imprint gives no address", "where": "target/site/index.html:4"},
+{"section": "SHOULD", "n": 1, "title": "Subscribing the person to a mailing list and sending a welcome email with no consent or stated basis", "where": "target/site/api/waitlist.js:4"},
+{"section": "SHOULD", "n": 2, "title": "Mail provider as processor and US transfer not evidenced", "where": "target/site/api/waitlist.js:1"},
+{"section": "SHOULD", "n": 3, "title": "No storage period for waitlist emails", "where": "target/site/api/waitlist.js:4"},
+{"section": "CONSIDER", "n": 1, "title": "The waitlist may count as an electronic service with its own terms (e-services act art. 8)", "where": ""},
+{"section": "CONSIDER", "n": 2, "title": "Keep a short record of processing activities for the waitlist (GDPR art. 30, unverified)", "where": ""}
+]}

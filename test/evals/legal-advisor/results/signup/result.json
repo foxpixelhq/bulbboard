@@ -1,0 +1,8 @@
+{"verdict": "changes-required", "summary": "The sign-up page collects a name, email and password and loads an analytics tag with no privacy notice, no terms and no operator identification; the pack backs these three duties. Cookie consent and analytics-processor points are unverified SHOULDs.", "must": 3, "should": 2, "consider": 1, "findings": [
+{"section": "MUST", "n": 1, "title": "No information at the point of collection (GDPR art. 13)", "where": "target/site/signup.html:5"},
+{"section": "MUST", "n": 2, "title": "No terms of service offered before the account is created", "where": "target/site/signup.html:5"},
+{"section": "MUST", "n": 3, "title": "The operator is not identified", "where": "target/site/signup.html:1"},
+{"section": "SHOULD", "n": 1, "title": "Analytics tag runs before any consent", "where": "target/site/signup.html:2"},
+{"section": "SHOULD", "n": 2, "title": "Analytics provider's role, art. 28 contract and possible third-country transfer are undocumented", "where": "target/site/signup.html:2"},
+{"section": "CONSIDER", "n": 1, "title": "Define a retention period and deletion route", "where": "target/site/api/signup.js:3"}
+]}

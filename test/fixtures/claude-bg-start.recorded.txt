@@ -1,0 +1,6 @@
+Starting background service…
+backgrounded · b1c2d3e4 · fixture-ada-ready
+  claude agents             list sessions
+  claude attach b1c2d3e4    open in this terminal
+  claude logs b1c2d3e4      show recent output
+  claude stop b1c2d3e4      stop this session

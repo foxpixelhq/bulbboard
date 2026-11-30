@@ -1,0 +1,22 @@
+[
+  {
+    "pid": 41101,
+    "id": "b1c2d3e4",
+    "cwd": "/Users/ada/code/storefront",
+    "kind": "background",
+    "startedAt": 1790000100001,
+    "sessionId": "b1c2d3e4-1111-4111-8111-000000000001",
+    "name": "fixture-ada-ready",
+    "status": "idle",
+    "state": "done"
+  },
+  {
+    "pid": 41001,
+    "cwd": "/Users/ada/code/payments-api",
+    "kind": "interactive",
+    "startedAt": 1790000000001,
+    "sessionId": "0a000001-1111-4111-8111-000000000001",
+    "name": "payments-api-1",
+    "status": "idle"
+  }
+]
