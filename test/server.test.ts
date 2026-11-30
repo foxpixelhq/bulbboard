@@ -37,9 +37,9 @@ let personAnswer: PersonRefusal | null = null;
 const server = createServer({
   token: TOKEN,
   personOnly: {
-    check: async (what, socket) => {
+    check: async (what, socket, inside) => {
       assert.equal(socket.remoteAddress, '127.0.0.1', 'asked with the connection the request came over');
-      personAsked.push(what);
+      personAsked.push(inside === 'run-as-session' ? `${what} (runs as the session's own)` : what);
       return personAnswer;
     },
     refusedOutsidePage: async (what) => void outsidePage.push(what),
@@ -347,7 +347,8 @@ describe('server', () => {
       for (const [what, send, passed] of routes) {
         personAsked.length = 0;
         assert.equal(await send(), want(passed, what), `${what}, ${verdict?.kind ?? 'outside'}`);
-        assert.deepEqual(personAsked, [what], `${what}: asked once, by its name`);
+        // Asked once, by its name, and told what is done with a sender inside a session, for the log and the tile.
+        assert.deepEqual(personAsked, [what === 'sessions.stop' ? `${what} (runs as the session's own)` : what], `${what}: asked once, by its name`);
       }
     }
     // The words a refused page gets: who may, and why not this request.

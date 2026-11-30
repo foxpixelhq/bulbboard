@@ -12,7 +12,7 @@ import type { ModulesAnswer } from './modules.ts';
 import type { ProxyAnswer } from './moduleProxy.ts';
 import { vendorFiles } from './modulesDir.ts';
 import { isRecord } from './parsers/errors.ts';
-import type { PersonRefusal } from './personOnly.ts';
+import type { InsideSession, PersonRefusal } from './personOnly.ts';
 import { run } from './run.ts';
 import type { Proof, ProofAnswer, Socket } from './sessionProof.ts';
 import type { DashboardState, SessionsAnswer } from './state.ts';
@@ -82,7 +82,8 @@ export interface ServerOptions {
    * live session, or cannot be told. Left out, the Origin alone decides, as before.
    */
   personOnly?: {
-    check: (what: string, socket: Socket) => Promise<PersonRefusal | null>;
+    /** `inside`: what the server does with a sender found inside a session, for the log and the tile (PersonGate.check). */
+    check: (what: string, socket: Socket, inside?: InsideSession) => Promise<PersonRefusal | null>;
     /** Logs a page-only action refused because it came without the page's Origin. */
     refusedOutsidePage: (what: string, socket: Socket) => Promise<void>;
   };
@@ -383,7 +384,7 @@ export function createServer(options: ServerOptions): Server {
       // could not be told, both are refused for now (409), never run as either.
       let caller = asked;
       if (asked.fromPage) {
-        const refusal = await personRefusal(name, req.socket);
+        const refusal = await personRefusal(name, req.socket, action.pageOnly ? 'refuse' : 'run-as-session');
         if (refusal && (action.pageOnly || refusal.kind === 'unsure')) return sendPersonRefusal(res, refusal, only);
         if (refusal) caller = { ...asked, fromPage: false };
       }
@@ -404,8 +405,8 @@ export function createServer(options: ServerOptions): Server {
   }
 
   /** Why the person-only route `what` is refused to the sender on `socket` (src/personOnly.ts); null when it may go on. */
-  async function personRefusal(what: string, socket: Socket): Promise<PersonRefusal | null> {
-    return options.personOnly ? options.personOnly.check(what, socket) : null;
+  async function personRefusal(what: string, socket: Socket, inside: InsideSession = 'refuse'): Promise<PersonRefusal | null> {
+    return options.personOnly ? options.personOnly.check(what, socket, inside) : null;
   }
 
   /** A person-only refusal: 403 from inside a session, 409 (ask again) when where it came from could not be told. */

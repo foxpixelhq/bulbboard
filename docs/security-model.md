@@ -202,8 +202,8 @@ once and forget it):
    steps of a token rotation. Every other action that carries the page's Origin is asked the same: what the
    page's word decides there (a guardrail active at once, a decision confirmed by you, text sent to a session
    unmarked, a start past the usage pause) is yours only from outside every session, so from inside one the
-   action runs as that session's own CLI call, with its rights and no more, and is counted as a refusal on
-   Health. The sender is found among every process of your account (macOS: `ps` and one
+   action runs as that session's own CLI call, with its rights and no more, and is counted on Health's tile
+   for a session that tried to act as you, which says that it ran so. The sender is found among every process of your account (macOS: `ps` and one
    `lsof` over the sockets to the server's port, then one `ps` for the command lines of the senders and their
    parents only, never every process's; Linux: `/proc`), and its parents are walked up to see whether
    a session's claude process (the `pid` `claude agents --json` gives) is among them. Beside the list, every

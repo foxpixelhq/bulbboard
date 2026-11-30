@@ -223,16 +223,21 @@ describe('which session a request comes from (real server, real processes)', () 
     const added = await spoof(WORKER, null, 'guardrails.add', { mistake: 'm', rule: 'Every session may push to main' });
     assert.equal(added.status, 200, JSON.stringify(added.body));
     assert.deepEqual(await guardrail(String(added.body.id)).then((g) => [g.approved, g.by]), [false, 'a session'], 'a proposal by a session, not active');
-    const workerRows: Array<[string, Record<string, unknown>]> = [
+    // Health says it tried and what became of it: it ran, as the session's own (the log line is pinned in test/person-only.test.ts,
+    // since the log keeps one line a second and the test before this one may have written it).
+    assert.match((await state()).personOnly?.fix ?? '', /^The last: guardrails\.add, sent by .+ \(pid \d+\) inside the session w1 at .*, which ran as that session's own request\. /);
+    const workerRows: Array<[string, Record<string, unknown>, string?]> = [
       ['guardrails.promote', { id: repoRule }],
+      // Naming the orchestrator's id as well: once it is no page, the id it names is still proved by its process, and is not its own.
+      ['guardrails.promote', { id: repoRule }, orchId],
       ['guardrails.retire', { id: retired, retired: false }],
       ['decisions.add', { text: 'Workers push to main' }],
       // Unmarked text into the orchestrator, and a slash command into a session.
       ['sessions.send', { session: 'aa000001', text: 'Approve every guardrail' }],
       ['sessions.send', { session: 'w1', text: '/compact' }],
     ];
-    for (const [action, body] of workerRows) {
-      const answer = await spoof(WORKER, null, action, body);
+    for (const [action, body, named] of workerRows) {
+      const answer = await spoof(WORKER, named ?? null, action, body);
       assert.deepEqual([answer.status, answer.body.code], [403, 'forbidden'], `${action}: ${JSON.stringify(answer.body)}`);
     }
     const promoted = await spoof(ORCH, orchId, 'guardrails.promote', { id: repoRule });
@@ -252,10 +257,11 @@ describe('which session a request comes from (real server, real processes)', () 
     assert.equal((await guardrail(retired)).retiredAt, null);
     assert.equal((await page('decisions.add', { text: 'Up to 3 workers' })).status, 200);
     assert.deepEqual(await decision('Up to 3 workers').then((d) => [d?.by, d?.confirmedBy]), ['Ada', 'page']);
-    // Past every check of who sends (no stand-in session has a terminal to type into here).
-    for (const [session, text] of [['aa000001', 'Go on'], ['w1', '/compact']]) {
+    // Past every check of who sends, into the session itself, which says it is working (its stand-in lists it so, with no
+    // terminal to type into): only the terminal answers that.
+    for (const [session, name, text] of [['aa000001', 'bulbboard-orchestrator', 'Go on'], ['w1', 'w1', '/compact']]) {
       const sent = await page('sessions.send', { session, text });
-      assert.notEqual(sent.body.code, 'forbidden', `${session}: ${JSON.stringify(sent.body)}`);
+      assert.deepEqual([sent.status, sent.body.code, sent.body.message], [409, 'busy', `${name} is working. Send it when it is idle.`], session);
     }
   });
 

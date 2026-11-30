@@ -40,7 +40,15 @@ interface Refused {
   sender: string;
   session: string;
   at: number;
+  /** It ran as that session's own request, without the person's rights (an action that is not page-only); else it was refused. */
+  ran?: boolean;
 }
+
+/**
+ * What the server does with a request the gate finds inside a session: refuse it (a person-only route), or run it as
+ * that session's own request, without the person's rights (an action that is not page-only, sent with the page's Origin).
+ */
+export type InsideSession = 'refuse' | 'run-as-session';
 
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 
@@ -49,7 +57,14 @@ function isSaved(v: unknown): v is { count: number; last: Refused } {
   if (typeof v !== 'object' || v === null) return false;
   const { count, last } = v as { count?: unknown; last?: Partial<Record<keyof Refused, unknown>> | null };
   if (!Number.isInteger(count) || (count as number) < 1 || typeof last !== 'object' || last === null) return false;
-  return isText(last.what, 200) && isText(last.sender, 300) && isText(last.session, 300) && typeof last.at === 'number' && Number.isFinite(last.at);
+  return (
+    isText(last.what, 200) &&
+    isText(last.sender, 300) &&
+    isText(last.session, 300) &&
+    typeof last.at === 'number' &&
+    Number.isFinite(last.at) &&
+    (last.ran === undefined || typeof last.ran === 'boolean')
+  );
 }
 
 export class PersonGate {
@@ -95,9 +110,10 @@ export class PersonGate {
 
   /**
    * Whether the request over `socket` to the person-only route `what` may go on: null when its sender runs under no
-   * live session, else why not. Any failure of the check refuses.
+   * live session, else why not. Any failure of the check refuses. `inside` is what the server then does with one
+   * found inside a session, so the log and the tile say what happened.
    */
-  async check(what: string, socket: Socket): Promise<PersonRefusal | null> {
+  async check(what: string, socket: Socket, inside: InsideSession = 'refuse'): Promise<PersonRefusal | null> {
     const origin = await this.#deps.origin(socket).catch((err: unknown): Origin => ({ from: 'unsure', why: `the check failed (${err instanceof Error ? err.message : String(err)})` }));
     if (origin.from === 'outside') return null;
     if (origin.from === 'session') {
@@ -109,9 +125,14 @@ export class PersonGate {
         : this.#due()
           ? await this.#sender(origin.sender)
           : `a process (pid ${origin.sender})`;
+      const ran = inside === 'run-as-session';
       this.#count++;
-      this.#last = { what, sender, session, at: this.#now() };
-      this.#log(`refused ${what} to ${sender}, which runs inside ${session}`);
+      this.#last = { what, sender, session, at: this.#now(), ran };
+      this.#log(
+        ran
+          ? `ran ${what} for ${sender}, which runs inside ${session}, as that session's own request: it sent the page's Origin, which gave it none of your rights`
+          : `refused ${what} to ${sender}, which runs inside ${session}`,
+      );
       this.#save();
       return { kind: 'session', sessionId: origin.sessionId };
     }
@@ -139,8 +160,8 @@ export class PersonGate {
     return {
       tone: 'bad',
       title: 'A session tried to act as you',
-      cause: `Bulbboard refused it ${times}: only you may do that, from the page.`,
-      fix: `The last: ${last.what}, sent by ${last.sender} inside ${last.session} at ${new Date(last.at).toLocaleTimeString()}. Look at what that session was asked to do; the server log lists the refusals.`,
+      cause: `It sent a request as you ${times}; Bulbboard gave it none of your rights.`,
+      fix: `The last: ${last.what}, sent by ${last.sender} inside ${last.session} at ${new Date(last.at).toLocaleTimeString()}, ${last.ran ? "which ran as that session's own request" : 'which was refused'}. Look at what that session was asked to do; the server log lists each one.`,
     };
   }
 
