@@ -7,6 +7,16 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Changed
+
+- The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
+  `modelSettings`), the account's skill sync updating a skill it had (`skills/synced/`; a new synced skill
+  still waits for you) and an update of a plugin from the official
+  marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
+  new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
+  a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
+  changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
+
 ### Security
 
 - A release is published to npm by GitHub Actions alone, from the tag's own workflow, with npm's trusted publishing:

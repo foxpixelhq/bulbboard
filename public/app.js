@@ -7550,10 +7550,16 @@ function renderHealth(tiles) {
         'article',
         { class: 'tile', dataset: { tone: t.tone } },
         lamp(t.tone, 'small'),
-        h('div', {}, h('strong', {}, t.title, markWord(t.tone, t.word)), h('p', { dataset: { healthText: '' }, title: t.tip ?? null }, t.text), t.action ? tileAction(t) : t.docs ? healthLink(t.docs) : null),
+        h('div', {}, h('strong', {}, t.title, markWord(t.tone, t.word)), h('p', { dataset: { healthText: '' }, title: t.tip ?? null }, t.text), tileDetails(t), t.action ? tileAction(t) : t.docs ? healthLink(t.docs) : null),
       ),
     ),
   );
+}
+
+/** What a tile has to show besides its sentence (what changed in Claude Code's configuration), folded, as it is. */
+function tileDetails(tile) {
+  if (!tile.details?.length) return null;
+  return h('details', { class: 'tile-details' }, h('summary', {}, 'What changed'), h('pre', { class: 'evidence', tabindex: '0', role: 'region', 'aria-label': 'What changed' }, tile.details.join('\n')));
 }
 
 /** A tile's button from the server (Check again on "Law research is off"), with the answer under it. */
