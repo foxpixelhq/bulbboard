@@ -237,17 +237,27 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   // git rewrites a URL given on the command line too (url.<base>.insteadOf and pushInsteadOf): the URLs checked above
   // are already rewritten once, so a rule that matches one of them again would send the push elsewhere. Read last,
   // right before the push.
+  // Why a push to `url` would go elsewhere than the URL itself, read again right before each push; null when it would not.
+  // `--null`: an entry ends with NUL and its key with a newline, so a value with a newline in it cannot hide a rule.
+  // A rule without a value, or an empty one, is a prefix of every URL.
+  const rewrites = async (url: string): Promise<string | null> => {
+    const rules = await git(['config', '--null', '--get-regexp', String.raw`^url\..*\.(push)?insteadof$`]);
+    if (rules.code !== 0 && rules.code !== 1) return `git config --get-regexp failed: ${said(rules)}`;
+    const prefixes = rules.stdout.split('\0').filter((e) => e !== '').map((e) => (e.includes('\n') ? e.slice(e.indexOf('\n') + 1) : ''));
+    return prefixes.some((p) => url.startsWith(p)) ? `a url.*.insteadOf or pushInsteadOf rule of git's config would rewrite ${shown([url])[0]} again when it is pushed to. ${PUSH_WORDS.ask(operator)}` : null;
+  };
   const pushTo = [...new Set(urls.push)];
-  const rules = await git(['config', '--get-regexp', String.raw`^url\..*\.(push)?insteadof$`]);
-  if (rules.code !== 0 && rules.code !== 1) return refuse(`git config --get-regexp failed: ${said(rules)}`);
-  const prefixes = rules.stdout.split('\n').map((l) => l.slice(l.indexOf(' ') + 1)).filter((p) => p.trim() !== '');
-  const rewritten = pushTo.filter((u) => prefixes.some((p) => u.startsWith(p)));
-  if (rewritten.length > 0) return refuse(`a url.*.insteadOf or pushInsteadOf rule of git's config would rewrite ${shown(rewritten).join(', ')} again when it is pushed to. ${PUSH_WORDS.ask(operator)}`);
 
   // That branch only, to the same name, to each push URL checked above, by the URL itself and not by the name origin:
   // a change of origin while this runs (a command the worker left running) moves nothing. No `+`, no --force, no tags
   // or submodules it would bring along.
-  for (const url of pushTo) {
+  for (const [i, url] of pushTo.entries()) {
+    const why = await rewrites(url);
+    if (why !== null && i === 0) return refuse(why);
+    if (why !== null) {
+      note(`push-branch: pushed ${branch} to ${shown(pushTo.slice(0, i)).join(', ')}, then stopped: ${why}`);
+      return PUSH_EXIT.stopped;
+    }
     const push = await git(['push', '--no-follow-tags', '--recurse-submodules=no', url, `refs/heads/${branch}:refs/heads/${branch}`], PUSH_TIMEOUT_MS);
     if (push.code !== 0) {
       note(`push-branch: git push of ${branch} to origin failed, and nothing is forced: ${said(push)}`);

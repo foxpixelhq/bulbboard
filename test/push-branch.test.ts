@@ -227,6 +227,7 @@ describe('bulbboard push-branch', () => {
       ['no origin kept at the start', { origin: null }, {}, { text: 'T\n' }, /Bulbboard did not keep what origin named when this worker started/],
       // git would rewrite the checked URL once more when it pushes to it: refused, read right before the push.
       ['a pushInsteadOf rule matching the checked URL', {}, {}, { text: 'T\n', config: ['url.https://git.example.invalid/.pushInsteadOf', 'https://github.com/ada/'] }, /a url\.\*\.insteadOf or pushInsteadOf rule of git's config would rewrite https:\/\/github\.com\/ada\/demo\.git again when it is pushed to\. Leave the push/],
+      ['a rewrite rule with an empty value, which matches every URL', {}, {}, { text: 'T\n', config: ['url.https://git.example.invalid/.pushInsteadOf', ''] }, /would rewrite https:\/\/github\.com\/ada\/demo\.git again/],
       ['an insteadOf rule matching the checked URL', {}, {}, { text: 'T\n', config: ['url.https://git.example.invalid/x/.insteadOf', 'https://github.com/ada/demo'] }, /would rewrite https:\/\/github\.com\/ada\/demo\.git again/],
       ['gh pr list failing', {}, { prs: failed('gh: not logged in') }, { text: 'T\n' }, /gh pr list failed: gh: not logged in/],
       // gh not ready: the same words as Settings and Health (src/ghReady.ts), before any push.
