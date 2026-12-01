@@ -380,11 +380,21 @@ CI runs it in two tiers (`.github/workflows/ci.yml`), both in gate mode (CI is s
   and 24 (`npm run test:unit`, no browser installed), and on 24.3.0 the page tests the change can reach:
   `node scripts/test-diff.ts --base <base> --once --only e2e`, the files `npm run test:diff` chooses against the
   pull request's base (the queue's base commit for a group), each once, a skipped test failing the run. A change that
-  reaches no page test runs none. And the visual specs of the areas the change touches, in Chromium, on two runners
-  (`scripts/visual-select.ts`, below); WebKit and the CPU budget wait for the full run.
-- **The full run** (push to `main`, a `v*` tag, `workflow_dispatch`): the unit tests on both versions again, every
-  page test in two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three
-  shards (below). test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two.
+  reaches no page test runs none. Both on `ubuntu-latest`, so the gate starts at once: the organization is on GitHub's
+  free plan, which runs 20 Ubuntu jobs at a time but only 5 macOS jobs (a full run of 7 Mac jobs once held all five and
+  queued the next pull request's gate for a quarter of an hour). The tests that need macOS skip there, by name, on
+  `test/allowed-skips.json` ([On Linux](#on-linux)). On a Mac: the visual specs of the areas the change touches, in
+  Chromium, on two runners (`scripts/visual-select.ts`, below); WebKit and the CPU budget wait for the full run. And the
+  Swift typecheck of the Mac app, when the change touches `mac/` (the job `which visual specs` says so: a change that
+  leaves `mac/` alone starts no Mac for it).
+- **The full run** (every night at 02:17 UTC, a `v*` tag, `workflow_dispatch`; a push to `main` starts none): the unit
+  tests on both versions again, on macOS (the tests that skip on Ubuntu run here), the Swift typecheck, every page test in
+  two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three shards (below).
+  test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two. Seven Mac jobs
+  against five runners: the run takes as long as that costs, and nothing waits for it but a tag. The nightly run
+  (`has main changed`) is skipped, and `CI gate` passes, when a full run already passed on the commit `main` is at; a
+  failed nightly run opens the issue "main is red". GitHub turns scheduled workflows off after 60 days without a push
+  to the repository: a push or a run by hand turns them on again.
 
 The page tests run on the oldest Node because that is where a Node API newer than `engines` allows would show first; the
 unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts). Playwright's own limit of the
@@ -425,8 +435,8 @@ test/visual-config.test.ts fails until it has one.
 
 **Runs that no longer matter end by themselves.** The CI workflow has a concurrency group per pull request: a new push
 cancels the older run of that pull request, and so does merging or closing it (the `closed` event starts a run whose
-every job is skipped, and which cancels the running one). A new push to `main` cancels the older run on `main`. A tag, a
-merge queue group and a manual run each have a group of their own. `package.yml` does the same for its own pull request
+every job is skipped, and which cancels the running one). A tag, a merge queue group, the nightly run and a manual run
+each have a group of their own (a newer nightly or manual run cancels the older of its own kind). `package.yml` does the same for its own pull request
 runs.
 
 The one exception is a skip that belongs to the OS, on the list in `test/allowed-skips.json`:
@@ -454,8 +464,9 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
 
 ## On Linux
 
-CI runs the tests on macOS only. On Linux it runs the package job (`npm ci --ignore-scripts`, `npm pack`, the
-installed command tried) and builds the demo site for GitHub Pages; the release gate does not run there. This
+CI runs the pull request gate's unit tests and page tests on Ubuntu (`ubuntu-latest`), the whole suite and the
+visual tests on macOS in the nightly full run, and the package job (`npm ci --ignore-scripts`, `npm pack`, the
+installed command tried) on both; the demo site for GitHub Pages builds on Ubuntu. The release gate is local, on a Mac. This
 is how to run the suite on Linux by hand, and what has not been run there.
 
 ```sh

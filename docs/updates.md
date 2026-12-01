@@ -168,8 +168,9 @@ you want to look at what came in first, turn it off.
   1. the [local release gate](#the-local-release-gate) passes on that commit, before any push, whether
      or not CI also runs; if it fails, the release is undone as described there;
   2. `git push origin main`;
-  3. wait until CI passes for that commit on GitHub (CI also runs the package job on `v*` tags, on exactly
-     what clones get);
+  3. `gh workflow run ci.yml --ref main`, and wait until that full run passes for the commit on GitHub (a push to
+     `main` starts no full run; the nightly one may not have reached the commit yet. The tag runs the full run
+     once more, then the package job, on exactly what clones get);
   4. `git push origin vX.Y.Z`. From this moment clones update to it.
 
   A person does this, or the orchestrator once it is allowed to.

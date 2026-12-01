@@ -85,7 +85,7 @@ describe('npm run release', () => {
         'Committed Release v0.2.0 (CHANGELOG.md, package.json, package-lock.json) and tagged it as v0.2.0. Nothing was pushed. To publish it, in this order:',
         '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
         '  2. git push origin main',
-        '  3. wait until CI passes for that commit on GitHub',
+        '  3. gh workflow run ci.yml --ref main    (a push to main starts no full run) and wait until it passes for that commit on GitHub',
         '  4. git push origin v0.2.0    (clones update to it from here on; a tag is never moved, a fix is a new version)',
       ].join('\n'),
     });

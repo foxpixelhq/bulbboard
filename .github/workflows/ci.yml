@@ -3,11 +3,16 @@ name: CI
 # Two tiers, one check.
 #
 #   The pull request gate (pull_request, and merge_group for a GitHub merge queue): the typecheck and the unit
-#   tests on both Node versions, the page tests the change can reach (npm run test:diff, once each), and the
-#   visual specs of the areas it touches, in Chromium (scripts/visual-select.ts). About ten minutes on a normal runner.
-#   The full run (push to main, a v* tag, workflow_dispatch): every page test and the whole visual suite in
-#   Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
-#   a commit whose full run is not green; a failed full run on main opens, or adds to, the issue "main is red".
+#   tests on both Node versions and the page tests the change can reach (npm run test:diff, once each), both on
+#   Ubuntu, and the visual specs of the areas it touches, in Chromium on macOS 26 (scripts/visual-select.ts). The
+#   Swift typecheck of the Mac app runs on a Mac only when mac/ changed. Why Ubuntu: the organization is on GitHub's
+#   free plan, which runs 5 macOS jobs at a time and 20 Ubuntu jobs; a gate that waits for a free Mac does not start
+#   at once. About ten minutes on a normal runner.
+#   The full run (nightly, a v* tag, workflow_dispatch; not on every push to main, whose seven macOS jobs held all five
+#   runners and queued the next pull request): the unit tests on macOS, every page test and the whole visual suite
+#   in Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
+#   a commit whose full run is not green; a failed full run on main (the nightly one too) opens, or adds to, the
+#   issue "main is red". The nightly run is skipped when a full run already passed on the commit main is at.
 #
 # The check the branch ruleset requires is the one job "CI gate": it passes when every job of the tier that ran
 # passed. The other jobs are not required by name, so a job can be added, split or renamed without the ruleset.
@@ -18,27 +23,57 @@ on:
     types: [opened, synchronize, reopened, closed]
   merge_group:
   push:
-    branches: [main]
+    # Only a release tag: main is checked by the pull request gate before it merges and by the nightly run after.
     # A release tag runs the tests again on exactly what clones update to.
     tags: ['v*']
+  schedule:
+    # 02:17 UTC, a quiet hour for the runners, and off the hour, when GitHub's scheduled runs queue up.
+    - cron: '17 2 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # A run that no longer matters ends by itself: a new push to a pull request cancels the older run of that pull
-# request, and so does merging or closing it; a new push to main cancels the older run on main. A tag, a merge queue
-# group and a manual run each have a group of their own, so none cancels another's.
+# request, and so does merging or closing it. A tag, a merge queue group, the nightly run and a manual run each have a
+# group of their own, so none cancels another's (a newer nightly or manual run cancels the older of its own kind).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # ---- The nightly run ----
+  plan:
+    # Whether the nightly run has anything to do: it does not when a full run (nightly, tag or by hand) already passed on
+    # the commit main is at. Only the jobs of the full run read the answer; a failure here only means the run goes on.
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: has main changed
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.last.outputs.skip }}
+    steps:
+      - id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          passed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --status success --json event --jq '[.[] | select(.event == "schedule" or .event == "push" or .event == "workflow_dispatch")] | length')"
+          echo "full runs of ${SHA} that passed: ${passed}"
+          if [ "$passed" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+
   # ---- Both tiers ----
   unit:
-    if: ${{ github.event.action != 'closed' }}
-    # Bulbboard is for macOS (launchd, osascript); its tests run where it runs.
-    runs-on: macos-latest
+    # !cancelled(): the nightly run's plan job is skipped on every other event, and a job whose needs were skipped is
+    # skipped itself otherwise.
+    needs: plan
+    if: ${{ !cancelled() && github.event.action != 'closed' && needs.plan.outputs.skip != 'true' }}
+    # The gate runs on Ubuntu (see the top: 20 Ubuntu jobs at a time, 5 macOS): the tests that need macOS skip there, by
+    # name, on test/allowed-skips.json. The full run runs them on the Mac Bulbboard is for (launchd, osascript).
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'ubuntu-latest' || 'macos-latest' }}
     # About 5 minutes on a normal runner, a few times that on a slow one; a test that hangs ends the job here
     # instead of after six hours. The gate has to be quick (a slow runner fails it, and the person waits); the full
     # run holds up on a runner 3 times slower than that, because a tag waits for it.
@@ -67,7 +102,17 @@ jobs:
       - run: node scripts/mutation-check.ts --dry
       # The demo site is built from the same state types; a broken build fails here, not on deploy.
       - run: node scripts/build-demo.ts
-      # The Mac app (npm run app) is compiled only on a Mac that builds it; this catches a broken one here.
+
+  mac-app:
+    # The Mac app (npm run app) is compiled only on a Mac that builds it; this catches a broken one. A Mac is the scarce
+    # runner, so a pull request gets it only when mac/ (or this workflow) changed (select says so); the full run always.
+    needs: [plan, select]
+    if: ${{ !cancelled() && github.event.action != 'closed' && needs.plan.outputs.skip != 'true' && (needs.select.outputs.mac == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    name: Swift typecheck of the Mac app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: swiftc -typecheck -target "$(uname -m)-apple-macos13.0" mac/Bulbboard.swift
 
   # ---- The pull request gate ----
@@ -77,7 +122,10 @@ jobs:
     # base of the pull request, or of the merge queue's group. On the oldest Node: where a Node API newer than
     # engines allows would show first.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
-    runs-on: macos-latest
+    # Ubuntu, not a Mac (the free plan runs 5 Mac jobs at a time): the page tests drive Playwright's own browsers
+    # against the demo build and a real server, which run there. A test that needs macOS skips on Linux, by name, on
+    # test/allowed-skips.json.
+    runs-on: ubuntu-latest
     # 8 minutes at most on a normal runner (every spec at one worker), 3 times that on a slow one.
     timeout-minutes: 30
     name: page tests of the change
@@ -94,8 +142,8 @@ jobs:
           node-version: '24.3.0'
           cache: npm
       - run: npm ci
-      # Chromium for every spec, WebKit for the tagged ones.
-      - run: npx playwright install chromium webkit
+      # Chromium for every spec, WebKit for the tagged ones; with the system libraries they need on Linux.
+      - run: npx playwright install --with-deps chromium webkit
       # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:
@@ -104,7 +152,8 @@ jobs:
   select:
     # Which visual specs this change can reach (scripts/visual-select.ts): none, some (their names), or every area
     # (the representative set). Reads git, the changed lines of the CSS and the import graph, and runs no browser, so a
-    # cheap runner and no npm ci.
+    # cheap runner and no npm ci. Also whether the change touches the Mac app (mac/), the one thing that needs a Mac
+    # in the gate besides the screenshots.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -112,6 +161,7 @@ jobs:
     outputs:
       mode: ${{ steps.pick.outputs.mode }}
       specs: ${{ steps.pick.outputs.specs }}
+      mac: ${{ steps.mac.outputs.mac }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -122,6 +172,11 @@ jobs:
           node-version: '24'
       - id: pick
         run: node scripts/visual-select.ts --base "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+      - id: mac
+        run: |
+          if git diff --quiet "${BASE}...HEAD" -- mac .github/workflows/ci.yml; then echo "mac=false" >> "$GITHUB_OUTPUT"; else echo "mac=true" >> "$GITHUB_OUTPUT"; fi
         env:
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 
@@ -172,8 +227,9 @@ jobs:
   # ---- The full run ----
   pages:
     # Every page test (test/e2e), split over runners: Playwright's --shard through scripts/test.ts. As many shards as
-    # the matrix lists. On the oldest Node, as in the gate.
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    # the matrix lists. On the oldest Node, as in the gate. On a Mac, where Bulbboard runs (the gate runs them on Ubuntu).
+    needs: plan
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.plan.outputs.skip != 'true' }}
     runs-on: macos-latest
     # A shard takes about 4 minutes on a normal runner and about 8 on a slow one (a whole run of the page tests
     # went past Playwright's 15 minutes there). The limits hold on a runner 3 times slower than the slow one is
@@ -209,7 +265,8 @@ jobs:
     #
     # One runner per shard, all at once: Playwright's --shard, as many shards as the matrix lists (add a
     # number to the matrix and it is used; nothing else changes). Every test is in exactly one shard.
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    needs: plan
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.plan.outputs.skip != 'true' }}
     runs-on: macos-26
     # A shard took 14 minutes on a slow runner (two others were cancelled at the old 20 minutes). 45 holds on a runner
     # 3 times slower than that one: a tag waits for this run.
@@ -258,8 +315,10 @@ jobs:
     # It passes when every job of the tier that ran passed, and fails when one failed, was cancelled or did not run.
     # It runs even when a job failed (not only when none did): a job whose needs failed is skipped otherwise,
     # and GitHub counts a skipped required check as met. The one job that may be skipped is the visual run of a change
-    # that touches no page or visual file (select says none). Not on the event that only cancels a closed pull request's CI.
-    needs: [unit, pages-diff, select, visual-pr, pages, visual-shard]
+    # that touches no page or visual file (select says none), and the Swift typecheck of a change that leaves mac/ alone
+    # (select says mac=false). A nightly run that plan skipped, because a full run already passed on its commit, passes with
+    # every job skipped. Not on the event that only cancels a closed pull request's CI.
+    needs: [plan, unit, mac-app, pages-diff, select, visual-pr, pages, visual-shard]
     if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -267,7 +326,10 @@ jobs:
     steps:
       - env:
           EVENT: ${{ github.event_name }}
+          PLAN_SKIP: ${{ needs.plan.outputs.skip }}
           UNIT: ${{ needs.unit.result }}
+          MAC_APP: ${{ needs.mac-app.result }}
+          SELECT_MAC: ${{ needs.select.outputs.mac }}
           PAGES_DIFF: ${{ needs.pages-diff.result }}
           SELECT: ${{ needs.select.result }}
           SELECT_MODE: ${{ needs.select.outputs.mode }}
@@ -275,15 +337,22 @@ jobs:
           PAGES: ${{ needs.pages.result }}
           VISUAL: ${{ needs.visual-shard.result }}
         run: |
+          if [ "$PLAN_SKIP" = true ]; then
+            echo "plan: a full run already passed on this commit; nothing to run"
+            exit 0
+          fi
           case "$EVENT" in
-            pull_request|merge_group) required="unit pages-diff select visual-pr" ;;
-            *) required="unit pages visual" ;;
+            pull_request|merge_group) required="unit mac-app pages-diff select visual-pr" ;;
+            *) required="unit mac-app pages visual" ;;
           esac
           bad=0
           for job in $required; do
             want=success
             case "$job" in
               unit) result="$UNIT" ;;
+              mac-app)
+                result="$MAC_APP"
+                case "$EVENT" in pull_request|merge_group) [ "$SELECT_MAC" = true ] || want=skipped ;; esac ;;
               pages-diff) result="$PAGES_DIFF" ;;
               select) result="$SELECT" ;;
               visual-pr) result="$VISUAL_PR"; [ "$SELECT_MODE" = none ] && want=skipped ;;
@@ -297,7 +366,7 @@ jobs:
 
   # ---- After the full run ----
   main-red:
-    # A full run that failed on main opens one issue, "main is red", with the run's link; while it is open, a later
+    # A full run that failed on main (the nightly run, or one started by hand) opens one issue, "main is red", with the run's link; while it is open, a later
     # failed run adds a comment to it instead of a second issue. Closing it is for a person, once main is green.
     needs: gate
     if: ${{ always() && needs.gate.result == 'failure' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
