@@ -84,7 +84,7 @@ export const IO: Mutation[] = [
     ['running-open', 'the page always opens when already running', "open: options.argv.includes('--open') }", 'open: true }'],
     ['guard-cache', 'the listener check runs for every call', 'problem: () => (answer ??= listenerProblem(port, run, timeoutMs, undefined, undefined, options)),', 'problem: () => listenerProblem(port, run, timeoutMs, undefined, undefined, options),'],
     ['guard-forget', 'forget() does not forget', '    forget: () => {\n      answer = null;\n    },', '    forget: () => {},'],
-    ['answers-listener', 'the token is sent without checking who listens', "  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }))) return false;\n", ""],
+    ['answers-listener', 'the token is sent without checking who listens', "  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }, options.ownerPauseMs))) return false;\n", ""],
     ['answers-token', 'the token is not sent', '      headers: { authorization: `Bearer ${token}` },\n', ''],
     ['answers-status', 'an error status counts as Bulbboard answering', '    if (res.status !== 200) return false;\n', ''],
     ['answers-body', 'any JSON object counts as Bulbboard answering', 'return isRecord(body) && Array.isArray(body.sessions);', 'return isRecord(body);'],

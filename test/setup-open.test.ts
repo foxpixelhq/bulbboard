@@ -2,16 +2,22 @@
 // `bulbboard open` does, for a person at a terminal only; `bulbboard open` is printed every time.
 import { describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleepFor } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { InstallContext } from '../src/install.ts';
+import type { Runner } from '../src/run.ts';
 import { runSetup } from '../src/setupCli.ts';
 import { type PageOpener, openWhenAnswering, pageOpener } from '../src/setupOpen.ts';
 import { scratch, startBulbboard } from './helpers.ts';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
-const noWait = { waitMs: 3_000, pauseMs: 1_000, sleep: async () => {} };
+/** A 3 s wait on a clock of the test's own: each pause moves it on, nothing waits. */
+function noWait() {
+  let clock = 0;
+  return { waitMs: 3_000, pauseMs: 1_000, now: () => clock, sleep: async (ms: number) => void (clock += ms) };
+}
 
 /** A server that answers from the `answersFrom`-th ask on (never: Infinity), and a browser that records each open. */
 function fakeOpener(answersFrom: number, openProblem: string | null = null) {
@@ -35,8 +41,34 @@ describe('openWhenAnswering', () => {
       ['but no browser opens', 1, 'xdg-open: not found', 1, 1, /^Could not open the page: xdg-open: not found$/],
     ] as const) {
       const { opener, seen } = fakeOpener(answersFrom, problem);
-      assert.match(await openWhenAnswering(opener, noWait), said, what);
+      assert.match(await openWhenAnswering(opener, noWait()), said, what);
       assert.deepEqual(seen, { asks, opened }, what);
+    }
+  });
+
+  it('ends at its deadline on the real clock however slow lsof is: each ask gets what is left, and one that hangs is cut off', { timeout: 30_000 }, async (t) => {
+    const home = scratch(t, 'setup-open-slow');
+    const env = { HOME: home, BULBBOARD_HOME: path.join(home, 'bb'), PATH: '/usr/bin:/bin', BULBBOARD_PORT: '9' };
+    mkdirSync(env.BULBBOARD_HOME);
+    writeFileSync(path.join(env.BULBBOARD_HOME, 'token'), 'a-token-of-the-test\n');
+    const WAIT_MS = 1_500;
+    for (const [what, hangs] of [
+      ['an lsof that runs to its time limit each time', false],
+      ['an lsof that hangs past any limit', true],
+    ] as const) {
+      const limits: number[] = [];
+      // lsof (or ss) on a Mac under heavy load: it answers nothing until its time limit, or not even then.
+      const slow: Runner = async (_command, _args, options) => {
+        limits.push(options.timeoutMs);
+        await sleepFor(hangs ? 5_000 : options.timeoutMs, undefined, { ref: false });
+        return { code: null, stdout: '', stderr: '', timedOut: true, spawnError: null, durationMs: options.timeoutMs, truncated: false };
+      };
+      const started = performance.now();
+      const said = await openWhenAnswering(pageOpener(env, slow), { waitMs: WAIT_MS, pauseMs: 200 });
+      const took = performance.now() - started;
+      assert.match(said, /^The server did not answer within 2 s/, what);
+      assert.ok(took < WAIT_MS + 700, `${what}: ended after ${Math.round(took)} ms, past its ${WAIT_MS} ms`);
+      assert.ok(limits.length > 0 && limits.every((ms) => ms <= WAIT_MS / 3), `${what}: each lsof within a third of what was left: ${limits.join(', ')}`);
     }
   });
 });
@@ -52,7 +84,7 @@ describe('pageOpener', () => {
       ['the folder the server uses', env.BULBBOARD_HOME, true],
       ['a folder with no token yet (before the first start)', path.join(home, 'other'), false],
     ] as const) {
-      assert.equal(await pageOpener({ ...env, BULBBOARD_HOME: folder, BULBBOARD_PORT: port }).answers(), answers, what);
+      assert.equal(await pageOpener({ ...env, BULBBOARD_HOME: folder, BULBBOARD_PORT: port }).answers(10_000), answers, what);
     }
   });
 });
@@ -86,7 +118,7 @@ describe('bulbboard setup at its end', () => {
       context: async () => context(),
       run: async () => ({ code: 0, stdout: '/Users/ada/.local/bin/claude\n', stderr: '', timedOut: false, spawnError: null, durationMs: 1, truncated: false }),
       opener,
-      openWait: noWait,
+      openWait: noWait(),
     });
     t.mock.restoreAll();
     return { code, out: lines.join('\n') };

@@ -26,34 +26,52 @@ export function opensPage(o: { stdoutTerminal: boolean; remove: boolean; applied
 
 /** The server and the browser, as setup sees them; tests pass fakes. */
 export interface PageOpener {
-  /** Whether a Bulbboard of yours answers with the token (launch.ts bulbboardAnswers). */
-  answers(): Promise<boolean>;
+  /** Whether a Bulbboard of yours answers with the token (launch.ts bulbboardAnswers), asked within `withinMs`. */
+  answers(withinMs: number): Promise<boolean>;
   /** Opens the page as `bulbboard open` does; why it failed, or null. */
   open(): Promise<string | null>;
 }
 
-/** How long setup asks the server, how often, and how it pauses (tests pass a sleep that does not wait). */
+/** How long setup asks the server, how often, its clock and how it pauses (tests pass a clock of their own). */
 export interface OpenWait {
   waitMs?: number;
   pauseMs?: number;
+  /** A monotonic clock in ms: a change of the wall clock does not move the deadline. */
+  now?: () => number;
   sleep?: (ms: number) => Promise<unknown>;
 }
 
+/** `promise`, or `fallback` once `ms` passed, whichever comes first; the timer is cleared either way, so it holds nothing open. */
+async function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Asks until the server answers, then opens the page; at most `waitMs`. Returns the line setup prints.
- * A server that never answered gets no page: the browser would show an error where the guide should be.
+ * Asks until the server answers, then opens the page; ends at a deadline `waitMs` from now on a monotonic clock,
+ * however long one ask takes (an lsof on a busy Mac can take seconds): each ask gets what is left and is cut off
+ * at the deadline. Returns the line setup prints. A server that never answered gets no page: the browser would
+ * show an error where the guide should be.
  */
 export async function openWhenAnswering(
   opener: PageOpener,
-  { waitMs = SETUP_OPEN_WAIT_MS, pauseMs = SETUP_OPEN_PAUSE_MS, sleep = (ms: number) => sleepFor(ms) }: OpenWait = {},
+  { waitMs = SETUP_OPEN_WAIT_MS, pauseMs = SETUP_OPEN_PAUSE_MS, now = () => performance.now(), sleep = (ms: number) => sleepFor(ms) }: OpenWait = {},
 ): Promise<string> {
-  const tries = Math.max(1, Math.ceil(waitMs / pauseMs));
-  for (let i = 0; i < tries; i++) {
-    if (await opener.answers()) {
+  const end = now() + waitMs;
+  const left = () => end - now();
+  while (left() > 0) {
+    if (await within(opener.answers(left()), left(), false)) {
       const problem = await opener.open();
       return problem ? `Could not open the page: ${problem}` : 'Opened the page in your browser.';
     }
-    if (i < tries - 1) await sleep(pauseMs);
+    if (left() > 0) await sleep(Math.min(pauseMs, left()));
   }
   return `The server did not answer within ${Math.round(waitMs / 1000)} s, so the page was not opened; once it runs, the command above opens it.`;
 }
@@ -64,10 +82,18 @@ export function pageOpener(env: NodeJS.ProcessEnv, run: Runner = realRun): PageO
   const token = async () => (await readFile(paths.token, 'utf8').catch(() => '')).trim();
   const port = async () => (await SettingsStore.load(paths.settings, env)).get('port');
   return {
-    async answers() {
+    async answers(withinMs) {
       const t = await token();
       if (!t) return false;
-      return bulbboardAnswers(await port(), t, { run, timeoutMs: TIMING.timeout.probeMs, ownerTimeoutMs: TIMING.timeout.portOwnerMs });
+      // A third each for the lsof of who listens, its one retry (at once, no pause) and the request, so a slow
+      // lsof ends within what is left of setup's wait instead of its own 15 s, twice.
+      const third = Math.max(1, Math.floor(withinMs / 3));
+      return bulbboardAnswers(await port(), t, {
+        run,
+        timeoutMs: Math.min(TIMING.timeout.probeMs, third),
+        ownerTimeoutMs: Math.min(TIMING.timeout.portOwnerMs, third),
+        ownerPauseMs: 0,
+      });
     },
     async open() {
       return openPage(`http://127.0.0.1:${await port()}/#token=${await token()}`, paths.dir, run);
