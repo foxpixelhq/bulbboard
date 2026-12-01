@@ -63,21 +63,24 @@ You need **macOS 13 or newer** (Bulbboard supports macOS only; it is tested on m
 2.1.319 to 2.1.325 fixed how Claude Code matches its Bash deny and ask rules, the rules that keep a worker from
 a push, a merge or a pull request; on an older one a command run through `sudo` or `env` may get past them.
 
-**Homebrew:**
+Version 1.0.0 is a source release: **Homebrew and npm come with 1.0.1**, and until it is published the two
+commands below do not work. Install from source (the third way) now.
+
+**Homebrew** (from 1.0.1):
 
 ```sh
 brew install foxpixelhq/tap/bulbboard
 bulbboard setup
 ```
 
-**npm** (Node 24.3 or newer):
+**npm** (from 1.0.1; Node 24.3 or newer):
 
 ```sh
 npm install -g bulbboard
 bulbboard setup
 ```
 
-**From source**, for contributors:
+**From source** (1.0.0 and newer; for contributors too):
 
 ```sh
 git clone https://github.com/foxpixelhq/bulbboard.git && cd bulbboard

@@ -76,9 +76,19 @@ own paths, repo names, account names and anything else personal before you commi
 - If you changed what Bulbboard reads from Claude Code, update
   [docs/claude-dependencies.md](docs/claude-dependencies.md).
 
-CI (`.github/workflows/ci.yml`) runs on every pull request: the typecheck, the tests in gate mode on Node 24.3 and 24,
-the page tests on 24.3 alone (the unit tests run on both), a dry run of the mutation list, the demo build, a Swift
-typecheck of the Mac app, and the visual tests in Chromium and WebKit on macOS 26, in three shards that run at once. The [DCO app](https://github.com/apps/dco) checks that every commit is signed off.
+CI (`.github/workflows/ci.yml`) runs in two tiers and has one required check, `CI gate`. A pull request, and a
+merge queue group, gets the typecheck, the unit tests on Node 24.3 and 24 in gate mode, a dry run of the mutation list,
+the demo build and the page tests the change can reach (`npm run test:diff`), all on Ubuntu (the free plan runs five
+macOS jobs at a time, so the gate would queue behind them; the few tests that need macOS skip there, by name, on
+`test/allowed-skips.json`), and on macOS 26 the visual specs of the areas the change touches, in Chromium (chosen by
+the changed CSS section, page file or import; one test of each spec when a change touches every area, such as the
+palette; none when no page or visual file did), and a Swift typecheck of the Mac app when `mac/` changed: about ten
+minutes. The full run, every night (02:17 UTC, skipped when a full run already passed on the commit `main` is at), on
+a `v*` tag and on a run by hand, adds the unit tests on macOS, every page test, and the visual tests in Chromium and
+WebKit on macOS 26, in three shards; a push to `main` starts none. A failed full run on `main` opens the issue "main is
+red", and a tag builds the release package only when its full run passed. A new push to a pull request, and merging or
+closing it, cancels its running CI, and a newer nightly or manual run cancels the older of its own kind. The
+[DCO app](https://github.com/apps/dco) checks that every commit is signed off.
 
 ## Sign your commits (DCO)
 

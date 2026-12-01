@@ -21,6 +21,9 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ### Changed
 
+- The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1 (1.0.0 is installed
+  from source), and docs/cli.md names `start --task`, `anchor --protect` and the default of `waiting-on --for`.
+  Tests now check every `--flag` of `bulbboard help` against the docs and the images the README embeds in HTML.
 - Setup ends by opening the page once the server it started answers (only in a terminal; never with `--dry-run`,
   or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
   guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from

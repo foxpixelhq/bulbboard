@@ -22,7 +22,8 @@ In scope:
 - the page, including the demo at bulbboard.com;
 - the Mac app;
 - what `bulbboard setup` writes to your machine;
-- the npm package, the Homebrew formula in `foxpixelhq/homebrew-tap`, and the update check and **Update**;
+- the npm package and the Homebrew formula in `foxpixelhq/homebrew-tap` (both from 1.0.1; 1.0.0 is a
+  source release), and the update check and **Update**;
 - the review sandbox (a reviewed file that escapes it is in scope).
 
 Out of scope:

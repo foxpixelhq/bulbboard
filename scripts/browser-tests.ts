@@ -73,12 +73,13 @@ export function byGroup(files: string[], root = ROOT): Record<Group, string[]> {
 
 /**
  * The node arguments that run one group's `files`, `extra` passed on: node --test for unit, scripts/e2e-run.ts for
- * e2e, which takes only --test-name-pattern (as --grep).
+ * e2e, which takes only --test-name-pattern (as --grep) and --shard=<n>/<of>.
  * `root` is the checkout the run is in (a mutation clone): its own e2e-run, whose config finds its own specs.
  */
 export function runArgs(group: Group, files: string[], extra: string[] = [], root = ROOT): string[] {
   if (group === 'e2e') {
-    const grep = extra.flatMap((a) => (a.startsWith('--test-name-pattern=') ? ['--grep', a.slice('--test-name-pattern='.length)] : []));
+    // --shard=<n>/<of> goes to Playwright as it is: CI splits the page tests over runners (.github/workflows/ci.yml).
+    const grep = extra.flatMap((a) => (a.startsWith('--test-name-pattern=') ? ['--grep', a.slice('--test-name-pattern='.length)] : /^--shard=\d+\/\d+$/.test(a) ? [a] : []));
     return [e2eRunIn(root), ...grep, ...files];
   }
   return ['--test', ...COMMON, '--test-reporter=spec', ...extra, ...files];

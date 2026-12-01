@@ -341,8 +341,8 @@ logged the person out. So outside CI WebKit runs only for the one spec `PW_WEBKI
 refused), and then one browser at a time. `PW_WEBKIT=performance.spec.ts` runs WebKit's CPU budget. CI
 runs every spec in both engines, as before.
 
-**CI runs the suite in shards.** The `visual` check that branch protection requires is one job on its own
-that needs the `visual-shard` jobs (`visual shard 1/3`, `2/3`, `3/3`) and fails unless every one passed. Each
+**CI runs the suite in shards** (the full run; a pull request gets the smoke test only). The `visual shard` jobs
+(`visual shard 1/3`, `2/3`, `3/3`) are counted by `CI gate`, which fails unless every one passed. Each
 shard is a runner of its own (`macos-26`) that runs Playwright's `--shard=<n>/3` of the tests, both engines, then
 the performance projects' share as a second run on the same runner: `--no-deps` in both, because Playwright
 splits a project and its dependencies only as one piece, so the order that `dependencies` gives on one computer
@@ -374,10 +374,71 @@ every test ran. A skipped or todo test fails it, a run of no tests fails it, a t
 temp folder fails it, so does one that leaves a process running with a file of that folder in its command
 line (any run ends such a process and names it), and without Playwright's Chromium the page tests fail instead of skipping.
 
-CI runs it in two Node jobs, `test (Node 24.3.0)` and `test (Node 24)`: both run the unit tests (`npm run test:unit`
-on 24, the same run `npm test` starts with), only the one on 24.3.0 runs the page tests too (`npm test`, and it
-installs Playwright's browsers). The page tests run once because they are the longest part, and on the oldest Node
-because that is where a Node API newer than `engines` allows would show first; the unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts).
+CI runs it in two tiers (`.github/workflows/ci.yml`), both in gate mode (CI is set):
+
+- **The pull request gate** (`pull_request`, and `merge_group` for a merge queue): the unit tests on Node 24.3.0
+  and 24 (`npm run test:unit`, no browser installed), and on 24.3.0 the page tests the change can reach:
+  `node scripts/test-diff.ts --base <base> --once --only e2e`, the files `npm run test:diff` chooses against the
+  pull request's base (the queue's base commit for a group), each once, a skipped test failing the run. A change that
+  reaches no page test runs none. Both on `ubuntu-latest`, so the gate starts at once: the organization is on GitHub's
+  free plan, which runs 20 Ubuntu jobs at a time but only 5 macOS jobs (a full run of 7 Mac jobs once held all five and
+  queued the next pull request's gate for a quarter of an hour). The tests that need macOS skip there, by name, on
+  `test/allowed-skips.json` ([On Linux](#on-linux)). On a Mac: the visual specs of the areas the change touches, in
+  Chromium, on two runners (`scripts/visual-select.ts`, below); WebKit and the CPU budget wait for the full run. And the
+  Swift typecheck of the Mac app, when the change touches `mac/` (the job `which visual specs` says so: a change that
+  leaves `mac/` alone starts no Mac for it).
+- **The full run** (every night at 02:17 UTC, a `v*` tag, `workflow_dispatch`; a push to `main` starts none): the unit
+  tests on both versions again, on macOS (the tests that skip on Ubuntu run here), the Swift typecheck, every page test in
+  two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three shards (below).
+  test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two. Seven Mac jobs
+  against five runners: the run takes as long as that costs, and nothing waits for it but a tag. The nightly run and a
+  tag's (`has main changed`) are skipped, and `CI gate` passes, when a full run already passed on that commit: a
+  release starts the full run on `main` by hand first (`gh workflow run ci.yml --ref main`), and the tag then only
+  builds the package. A failed nightly run opens the issue "main is red". GitHub turns scheduled workflows off after 60 days without a push
+  to the repository: a push or a run by hand turns them on again.
+
+The page tests run on the oldest Node because that is where a Node API newer than `engines` allows would show first; the
+unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts). Playwright's own limit of the
+page-test run is 15 minutes (`globalTimeout` in test/e2e/playwright.config.ts); `E2E_TIMEOUT_MINUTES` sets another, which
+CI does for runners that are several times slower than a normal one.
+
+The check the branch ruleset requires is one job, `CI gate`: it needs every job and passes when each job of the tier
+that ran passed, so a job can be added, split or renamed without touching the ruleset. A failed full run on `main`
+opens the issue "main is red" (a later failure adds a comment while it is open); a `v*` tag builds the release package
+(`package.yml`) only after its gate passed.
+
+**Which visual specs a pull request runs.** A change checks the area it changed and no other.
+`node scripts/visual-select.ts --base <ref>` reads the changed files and says `none`, `some` (the specs named, every
+test of them) or `representative`; the run takes it from the job `which visual specs`. Where each kind of change goes,
+all of it in that script:
+
+- **`public/styles.css`, by section.** The file is split in sections (`/* ---------- toolbar: ... ---------- */`), and
+  the lines the diff changed decide: `CSS_AREAS` gives each section the specs of its area. A change inside one section
+  runs those specs; a change in two, both areas. The rules before the first section, the sections every area draws
+  (controls, narrow screens, the theme button) and a section nobody has listed are global.
+- **Another page file (`public/`).** `SPEC_FILES` says for each spec the page files whose change runs it, and only
+  those specs run. `public/demo.js` (the demo build) and `.d.ts` files run none.
+- **A source file (`src/`), by imports.** The specs whose files reach it through the visual tests' own files (the
+  fixtures, the harness, the checks), the way `npm run test:diff` reads imports, but not through other source files. A
+  source file no visual file imports runs no visual spec (the engine); the ones the fixtures import (`state.ts`,
+  `demo.ts`, `tasks.ts` and so on) reach every spec, so they are global.
+- **A spec or a helper of the visual tests.** The specs that reach it; a helper every spec imports, such as the harness, is global.
+- **Global** (`GLOBAL`): the palette (`palette.css`), the page shell and its helpers (`app.js`, `dom.js`, `brand.js`,
+  `sections.js`), `index.html`, fonts, the icon, the screenshots, `screenshot.css`, `playwright.config.ts` and
+  `package-lock.json`. It runs the representative set, one test of each spec in Chromium: the widest width in the dark
+  theme where the spec has one (`representatives()`), plus every test of any spec the same change reached in its own
+  area. A page file the table does not know is global too.
+- **Nothing visual** (docs, the unit tests, scripts, the Mac app): no visual spec.
+
+The CPU budget (`performance.spec.ts`), WebKit, every width and theme of the areas not touched run in the full run after
+the merge, which also catches a mapping that missed. A new spec, page file or CSS section needs its entry in the tables;
+test/visual-config.test.ts fails until it has one.
+
+**Runs that no longer matter end by themselves.** The CI workflow has a concurrency group per pull request: a new push
+cancels the older run of that pull request, and so does merging or closing it (the `closed` event starts a run whose
+every job is skipped, and which cancels the running one). A tag, a merge queue group, the nightly run and a manual run
+each have a group of their own (a newer nightly or manual run cancels the older of its own kind). `package.yml` does the same for its own pull request
+runs.
 
 The one exception is a skip that belongs to the OS, on the list in `test/allowed-skips.json`:
 
@@ -392,9 +453,9 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
   still fails the gate, and the same skip on another OS fails too. A todo test is never allowed.
 - The gate prints what it let pass, by name: `# Gate: skips allowed on linux by test/allowed-skips.json: 4`
   and a line each with its reason, so a skip that goes unnoticed cannot hide in `ℹ skipped 4`.
-- **On macOS the list is empty**: the gate there allows no skip at all. On Linux it holds the four tests that
-  need macOS: the real `osascript` (test/notify.test.ts), `find -flags +dataless` (test/repos.test.ts), an
-  ACL set with `chmod +a` (test/modules.test.ts) and the app for http links (test/launch.test.ts).
+- **On macOS the list is empty**: the gate there allows no skip at all. On Linux it holds the tests that
+  need macOS, each with its reason: the real `osascript`, `find -flags +dataless`, an ACL set with `chmod +a`, the
+  app for http links, heavy-run's file locks, the Mac app's build and socket. They run in the nightly full run on a Mac.
 - test/test-script.test.ts holds the list to its rules: every entry has a name, an OS and a reason, none is
   listed twice, and every name is the name of exactly one test in the suite (rename a test, or add another with
   the same name, and that test fails: the gate matches by name alone, so a second test of that name would pass
@@ -404,15 +465,17 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
 
 ## On Linux
 
-CI runs the tests on macOS only. On Linux it runs the package job (`npm ci --ignore-scripts`, `npm pack`, the
-installed command tried) and builds the demo site for GitHub Pages; the release gate does not run there. This
+CI runs the pull request gate's unit tests and page tests on Ubuntu (`ubuntu-latest`), the whole suite and the
+visual tests on macOS in the nightly full run, and the package job (`npm ci --ignore-scripts`, `npm pack`, the
+installed command tried) on both; the demo site for GitHub Pages builds on Ubuntu. The release gate is local, on a Mac. This
 is how to run the suite on Linux by hand, and what has not been run there.
 
 ```sh
+sudo apt-get install zsh                   # the login item's shell, which a test runs
 npm ci
 npm run typecheck
 npm test                                   # the unit tests, then the page tests; skips are not failures
-CI=1 npm test                              # gate mode: the four macOS-only skips are allowed, any other skip fails
+CI=1 npm test                              # gate mode: the macOS-only skips are allowed, any other skip fails
 npm run test:unit                          # only the tests that need no browser
 npx playwright install --with-deps chromium webkit    # once, for npm run test:visual
 ```

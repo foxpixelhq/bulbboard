@@ -1,7 +1,8 @@
 name: Package
 
-# The `package` job: npm run package on a release tag, and a dev
-# run on a pull request: npm pack, the content check, the tarball installed into a temp prefix, and the
+# The `package` job: npm run package on a release tag (called by ci.yml, after the full run of that commit passed, so
+# a release is never built from a commit whose full run is not green), and a dev
+# run on a pull request or by hand: npm pack, the content check, the tarball installed into a temp prefix, and the
 # installed command run (--version, selftest, serve with GET / = 200, url). It publishes nothing: the
 # publish steps are printed by the script for a person to run.
 #
@@ -10,9 +11,11 @@ name: Package
 # no /Users/ path, dependency ages) and skips the smoke install; the script says so in its log
 # ("smoke install skipped on linux").
 on:
-  push:
-    tags: ['v*']
+  # ci.yml calls it for a v* tag, once its gate has passed; there is no push trigger of its own for tags.
+  workflow_call:
   pull_request:
+    # closed (merged or not) only cancels the pull request's running check, through the job's concurrency group; its job is skipped.
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'package.json'
       - 'package-lock.json'
@@ -27,6 +30,12 @@ permissions:
 
 jobs:
   package:
+    if: ${{ github.event.action != 'closed' }}
+    # A newer push to the pull request, or merging or closing it, cancels the older run of each leg. Per leg: the legs
+    # of one run share the rest of the name.
+    concurrency:
+      group: package-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:

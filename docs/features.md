@@ -91,7 +91,7 @@ needs you to act is Calling, work in progress is Working, and anything fine, wai
 | Keep awake | off, or nothing holds it | Quiet | Off |
 | Keep awake | a problem (caffeinate cannot start) | Calling | its message |
 | Exchange lamp (the version chip) | up to date | Quiet | up to date, beside the version |
-| Exchange lamp | an update, things to do | Quiet (it waits for you, nothing must be done now) | update, to do, then the count ("v0.83.1 update 1") |
+| Exchange lamp | an update, things to do | Quiet (it waits for you, nothing must be done now) | update, to do, then the count ("v1.0.1 update 1") |
 | Exchange lamp | a release that fixes a security problem | Calling | Security, with the count |
 | Exchange lamp | an update or a restart under way, **Reconnecting…** (a server that missed a poll) | Working, steady (it no longer blinks) | Updating…, Reconnecting… |
 | Exchange lamp | the page could not draw what the server sent | Calling | Page error |

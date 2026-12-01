@@ -48,7 +48,8 @@ export default defineConfig({
   retries: 0,
   timeout: 30_000,
   // A run that never settles ends here instead of holding a heavy-run slot for hours.
-  globalTimeout: 15 * 60_000,
+  // 15 minutes; E2E_TIMEOUT_MINUTES sets another, for a CI runner that may be several times slower than this.
+  globalTimeout: (Number(process.env.E2E_TIMEOUT_MINUTES) || 15) * 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list']],
   use: {
