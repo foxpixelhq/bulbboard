@@ -63,7 +63,7 @@ import { readSteps } from './sessionSteps.ts';
 import { SettingsStore, autoRestartOn, updateChecksOn } from './settings.ts';
 import { type SetupReport, readSetup, setupIntervalMs } from './setup.ts';
 import { BackgroundService, claudeProblem, fetchMcp, fetchSessions } from './sources/claude.ts';
-import { PackageChecker } from './sources/packages.ts';
+import { PackageChecker, ownNpmRegistry } from './sources/packages.ts';
 import { Demand, Poller } from './sources/poller.ts';
 import { type Repo, RepoScanner } from './sources/repos.ts';
 import {
@@ -186,6 +186,8 @@ const packages = new PackageChecker({
   cacheFile: path.join(paths.cache, 'packages.json'),
   ...TIMING.packages,
   ignore: (repoPath) => hiddenRepos.has(repoPath),
+  // The registry your own npm uses outside any repo (a private one included), found once per start; a repo's .npmrc has no say.
+  registry: () => ownNpmRegistry(run, home),
 });
 await packages.load();
 

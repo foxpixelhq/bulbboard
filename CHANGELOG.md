@@ -23,8 +23,9 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
   guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
   before this release that never saved the guide's progress shows the guide once after the update.
-- The installed `bulbboard` command stops with a message on a system that is not macOS (Linux is for CI and
-  contributors, who work from a clone, which is not stopped).
+- The published package says `"os": ["darwin"]`, so `npm install -g bulbboard` refuses another system, and the
+  installed `bulbboard` command stops there with a message too (Linux is for CI and contributors, who work from
+  a clone, which is neither refused by npm nor stopped).
 - The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
   default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
 
@@ -53,8 +54,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
 - Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
   (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
-- The background `npm outdated` asks the public npm registry, not the `registry` that the `.npmrc` of a scanned
-  repo names, and runs no install scripts and no git program of the repo's choosing. Before, a repo's `.npmrc`
+- The background `npm outdated` asks the registry your own npm uses outside any repo (found once per start, a private
+  one included), not the `registry` that the `.npmrc` of a scanned repo names, and runs no install scripts and no git program of the repo's choosing. Before, a repo's `.npmrc`
   could name a registry and a token read from your environment (`${NAME}`) and so send that variable to a host of
   its choice. Scoped registries (`@scope:registry`) and proxy settings in such a `.npmrc` are not covered yet.
 

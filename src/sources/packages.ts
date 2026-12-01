@@ -26,15 +26,30 @@ export interface PackageCheckerOptions {
   now?: () => number;
   /** Repos to leave alone (the ones hidden from the page): never queued, and dropped if already waiting. */
   ignore?: (repoPath: string) => boolean;
-  /** The registry every check asks, whatever a repo's .npmrc says; a test passes one of its own. */
-  registry?: string;
+  /**
+   * The registry every check asks, whatever a repo's .npmrc says: a URL, or a function that finds it (ownNpmRegistry),
+   * called once and its answer kept for this checker. The public registry when absent or when the function fails.
+   */
+  registry?: string | (() => Promise<string>);
 }
 
 const CACHE_VERSION = 1;
 
-/** What `npm outdated` is held to (see #check): the public registry and the system git, not what a repo's .npmrc names. */
-const NPM_REGISTRY ='https://registry.npmjs.org/';
+/** What `npm outdated` is held to (see #check): the person's registry, never a repo's, and the system git. */
+const NPM_REGISTRY = 'https://registry.npmjs.org/';
 const NPM_GIT = '/usr/bin/git';
+
+/**
+ * The registry the person's own npm gives outside any repo (`npm config get registry` run in `home`: ~/.npmrc, the
+ * environment, npm's own default), so a private default registry keeps working while a scanned repo's .npmrc has
+ * no say. The public registry when npm fails or answers with anything but an http(s) URL.
+ */
+export async function ownNpmRegistry(runner: Runner, home: string, timeoutMs = 20_000): Promise<string> {
+  const result = await runner('npm', ['config', 'get', 'registry'], { cwd: home, timeoutMs, env: { npm_config_update_notifier: 'false' } });
+  const url = result.stdout.trim();
+  const answered = result.spawnError === null && !result.timedOut && result.code === 0;
+  return answered && /^https?:\/\/\S+$/.test(url) ? url : NPM_REGISTRY;
+}
 
 export const NOT_INSTALLED_REASON =
   'Dependencies are not installed in this clone, so there is nothing to compare. Run npm install here to see versions.';
@@ -143,6 +158,14 @@ export class PackageChecker {
     }
   }
 
+  #registry: Promise<string> | null = null;
+  /** The registry of every check of this checker: found on the first, kept after. */
+  #registryOf(): Promise<string> {
+    const { registry } = this.#options;
+    this.#registry ??= (typeof registry === 'function' ? registry() : Promise.resolve(registry ?? NPM_REGISTRY)).catch(() => NPM_REGISTRY);
+    return this.#registry;
+  }
+
   async #check(repoPath: string): Promise<PackageCheck> {
     const checkedAt = this.#now();
     const repo = this.#repos.get(repoPath);
@@ -151,7 +174,8 @@ export class PackageChecker {
     const { timeoutMs } = this.#options;
     // npm reads the .npmrc of the repo it runs in, and an environment variable named in it (`${NAME}`), so a repo
     // could point npm at a registry of its own with a token taken from our environment. The environment wins over
-    // every .npmrc: the registry, the git program and the install scripts are fixed here.
+    // every .npmrc: the registry (the person's own, found once), the git program and the install scripts are fixed here.
+    const registry = await this.#registryOf();
     const result = await this.#options.run('npm', ['outdated', '--json'], {
       cwd: repoPath,
       timeoutMs,
@@ -159,7 +183,7 @@ export class PackageChecker {
         npm_config_update_notifier: 'false',
         npm_config_fund: 'false',
         npm_config_git: NPM_GIT,
-        npm_config_registry: this.#options.registry ?? NPM_REGISTRY,
+        npm_config_registry: registry,
         npm_config_ignore_scripts: 'true',
       },
     });

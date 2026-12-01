@@ -5,7 +5,7 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { HiddenRepos } from '../src/hidden.ts';
-import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker } from '../src/sources/packages.ts';
+import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmRegistry } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch } from './helpers.ts';
@@ -133,12 +133,55 @@ describe('PackageChecker', () => {
     writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
     process.env.BULBBOARD_TEST_SECRET = 'hunter2';
     t.after(() => void delete process.env.BULBBOARD_TEST_SECRET);
-    const real = new PackageChecker({ run: realRun, cacheFile: path.join(dir, 'packages.json'), concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000, registry: ours });
+    // The person's own npm config, outside any repo: a (private) default registry and its token.
+    const home = path.join(dir, 'home');
+    mkdirSync(home);
+    writeFileSync(path.join(home, '.npmrc'), `registry=${ours}\n//${ours.slice('http://'.length)}:_authToken=person-token\n`);
+    // Its own user config, whatever the machine's environment says about where that is (the test runs set it).
+    const atHome: Runner = (command, args, options) => realRun(command, args, { ...options, env: { ...options.env, HOME: home, npm_config_userconfig: path.join(home, '.npmrc') } });
+    const real = new PackageChecker({ run: atHome, cacheFile: path.join(dir, 'packages.json'), concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000, registry: () => ownNpmRegistry(atHome, home) });
     real.ensureFresh([repo(repoDir)]);
     await real.idle();
     assert.equal(real.status(repoDir).check?.state, 'ok', JSON.stringify(real.status(repoDir).check));
     assert.deepEqual(seenByRepo, [], 'the registry the .npmrc named was never asked, so it never saw the secret');
-    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.endsWith('no auth')), true, `the fixed registry was asked, without the secret: ${seenByOurs.join(' | ')}`);
+    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.endsWith('Bearer person-token')), true, `the person’s own registry was asked, with the person’s own token: ${seenByOurs.join(' | ')}`);
+  });
+
+  it('takes the registry from the person’s own npm config, outside any repo, once per checker, and the public one when that says nothing usable', async () => {
+    const asked: Array<{ args: string[]; cwd: string | undefined }> = [];
+    const answer = (extra: Partial<RunResult>): Runner => async (_command, args, options) => {
+      asked.push({ args, cwd: options.cwd });
+      return result(extra);
+    };
+    const rows: Array<[string, Partial<RunResult>, string]> = [
+      ['a private registry', { stdout: 'https://npm.example.test/registry/\n' }, 'https://npm.example.test/registry/'],
+      ['the default', { stdout: 'https://registry.npmjs.org/\n' }, 'https://registry.npmjs.org/'],
+      ['npm failed', { code: 1, stdout: 'https://npm.example.test/' }, 'https://registry.npmjs.org/'],
+      ['not a URL', { stdout: 'undefined\n' }, 'https://registry.npmjs.org/'],
+      ['a file URL', { stdout: 'file:///etc/passwd\n' }, 'https://registry.npmjs.org/'],
+      ['npm did not start', { code: null, spawnError: 'spawn npm ENOENT' }, 'https://registry.npmjs.org/'],
+    ];
+    for (const [what, extra, expected] of rows) assert.equal(await ownNpmRegistry(answer(extra), '/Users/ada'), expected, what);
+    assert.deepEqual(asked[0], { args: ['config', 'get', 'registry'], cwd: '/Users/ada' }, 'asked from the home folder, not a repo');
+
+    // One answer for every repo of one start: the config is read once.
+    let reads = 0;
+    const checker = new PackageChecker({
+      run: async () => result({ code: 0, stdout: '{}' }),
+      cacheFile: path.join(scratch(null, 'registry-once'), 'packages.json'),
+      concurrency: 2,
+      timeoutMs: 1000,
+      maxAgeMs: 60_000,
+      registry: async () => {
+        reads++;
+        return 'https://npm.example.test/';
+      },
+    });
+    checker.ensureFresh([repo('/code/a'), repo('/code/b'), repo('/code/c')]);
+    await checker.idle();
+    checker.request('/code/a');
+    await checker.idle();
+    assert.equal(reads, 1);
   });
 
   it('skips clones without node_modules and re-checks them after an install', async () => {
