@@ -30,8 +30,8 @@ Settings, Updates) to see what changed since yours and to update:
   update wrote down where it came from before it changed anything): the commit Bulbboard ran, even
   when a pull or a merge moved the clone on while it ran.
 
-On a clone past its release the version reads like `0.2.0 + 53 commits` (`+ 1 commit` for one): 53 commits since
-`v0.2.0`, not released yet. The chip in the toolbar (up to 619 px wide only its lamp and count), the panel, its
+On a clone past its release the version reads like `1.0.0 + 53 commits` (`+ 1 commit` for one): 53 commits since
+`v1.0.0`, not released yet. The chip in the toolbar (up to 619 px wide only its lamp and count), the panel, its
 rows, the dialog and the menu bar say it so. The dialog lists what they change, from `## [Unreleased]` in CHANGELOG.md.
 
 ## A clone you update with git
@@ -55,7 +55,7 @@ The server also notices that the disk moved on, within a minute and at the next 
 version and commit it started with and looks at the clone's `HEAD` and `package.json`), and says so:
 
 - The exchange lamp (the version chip in the toolbar) counts it, and its panel has a row: *Bulbboard on
-  disk is newer than the one running (since 15:02)*, with both builds: `0.96.4 + 9 commits` is the release
+  disk is newer than the one running (since 15:02)*, with both builds: `1.0.0 + 9 commits` is the release
   and the commits on top of it (`+ 1 commit` for one), the same label in the page, the menu bar and the log. It
   is not a call: Calls for you and the Inbox count are about your work, not about Bulbboard itself. No bar is
   drawn over the page.
@@ -215,7 +215,7 @@ On a `v*` tag CI builds the release package (`.github/workflows/package.yml`) on
 ### The test count
 
 `npm test` prints, per run, the number of tests that ran and the change since the last release:
-`# Test count: unit 3212 (+12 since v0.86.3)`, and the same for `page`. The last release's counts are the tracked
+`# Test count: unit 3477 (+12 since v1.0.0)`, and the same for `page`. The last release's counts are the tracked
 file `test/test-counts.json` (`{ version, unit, page }`). A whole `npm test` (both runs, no extra arguments, all
 passing) also writes what it counted, with the tree it ran on (`git rev-parse HEAD^{tree}`), to `.cache/test-counts.json`
 (not tracked). A run on a working tree with changes (changed or untracked files) writes nothing and says so.
@@ -307,14 +307,14 @@ Then, in order, each step shown on the page:
    the address, and only after the new server proved it holds the token (`reloadSignedIn` in
    `public/app.js`); without that proof the page stays, its version shows *Not reloaded*, and the
    dialog says why. From the first step on, the page's status screen (`public/status.js`) covers it and
-   shows the step in a sentence (*Updating to 0.3.0…*, *Restarting…*, *Reconnecting…*, *Restoring
+   shows the step in a sentence (*Updating to 1.0.1…*, *Restarting…*, *Reconnecting…*, *Restoring
    tabs…*), with the steps as a row of lamps; a restart left to you can wait with *Later*. The Mac app turns the reload into a fresh link with the token from the token file,
    after its `lsof` check.
 
 **Why fast-forward main, not check out the tag:** this clone is also where branches are merged into
 `main`; a detached HEAD there would make the next merge land on no branch. A fast-forward keeps `main`
 where it was plus the release, and refuses instead of merging when they diverged. A clone someone put
-on a tag by hand (`git checkout v0.2.0`) stays on tags.
+on a tag by hand (`git checkout v1.0.0`) stays on tags.
 
 **The page until the restart:** a clone's server sends only the page files it read when it started
 (`index.html`, `public/*.js|css|svg` and the terminal library), from memory, and Update keeps it so ([A clone you
@@ -339,7 +339,10 @@ logged git command does the same by hand.
 
 ## Homebrew and npm installs
 
-`bulbboard --version` and Health say how this copy was installed (`bulbboard 1.2.0 (Homebrew)`). The kind
+Homebrew and npm installs come with 1.0.1: 1.0.0 is a source release, so until 1.0.1 is published only a
+clone exists, and the rest of this section applies from then on.
+
+`bulbboard --version` and Health say how this copy was installed (`bulbboard 1.0.1 (Homebrew)`). The kind
 decides where the newest version comes from and what **Update** does:
 
 | Installed by | Newest version from | **Update** | After it | Going back |
