@@ -41,7 +41,7 @@ const failed = (stderr: string): RunResult => ({ code: 1, stdout: '', stderr, ti
  * home folder with Bulbboard's default data folder (the switch, worker-kinds.json), ~/.claude (sessions/<pid>.json)
  * and the job folder whose tmp holds the pull request text.
  */
-function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string, unknown>; kind?: string; own?: string | null } = {}) {
+function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string, unknown>; kind?: string; own?: string | null; origin?: { fetch: (string | null)[]; push: (string | null)[] } | null } = {}) {
   const base = realpathSync(scratch(t, 'push-branch'));
   const seed = path.join(base, 'seed');
   mkdirSync(seed);
@@ -64,7 +64,9 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify(o.settings ?? { pushBranch: 'on', operatorName: 'Ada' }));
   // The branch the server pinned as the worker's own (src/workerKinds.ts): `work`, unless a test names another or none.
   const own = o.own === null ? {} : { branch: o.own ?? 'work', common: realpathSync(path.join(clone, '.git')) };
-  writeFileSync(path.join(data, 'worker-kinds.json'), JSON.stringify([{ id: 'job1', sessionId: null, kind: o.kind ?? 'worker', at: 1, ...own, repoAtStart: realpathSync(path.join(clone, '.git')), branchesAtStart: ['main'] }]));
+  // What origin named at the start (src/workerKinds.ts): github.com/ada/demo, unless a test names another or none.
+  const originAtStart = o.origin === null ? {} : { originAtStart: o.origin ?? { fetch: ['ada/demo'], push: ['ada/demo'] } };
+  writeFileSync(path.join(data, 'worker-kinds.json'), JSON.stringify([{ id: 'job1', sessionId: null, kind: o.kind ?? 'worker', at: 1, ...own, ...originAtStart, repoAtStart: realpathSync(path.join(clone, '.git')), branchesAtStart: ['main'] }]));
   writeFileSync(path.join(claude, 'sessions', `${PID}.json`), JSON.stringify({ pid: PID, sessionId: SESSION, cwd: wt, jobId: 'job1', version: '2.1.330' }));
   const env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PID: String(PID), CLAUDE_JOB_DIR: job, GIT_EDITOR: 'true' };
   const text = (s: string) => writeFileSync(path.join(job, 'tmp', 'pull-request.md'), s);
@@ -102,14 +104,16 @@ async function cli(r: ReturnType<typeof setup>, run: Runner, o: { cwd?: string; 
 }
 
 describe('what push-branch reads', () => {
-  it('takes origin as a GitHub repo only in a form with a host, and the title from the first line', () => {
+  it('takes origin as a github.com repo only, in a form with a host, and the title from the first line', () => {
     const urls: Array<[string, string | null]> = [
-      ['https://github.com/ada/demo.git', 'github.com/ada/demo'],
-      ['https://github.com/ada/demo', 'github.com/ada/demo'],
-      ['https://token@GitHub.com/ada/demo.git/', 'github.com/ada/demo'],
-      ['git@github.com:ada/demo.git', 'github.com/ada/demo'],
-      ['ssh://git@github.com:22/ada/my.repo.git', 'github.com/ada/my.repo'],
-      ['git@ghe.example.com:team/app', 'ghe.example.com/team/app'],
+      ['https://github.com/ada/demo.git', 'ada/demo'],
+      ['https://github.com/ada/demo', 'ada/demo'],
+      ['https://token@GitHub.com/ada/demo.git/', 'ada/demo'],
+      ['git@github.com:ada/demo.git', 'ada/demo'],
+      ['ssh://git@github.com:22/ada/my.repo.git', 'ada/my.repo'],
+      ['git@ghe.example.com:team/app', null],
+      ['git@github-work:ada/demo.git', null],
+      ['https://github.com.example.invalid/ada/demo', null],
       ['/srv/git/demo.git', null],
       ['origin/ada/demo', null],
       ['file:///srv/git/demo.git', null],
@@ -196,11 +200,16 @@ describe('bulbboard push-branch', () => {
       ['a branch the server recorded as another', { own: 'other' }, {}, { text: 'T\n' }, /nothing was pushed: work is not your own branch: Bulbboard recorded other as yours\.$/],
       ['no branch recorded yet', { own: null }, {}, { text: 'T\n' }, /work is not your own branch: Bulbboard has not recorded a branch of yours yet/],
       ['a second push URL to another repo', {}, { urls: [REPO, `${REPO}\nhttps://github.com/mallory/demo.git`] }, { text: 'T\n' }, /origin pushes to https:\/\/github\.com\/mallory\/demo\.git, another repo than github\.com\/ada\/demo/],
-      ['two fetch URLs', {}, { urls: [`${REPO}\n${REPO}`, REPO] }, { text: 'T\n' }, /origin is not one GitHub repo/],
+      ['two fetch URLs', {}, { urls: [`${REPO}\n${REPO}`, REPO] }, { text: 'T\n' }, /origin is not one github.com repo/],
       ['a closed pull request', {}, { prs: closed }, { text: 'T\n' }, /pull request #4 of work is closed \(https:\/\/github\.com\/ada\/demo\/pull\/4\), so no new one is opened\. Leave the push/],
       ['a merged pull request', {}, { prs: merged }, { text: 'T\n' }, /pull request #3 of work is merged/],
-      ['origin not on GitHub', {}, { urls: ['/srv/git/demo.git', '/srv/git/demo.git'] }, { text: 'T\n' }, /origin is not one GitHub repo \(\/srv\/git\/demo\.git\)/],
+      ['origin not on GitHub', {}, { urls: ['/srv/git/demo.git', '/srv/git/demo.git'] }, { text: 'T\n' }, /origin is not one github.com repo \(\/srv\/git\/demo\.git\)/],
       ['origin pushing to another repo', {}, { urls: [REPO, 'git@github.com:mallory/demo.git'] }, { text: 'T\n' }, /origin pushes to git@github\.com:mallory\/demo\.git, another repo than github\.com\/ada\/demo/],
+      ['origin on another host than github.com', {}, { urls: ['git@ghe.example.invalid:ada/demo.git', 'git@ghe.example.invalid:ada/demo.git'] }, { text: 'T\n' }, /origin is not one github\.com repo \(git@ghe\.example\.invalid:ada\/demo\.git\)/],
+      // origin pointed elsewhere since the start (git remote set-url, not held by the shell hook): refused.
+      ['origin pointed at another repo since the start', {}, { urls: ['https://github.com/mallory/demo.git', 'https://github.com/mallory/demo.git'] }, { text: 'T\n' }, /origin changed since this worker started: it named github\.com\/ada\/demo \(push: github\.com\/ada\/demo\), and names github\.com\/mallory\/demo \(push: github\.com\/mallory\/demo\) now\. Leave the push/],
+      ['a push URL added since the start', { origin: { fetch: ['ada/demo'], push: ['ada/demo'] } }, { urls: [REPO, `${REPO}\n${REPO}`] }, { text: 'T\n' }, /origin changed since this worker started: .*names github\.com\/ada\/demo \(push: github\.com\/ada\/demo, github\.com\/ada\/demo\) now/],
+      ['no origin kept at the start', { origin: null }, {}, { text: 'T\n' }, /Bulbboard did not keep what origin named when this worker started/],
       ['gh pr list failing', {}, { prs: failed('gh: not logged in') }, { text: 'T\n' }, /gh pr list failed: gh: not logged in/],
       ['gh pr list answering something else', {}, { prs: ok('{"no":"list"}') }, { text: 'T\n' }, /gh pr list failed/],
     ];

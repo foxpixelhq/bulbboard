@@ -348,8 +348,8 @@ the command runs, so running workers follow a change at once.
 
 With the setting on, a worker pushes its own branch to origin and opens or updates its pull request with
 `bulbboard push-branch`, without a permission prompt; its brief tells it to once its work is committed and
-tested. Never the default branch, never forced, no tags, only origin, and no new pull request after you
-closed one. Merging stays with you, and a `git push` or `gh pr` the worker types itself still asks. Off (the
+tested. Never the default branch, never forced, no tags, only origin as it was when the worker started, on github.com, and no new
+pull request after you closed one. Merging stays with you, and a `git push` or `gh pr` the worker types itself still asks. Off (the
 default), the command refuses and the push waits for your yes.
 
 - **Where:** Settings › Push and open pull requests without asking; `bulbboard push-branch` ([cli](cli.md#push-a-workers-branch-and-open-its-pull-request)).

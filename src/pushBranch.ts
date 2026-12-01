@@ -9,7 +9,8 @@
 //   other folders or git at another repo, configuration or program;
 // - HEAD is the branch the server recorded as the worker's own (src/workerKinds.ts): one its repo did not have when
 //   the worker started, the one its shell hook lets it move (src/refGuard.ts);
-// - origin is one GitHub repo, and every push URL of it the same repo: only origin, and the pull request opens there;
+// - origin is one github.com repo, every push URL of it the same repo, and the same as origin named when the worker
+//   started (worker-kinds.json, originAtStart): only origin, and the pull request opens there;
 // - no pull request of this branch was closed or merged: the person's no, or a branch already shipped.
 // Then `git push origin refs/heads/<b>:refs/heads/<b>`: that branch only, to the same name, never forced, no
 // tags, no submodules. A pull request of this branch that is open gets the push, and the title and body of
@@ -27,6 +28,7 @@ import { type Runner, run as realRun } from './run.ts';
 import { SettingsStore } from './settings.ts';
 import { type DecideWords, type SyncFacts, type SyncIo, decide, gitFacts, processParents, redirectedBy, sessionFacts } from './syncMain.ts';
 import { PR_TEXT_FILE } from './workerBrief.ts';
+import { type OriginRepos, WorkerKinds } from './workerKinds.ts';
 
 /** The exit codes: pushed (and the pull request opened or updated), stopped (git or gh failed on the way), refused (or used wrongly). */
 export const PUSH_EXIT = { pushed: 0, stopped: 1, refused: 2 } as const;
@@ -54,18 +56,41 @@ const said = (r: { stdout: string; stderr: string; spawnError: string | null; ti
   (r.spawnError ?? (r.timedOut ? 'timed out' : `${r.stderr.trim() || r.stdout.trim()}`)).replace(/\s+/g, ' ').slice(0, MAX_SAID) || 'no output';
 
 /**
- * The GitHub repo of a remote URL as gh's `--repo` takes it, `host/owner/repo`, or null for anything else (a
- * local path, another kind of URL). Only the forms with a host: `https://`, `ssh://` and `user@host:owner/repo`.
+ * The github.com repo of a remote URL, `owner/repo`, or null for anything else: another host (an ssh alias of
+ * github.com among them), a local path, another kind of URL. Only the forms with a host: `https://`, `ssh://` and
+ * `user@host:owner/repo`.
  */
 export function githubRepo(url: string): string | null {
   const name = String.raw`([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$`;
   const forms = [new RegExp(String.raw`^(?:https|ssh):\/\/(?:[^@/\s]+@)?([\w.-]+)(?::\d+)?\/${name}`), new RegExp(String.raw`^[\w.-]+@([\w.-]+):\/?${name}`)];
   for (const form of forms) {
     const m = form.exec(url.trim());
-    if (m && m[3] !== '.' && m[3] !== '..') return `${m[1]!.toLowerCase()}/${m[2]}/${m[3]}`;
+    if (m && m[1]!.toLowerCase() === 'github.com' && m[3] !== '.' && m[3] !== '..') return `${m[2]}/${m[3]}`;
   }
   return null;
 }
+
+/**
+ * origin's URLs now, every one (`--all`: git pushes to each push URL), fetch and push, as github.com repos (null for
+ * any other) with the URLs themselves for a refusal; `failed` when git cannot list them (no origin). A worker's start
+ * keeps the repos (src/workerKinds.ts, originAtStart), and push-branch pushes only while origin names the same.
+ */
+export async function readOrigin(cwd: string, run: Runner): Promise<{ repos: OriginRepos; urls: { fetch: string[]; push: string[] } } | { failed: string }> {
+  const list = async (push: boolean) => {
+    const r = await run('git', ['remote', 'get-url', '--all', ...(push ? ['--push'] : []), 'origin'], { cwd, timeoutMs: READ_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: '0' } });
+    return r.code === 0 ? r.stdout.split('\n').map((u) => u.trim()).filter((u) => u !== '') : said(r);
+  };
+  const fetch = await list(false);
+  const push = await list(true);
+  if (typeof fetch === 'string' || typeof push === 'string') return { failed: typeof fetch === 'string' ? fetch : (push as string) };
+  return { repos: { fetch: fetch.map(githubRepo), push: push.map(githubRepo) }, urls: { fetch, push } };
+}
+
+/** origin's repos as a refusal names them: `owner/repo` on github.com, else "another host". */
+const named = (o: OriginRepos) => {
+  const list = (rs: (string | null)[]) => rs.map((r) => (r === null ? 'another host' : `github.com/${r}`)).join(', ') || 'none';
+  return `${list(o.fetch)} (push: ${list(o.push)})`;
+};
 
 /** The title (first line, a leading `#` heading mark dropped) and the body (the rest) of the pull request text; null without a title. */
 export function prText(raw: string): { title: string; body: string } | null {
@@ -86,17 +111,6 @@ async function sessionJobId(env: NodeJS.ProcessEnv, claudeDir: string): Promise<
   } catch {
     return null;
   }
-}
-
-/**
- * The URLs of origin, every one (`--all`: git pushes to each push URL configured), as GitHub repos; null when one is
- * not a GitHub repo or the list cannot be read, else the repos, with the first URL for a refusal.
- */
-async function originRepos(git: (args: string[]) => ReturnType<Runner>, push: boolean): Promise<{ repos: (string | null)[]; urls: string[] } | { failed: string }> {
-  const r = await git(['remote', 'get-url', '--all', ...(push ? ['--push'] : []), 'origin']);
-  if (r.code !== 0) return { failed: said(r) };
-  const urls = r.stdout.split('\n').map((u) => u.trim()).filter((u) => u !== '');
-  return { repos: urls.map(githubRepo), urls };
 }
 
 /** A pull request of the branch, as gh lists it. */
@@ -169,14 +183,19 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
     return refuse(`${branch} is not your own branch: ${recorded}.`);
   }
 
-  // Only origin, every URL of it the same GitHub repo, and the pull request in the repo the push reaches.
-  const fetched = await originRepos(git, false);
-  const pushed = await originRepos(git, true);
-  if ('failed' in fetched || 'failed' in pushed) return refuse(`this repo has no remote named origin (git remote get-url origin: ${'failed' in fetched ? fetched.failed : 'failed' in pushed ? pushed.failed : ''}).`);
-  const repo = fetched.repos[0] ?? null;
-  if (repo === null || fetched.repos.length !== 1) return refuse(`origin is not one GitHub repo (${fetched.urls.join(', ')}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
-  const elsewhere = pushed.urls.filter((_, i) => pushed.repos[i] !== repo);
-  if (pushed.urls.length === 0 || elsewhere.length > 0) return refuse(`origin pushes to ${elsewhere.join(', ') || 'no URL'}, another repo than ${repo}. ${PUSH_WORDS.ask(operator)}`);
+  // Only origin, every URL of it the same github.com repo, the one it named when the worker started: a worker that
+  // points origin elsewhere (git remote set-url, which its shell hook does not hold) pushes nothing.
+  const origin = await readOrigin(cwd, run);
+  if ('failed' in origin) return refuse(`this repo has no remote named origin (git remote get-url origin: ${origin.failed}).`);
+  const { repos, urls } = origin;
+  const repoName = repos.fetch[0] ?? null;
+  if (repoName === null || repos.fetch.length !== 1) return refuse(`origin is not one github.com repo (${urls.fetch.join(', ') || 'no URL'}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
+  const elsewhere = urls.push.filter((_, i) => repos.push[i] !== repoName);
+  if (urls.push.length === 0 || elsewhere.length > 0) return refuse(`origin pushes to ${elsewhere.join(', ') || 'no URL'}, another repo than github.com/${repoName}. ${PUSH_WORDS.ask(operator)}`);
+  const atStart = (await WorkerKinds.load(path.join(paths.dir, 'worker-kinds.json'))).originNow({ id: jobId, sessionId: env.CLAUDE_CODE_SESSION_ID ?? '' });
+  if (atStart === null) return refuse(`Bulbboard did not keep what origin named when this worker started (one started before it did), so it cannot tell origin was not changed since. ${PUSH_WORDS.ask(operator)}`);
+  if (JSON.stringify(atStart) !== JSON.stringify(repos)) return refuse(`origin changed since this worker started: it named ${named(atStart)}, and names ${named(repos)} now. ${PUSH_WORDS.ask(operator)}`);
+  const repo = `github.com/${repoName}`;
 
   // The pull request's text, from the worker's own job tmp folder.
   const textFile = jobId === null ? null : path.join(claudeDir, 'jobs', jobId, 'tmp', PR_TEXT_FILE);

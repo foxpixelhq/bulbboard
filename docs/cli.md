@@ -298,7 +298,8 @@ any merge does, as the commits a worker makes without a prompt do too.
 prompt (`Bash(bulbboard push-branch)`), while `git push`, `gh pr create` and `gh pr merge` keep asking. It
 checks what sync-main checks (above), with its own switch, Settings › Push and open pull requests without
 asking, off by default; that HEAD is the branch Bulbboard recorded as the worker's own (one the repo did not
-have when it started); that `origin` is one GitHub repo and every push URL of it the same repo; and that no
+have when it started); that `origin` is one github.com repo, every push URL of it the same repo, and the same
+as origin named when the worker started (kept in `worker-kinds.json`); and that no
 pull request of the branch was closed or merged. Then:
 
 - It pushes the branch to the same name on origin, `git push --no-follow-tags --recurse-submodules=no origin

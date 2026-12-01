@@ -86,6 +86,7 @@ import { listSources, matrixReader, readAgentMatrix } from './agentMatrix.ts';
 import { agentArchiveDir, agentRemover } from './agentRemoval.ts';
 import { catalogView, loadCatalog } from './reviewers.ts';
 import { appNotificationsTile, lawSandboxTile } from './healthTile.ts';
+import { readOrigin } from './pushBranch.ts';
 import { SandboxProof, runLawCheck } from './lawProof.ts';
 import { advanceLaw } from './lawResearch.ts';
 import { settleReviews } from './reviewSettle.ts';
@@ -844,7 +845,10 @@ const control = new SessionControl({
     const held = await startHold(configWatch, input.name, input.cwd);
     if (held) return held;
     const tree = gitTreeAt(input.cwd);
-    return { repo: tree ? { common: tree.common, branches: localBranches(tree.common) } : { common: '', branches: [] } };
+    if (!tree) return { repo: { common: '', branches: [] } };
+    // What origin names now, kept so push-branch pushes only while it names the same (src/pushBranch.ts); none without origin.
+    const origin = await readOrigin(input.cwd, run);
+    return { repo: { common: tree.common, branches: localBranches(tree.common), origin: 'failed' in origin ? { fetch: [], push: [] } : origin.repos } };
   },
   started: async (id, input, repo) => {
     if (input.cwd === paths.orchestrator) return;

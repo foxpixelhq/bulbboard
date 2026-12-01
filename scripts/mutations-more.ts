@@ -318,7 +318,10 @@ export const MORE: Mutation[] = [
     ['switch', "push-branch follows sync-main's switch", "settings.get('pushBranch') === 'on'", "settings.get('syncMain') === 'on'"],
     ['no-tags', 'a tag git follows by itself goes along', "'push', '--no-follow-tags', ", "'push', "],
     ['refspec', 'the push follows the configured refspecs, forced ones too', "'origin', `refs/heads/${branch}:refs/heads/${branch}`]", "'origin']"],
-    ['push-url', 'origin may push to another repo than the pull request opens in', 'pushed.urls.filter((_, i) => pushed.repos[i] !== repo)', 'pushed.urls.filter(() => false)'],
+    ['push-url', 'origin may push to another repo than the pull request opens in', 'urls.push.filter((_, i) => repos.push[i] !== repoName)', 'urls.push.filter(() => false)'],
+    ['origin-start', 'origin pointed elsewhere since the start is pushed to', 'if (JSON.stringify(atStart) !== JSON.stringify(repos)) return', 'if (false) return'],
+    ['origin-none', 'a worker whose start kept no origin pushes', '  if (atStart === null) return refuse(', '  if (false) return refuse('],
+    ['github-host', 'any host counts as github.com', "m[1]!.toLowerCase() === 'github.com' && ", ''],
     ['push-url-all', 'only the first push URL of origin is checked, though git pushes to each', "['remote', 'get-url', '--all', ", "['remote', 'get-url', "],
     ['own-branch', 'a branch the server did not record as the worker’s own is pushed', 'if (own?.branch !== branch || own.others) {', 'if (false) {'],
     ['shipped', 'a new pull request opens after the person closed one', '  } else if (shipped) {', '  } else if (false) {'],
@@ -371,6 +374,11 @@ export const MORE: Mutation[] = [
     ['conflict', 'a conflict reads as a failed merge, its files not listed', "return files.length > 0 ? { result: 'conflict', files } : { result: 'failed', said: said(merge) };", "return { result: 'failed', said: said(merge) };"],
     ['args', 'an argument is ignored', 'if (words.length > 0) {', 'if (false) {'],
     ['setting', 'the switch is not read', "const on = settings.get('syncMain') === 'on';", 'const on = true;'],
+  ]),
+  ...forModule('src/workerKinds.ts', ['test/worker-kinds.test.ts', 'test/push-branch.test.ts'], [
+    ['origin-record', 'a start does not keep what origin named', '    const found = start && kind !== \'none\' ? { repoAtStart: start.common, branchesAtStart: [...start.branches], ...origin } : {};', "    const found = start && kind !== 'none' ? { repoAtStart: start.common, branchesAtStart: [...start.branches] } : {};"],
+    ['origin-read', 'origin kept in the file is not read back', "  return { id: e.id, sessionId: e.sessionId as string | null, kind: e.kind as WorkerKind, at: e.at, ...pinned, ...start, ...(origin ? { originAtStart: origin } : {}) };", '  return { id: e.id, sessionId: e.sessionId as string | null, kind: e.kind as WorkerKind, at: e.at, ...pinned, ...start };'],
+    ['origin-shape', 'a list of origin repos of any shape is believed', "v.every((r) => r === null || (typeof r === 'string' && REPO_NAME.test(r)))", 'true'],
   ]),
   ...forModule('src/workerKinds.ts', ['test/sync-main.test.ts', 'test/worker-kinds.test.ts'], [
     ['now-joined', 'sync-main takes a short id joined to another conversation', 'e.sessionId === null)?.kind', 'true)?.kind'],

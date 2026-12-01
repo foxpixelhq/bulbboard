@@ -677,18 +677,24 @@ allowed by it. The command checks everything else itself, each time it runs, and
   `master`, the same branch its shell hook lets it move. So a worker cannot check out a branch someone else
   works on and push that. Until the server has recorded one (it does once it sees the worktree on a new
   branch), the command refuses and says to try again.
-- **Only origin.** The remote named `origin` has one URL, a GitHub repo (`https://`, `ssh://` or
-  `user@host:owner/repo`), and every push URL it has (`git remote get-url --all --push`; git pushes to each) is
-  that repo. gh gets that repo with `--repo`, so `GH_REPO` or another remote, such as an `upstream`, cannot move
-  the pull request elsewhere.
+- **Only origin, as it was at the start.** The remote named `origin` has one URL, a repo on github.com
+  (`https://`, `ssh://` or `user@host:owner/repo`; any other host, an ssh alias of github.com among them, is
+  refused), and every push URL it has (`git remote get-url --all --push`; git pushes to each) is that repo. And
+  origin names exactly what it named when Bulbboard started the worker: the start keeps origin's fetch and push
+  URLs, each as its github.com `owner/repo`, in `worker-kinds.json` beside the worker's branch. A worker that
+  points origin elsewhere since (`git remote set-url`, `git config remote.origin.pushurl`, which the shell hook
+  does not hold) pushes nothing; neither does a worker started before Bulbboard kept origin. gh gets that repo
+  with `--repo`, so `GH_REPO` or another remote, such as an `upstream`, cannot move the pull request elsewhere.
 - **The person's no stands.** When a pull request of this branch was closed or merged and none is open, it
   opens no new one. A fork's pull request of the same branch name is not this branch's.
 - **The push**: `git push --no-follow-tags --recurse-submodules=no origin refs/heads/<b>:refs/heads/<b>`, that
   branch to the same name only: never `--force` or a `+` refspec, no tags (even with `push.followTags` set), no
   submodules, and the refspec on the command line wins over any `remote.origin.push` in the config. A push
   origin rejects (a branch someone else moved) stops with git's words; nothing is retried or forced. The repo's
-  pre-push hook runs, as on any push; the repo's git folder, hooks and config are among the places a worker
-  may not write ([Branches and Claude Code's configuration](#branches-and-claude-codes-configuration)).
+  pre-push hook runs, as on any push. A worker may not write the repo's hooks or its config file with a file
+  tool or a shell redirect ([Branches and Claude Code's configuration](#branches-and-claude-codes-configuration)),
+  but git's own commands that set config (`git remote`, `git config` of a key that runs nothing) are not held:
+  which is why origin is checked against the start.
 - **The pull request**: an open one of the branch gets the push, and, when the worker wrote
   `$CLAUDE_JOB_DIR/tmp/pull-request.md` (first line the title, the rest the body), that title and body
   (`gh pr edit`). With none open it is opened into the default branch with that text (`gh pr create`); without
@@ -696,10 +702,9 @@ allowed by it. The command checks everything else itself, each time it runs, and
   the folder Claude Code names `CLAUDE_JOB_DIR`; the variable itself is not read.
 
 What it does not hold: what the worker commits is what gets pushed, so with the setting on, a commit's
-content leaves the machine without your look, as it would after your yes to a push. Which GitHub repo origin
-names is read when the command runs, not kept from the worker's start: a worker that points origin at another
-GitHub repo (`git remote set-url`, which the shell hook does not hold) would push there. That is no new way out:
-code can already leave by `curl` (What it does not hold, below). The pull request is
+content leaves the machine without your look, as it would after your yes to a push. origin is trusted as it
+was when the worker started: a repo whose origin already pointed somewhere you do not want is pushed there.
+The pull request is
 where you look, and the merge is yours: the command never merges, nor runs `gh pr merge`. The repo's
 pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from
 before: a push and a pull request ask.

@@ -129,6 +129,18 @@ describe("a worker's own branch", () => {
     await again.record('ab000004', 'worker', { common: '/r/.git', branches: ['main', 'new'] });
     const reread = await WorkerKinds.load(file);
     assert.equal(await reread.pinBranch({ id: 'ab000004', sessionId: 'conv-4' }, tree('new'), 'main'), false, 'the start record survives a restart');
+    // What origin named at the start (push-branch's binding), read back after a restart; a shape it does not know is dropped.
+    const origin = { fetch: ['ada/demo'], push: ['ada/demo', null] };
+    await reread.record('ab000006', 'worker', { common: '/r/.git', branches: ['main'], origin });
+    assert.deepEqual((await WorkerKinds.load(file)).originNow({ id: 'ab000006', sessionId: 'conv-6' }), origin);
+    assert.equal(reread.originNow({ id: 'ab000004', sessionId: 'conv-4' }), null, 'a start that kept no origin');
+    await reread.record('ab000007', 'none', { common: '/r/.git', branches: ['main'], origin });
+    assert.equal(reread.originNow({ id: 'ab000007', sessionId: 'conv-7' }), null, 'a session with no brief keeps none');
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as Array<Record<string, unknown>>;
+    for (const bad of [{ fetch: ['ada/demo'] }, { fetch: ['not a repo'], push: [] }, { fetch: 'ada/demo', push: [] }, null]) {
+      writeFileSync(file, JSON.stringify(kept.map((e) => (e.id === 'ab000006' ? { ...e, originAtStart: bad } : e))));
+      assert.equal((await WorkerKinds.load(file)).originNow({ id: 'ab000006', sessionId: 'conv-6' }), null, JSON.stringify(bad));
+    }
   });
 
   it('follows the worker through a queued wake and a model switch: the resumed session commits on its own branch', async (t) => {
@@ -150,7 +162,7 @@ describe("a worker's own branch", () => {
     assert.ok(kindsFile.startsWith(root), 'the data folder is a scratch one');
     const kinds = await WorkerKinds.load(kindsFile);
     // The worker, started in its repo and seen on its worktree's branch.
-    await kinds.record('aaaaaaa1', 'worker', { common, branches: ['main'] });
+    await kinds.record('aaaaaaa1', 'worker', { common, branches: ['main'], origin: { fetch: ['ada/demo'], push: ['ada/demo'] } });
     // The conversation joins the entry at a first resume, as it does in the server; the pin follows it.
     assert.equal(await kinds.kindOf({ id: 'aaaaaaa1', sessionId: 'conv-1' }), 'worker');
     assert.equal(await kinds.pinBranch({ id: 'aaaaaaa1', sessionId: 'conv-1' }, { branch: 't1', common }, 'main'), true);
@@ -187,7 +199,7 @@ describe("a worker's own branch", () => {
     assert.equal(decision('git commit -q --allow-empty -m x', 'bbbbbbb1', 'conv-2'), null, 'the woken worker commits on its own branch');
     assert.match(decision('git branch -f main HEAD', 'bbbbbbb1', 'conv-2') ?? '', /not this worker's own branch t1/, 'and only on it');
     const entry = (id: string) => (JSON.parse(readFileSync(kindsFile, 'utf8')) as Array<Record<string, unknown>>).find((e) => e.id === id);
-    assert.deepEqual(entry('bbbbbbb1'), { id: 'bbbbbbb1', sessionId: null, kind: 'worker', at: entry('bbbbbbb1')!.at, branch: 't1', common, repoAtStart: common, branchesAtStart: ['main'] });
+    assert.deepEqual(entry('bbbbbbb1'), { id: 'bbbbbbb1', sessionId: null, kind: 'worker', at: entry('bbbbbbb1')!.at, branch: 't1', common, repoAtStart: common, branchesAtStart: ['main'], originAtStart: { fetch: ['ada/demo'], push: ['ada/demo'] } });
     assert.equal(entry('aaaaaaa1')?.branch, 't1', 'the stopped session keeps its own entry');
 
     // The woken session stops and is switched to another model: the entry follows once more, found by the id alone.
