@@ -1688,6 +1688,7 @@ small.block {
 }
 
 .finding[data-status='dropped'],
+.finding[data-status='ticketed'],
 .finding[data-status='done'] {
   opacity: 0.6;
 }

@@ -194,7 +194,7 @@ describe('the council skills and the CLI', () => {
 /** The words that carry a rule the audit changed. Each is a rule a person or a model follows, so the text is what to check. */
 const RULES: Array<[string, RegExp, string]> = [
   // Skills (S1, S3, S5, S6, S7, S8, S9, S10)
-  ['skills/bulbboard-park-finding/SKILL.md', /the one your Bulbboard brief names, else `~\/\.claude\/findings\/`/, 'S1: the findings folder is the one the brief names'],
+  ['skills/bulbboard-park-finding/SKILL.md', /the one your Bulbboard brief names, else the `findingsDir` in `~\/\.config\/bulbboard\/settings\.json`, else `~\/\.claude\/findings\/`/, 'S1: the findings folder is the one the brief names, else the one setup saved'],
   ['skills/bulbboard-backlog-cleanup/SKILL.md', /If it prints `A guardrail like it is already <id>`, nothing new was\s+added: keep that id, retire only the others/, 'S3: a guardrail merge cannot retire the only copy'],
   ['skills/bulbboard-backlog-cleanup/SKILL.md', /`status` is `new`, `proposed` or `accepted`[^]*skip `done` and\s+`dropped`/, 'S5: closed findings are not read again'],
   ['skills/bulbboard-backlog-cleanup/SKILL.md', /Close it yourself: `bulbboard findings status <file> dropped` \(or `done` for one that was fixed\)/, 'S5: how a finding gets closed'],

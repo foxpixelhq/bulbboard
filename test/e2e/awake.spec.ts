@@ -168,6 +168,8 @@ demoTest.describe('Keep awake on the demo', () => {
 });
 
 ownServerTest.describe('Keep awake on the real server', () => {
+  // The test waits for `tool: 'caffeinate'`, which is macOS only. On test/allowed-skips.json for linux.
+  ownServerTest.skip(process.platform !== 'darwin', 'caffeinate is macOS only');
   ownServerTest.use({ viewport: { width: 1440, height: 900 } });
 
   ownServerTest('changes the setting in the dialog with keys alone, one save at a time while the server answers late and the last choice next, starts and stops caffeinate, and gives the focus back: the status, settings.json, the state and the button', async ({ app, server }) => {

@@ -17,6 +17,20 @@ describe('run', () => {
     assert.equal(small.truncated, false);
   });
 
+  it('gives the command our environment minus session markers and API keys, or with replaceEnv only the environment it is given', async (t) => {
+    process.env.BULBBOARD_RUN_TEST_SECRET = 'kept-in-ours';
+    process.env.ANTHROPIC_API_KEY = 'never-passed-on';
+    t.after(() => {
+      delete process.env.BULBBOARD_RUN_TEST_SECRET;
+      delete process.env.ANTHROPIC_API_KEY;
+    });
+    const show = ['-c', 'echo "secret=${BULBBOARD_RUN_TEST_SECRET-unset} key=${ANTHROPIC_API_KEY-unset} given=${GIVEN-unset}"'];
+    const inherited = await run('/bin/sh', show, { timeoutMs: 20_000, env: { GIVEN: 'yes' } });
+    assert.equal(inherited.stdout.trim(), 'secret=kept-in-ours key=unset given=yes');
+    const replaced = await run('/bin/sh', show, { timeoutMs: 20_000, env: { GIVEN: 'yes' }, replaceEnv: true });
+    assert.equal(replaced.stdout.trim(), 'secret=unset key=unset given=yes');
+  });
+
   // npm starts processes of its own; one left behind holds the output pipe open, so a timeout that stopped
   // only the command itself would never return. Waited for with a limit of its own, so that case fails here
   // instead of hanging the file. The sleeps end by themselves soon after, whatever happens.

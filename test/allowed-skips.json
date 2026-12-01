@@ -68,5 +68,30 @@
     "name": "is drawn in whole points and centred, at 1x and 2x, on a light and a dark bar",
     "os": "linux",
     "reason": "test/menubar.test.ts: draws the Mac app's lamp with AppKit, which exists on macOS only"
+  },
+  {
+    "name": "changes the setting in the dialog with keys alone, one save at a time while the server answers late and the last choice next, starts and stops caffeinate, and gives the focus back: the status, settings.json, the state and the button",
+    "os": "linux",
+    "reason": "test/e2e/awake.spec.ts: waits for tool 'caffeinate', which is macOS only"
+  },
+  {
+    "name": "opens the setup guide first, over the view the link names, and the tour once it ends: setup’s last words, the LaunchAgent’s PATH, guide.json, the state and the page",
+    "os": "linux",
+    "reason": "test/e2e/guide.spec.ts: bulbboard setup writes a LaunchAgent plist, which only macOS has (Linux gets a systemd unit)"
+  },
+  {
+    "name": "says on the orchestrator’s line and a worker’s row that it started before this login, asks before Restart, offers none to a session under this login, and the server restarts each: the status, `claude stop`, the resume, the state and the page",
+    "os": "linux",
+    "reason": "test/e2e/repos.spec.ts: a session that outlived a login is found from the console login in who (src/outlived.ts), which macOS has"
+  },
+  {
+    "name": "lists the orchestrator in Calls for you with Restart, which the server runs at once: the status, `claude stop`, the resume, the state and the call gone",
+    "os": "linux",
+    "reason": "test/e2e/repos.spec.ts: a session that outlived a login is found from the console login in who (src/outlived.ts), which macOS has"
+  },
+  {
+    "name": "the switch removes and writes the LaunchAgent file and tells the app each time, Quit goes to the app alone, and launchctl is left alone: the status, the file, the state, the app’s messages and the group",
+    "os": "linux",
+    "reason": "test/e2e/settings.spec.ts: the LaunchAgent file and launchctl are macOS only (Linux gets a systemd unit)"
   }
 ]
