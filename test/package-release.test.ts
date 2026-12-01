@@ -5,10 +5,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import { type RunResult, type Runner, run } from '../src/run.ts';
-import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, youngDependencies } from '../scripts/package.ts';
+import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokePlan, youngDependencies } from '../scripts/package.ts';
 import { scratch } from './helpers.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -155,15 +156,41 @@ describe('npm run package: the published package is for macOS only', () => {
     return path.join(dir, 'package');
   };
 
-  it('adds "os": ["darwin"] to the tarball’s package.json and nothing else, and says the integrity and shasum of the tarball it leaves', async (t) => {
+  it('adds "os": ["darwin"] to the tarball’s package.json and nothing else, and reports the tarball that is left: its files, sizes, integrity and shasum, as npm pack reports them', async (t) => {
     const tarball = tarballOf(t);
     const out = await restrictToMac(tarball, run);
     assert.equal(typeof out, 'object', String(out));
+    const info = out as PackInfo;
     const root = unpack(t, tarball);
     assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')), { ...manifest, os: ['darwin'] });
     assert.equal(readFileSync(path.join(root, 'bin', 'bulbboard.mjs'), 'utf8'), '#!/usr/bin/env node\n');
+    // What the content and size gates read is the tarball that ships, not npm's report from before the edit.
     const bytes = readFileSync(tarball);
-    assert.deepEqual(out, { integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') });
+    assert.equal(info.filename, 'bulbboard-1.2.3.tgz');
+    assert.equal(info.size, bytes.length);
+    assert.equal(info.integrity, `sha512-${createHash('sha512').update(bytes).digest('base64')}`);
+    assert.equal(info.shasum, createHash('sha1').update(bytes).digest('hex'));
+    const listed = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).split('\n').filter((l) => l && !l.endsWith('/')).map((l) => l.replace(/^package\//, '')).sort();
+    assert.deepEqual(info.files.map((f) => f.path).sort(), listed);
+    assert.deepEqual(listed, ['bin/bulbboard.mjs', 'package.json']);
+  });
+
+  it('packs the same bytes whoever builds it and whenever: the archive is npm’s, with no user name and no file time of the builder', async (t) => {
+    const a = tarballOf(t);
+    const b = tarballOf(t);
+    // The second build differs the way two machines do: other file times.
+    const root = unpack(t, b);
+    const later = new Date('2031-01-01T00:00:00Z');
+    for (const file of ['package.json', 'bin/bulbboard.mjs']) utimesSync(path.join(root, file), later, later);
+    execFileSync('tar', ['-czf', b, '-C', path.dirname(root), 'package']);
+    await restrictToMac(a, run);
+    await restrictToMac(b, run);
+    const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+    assert.equal(sha(a), sha(b));
+    const listing = execFileSync('tar', ['-tvzf', a], { encoding: 'utf8' });
+    const user = userInfo().username;
+    assert.doesNotMatch(listing, new RegExp(`\\b${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`), 'no builder user name in the headers');
+    assert.match(listing, /1985/, 'npm’s fixed file time, not a real one');
   });
 
   it('says why when it cannot: no tarball, or a tarball without a package.json', async (t) => {
@@ -174,6 +201,22 @@ describe('npm run package: the published package is for macOS only', () => {
     const tarball = path.join(dir, 'x.tgz');
     execFileSync('tar', ['-czf', tarball, '-C', dir, 'package']);
     assert.match(String(await restrictToMac(tarball, run)), /no readable package\.json/);
+  });
+
+  it('installs and runs the tarball only where it can be installed: on a Mac; elsewhere the pack and the content checks stay, and it says so', () => {
+    const rows: Array<[boolean | undefined, NodeJS.Platform, boolean, RegExp | null]> = [
+      [undefined, 'darwin', true, null],
+      [undefined, 'linux', false, /smoke install skipped.*darwin-only.*macOS job/s],
+      [undefined, 'win32', false, /smoke install skipped/],
+      [false, 'darwin', false, null],
+      [true, 'linux', false, /smoke install skipped/],
+    ];
+    for (const [smoke, platform, runs, said] of rows) {
+      const plan = smokePlan(smoke, platform);
+      assert.equal(plan.run, runs, `${smoke} on ${platform}`);
+      if (said) assert.match(plan.skipped ?? '', said, `${smoke} on ${platform}`);
+      else assert.equal(plan.skipped, null, `${smoke} on ${platform}`);
+    }
   });
 
   it('refuses an unpacked package whose package.json lacks it', (t) => {

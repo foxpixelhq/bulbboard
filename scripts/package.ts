@@ -17,7 +17,7 @@
 // network. The real run (pack, install, serve) is test/package-smoke.check.ts, npm run test:package.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -378,8 +378,10 @@ export interface PackageOptions {
   now: Date;
   log: (line: string) => void;
   limits?: Limits;
-  /** false: no install and no server; for a test of the other steps. */
+  /** false: no install and no server; for a test of the other steps. Not on a system the package cannot be installed on (smokePlan). */
   smoke?: boolean;
+  /** The system the script runs on; process.platform when absent. */
+  platform?: NodeJS.Platform;
 }
 
 export type PackageResult =
@@ -390,9 +392,12 @@ export type PackageResult =
  * Makes the packed tarball's package.json say `"os": ["darwin"]`, so `npm install -g bulbboard` on another system
  * stops with npm's own EBADPLATFORM. The repo's package.json must not have it: npm checks `os` of the root package
  * as well, so `npm ci` of a clone on Linux (CI, contributors) would fail. The tarball is unpacked, edited and packed
- * again, so its integrity and shasum change: they are returned. A problem text when it cannot be done.
+ * again by `npm pack` itself (--ignore-scripts: the unpacked folder has no build to run, and its postpack would
+ * delete lib/), so the archive stays npm's: owner and file times fixed, the same bytes whoever packs it. What the
+ * second pack reports (files, sizes, integrity, shasum) is returned and is what the content and size checks read,
+ * so they judge the tarball that ships. A problem text when it cannot be done.
  */
-export async function restrictToMac(tarball: string, runner: Runner): Promise<{ integrity: string; shasum: string } | string> {
+export async function restrictToMac(tarball: string, runner: Runner): Promise<PackInfo | string> {
   const dir = mkdtempSync(path.join(tmpdir(), 'bulbboard-package-os-'));
   try {
     const untar = await runner('tar', ['-xzf', tarball, '-C', dir], { timeoutMs: 120_000 });
@@ -405,13 +410,33 @@ export async function restrictToMac(tarball: string, runner: Runner): Promise<{ 
       return 'the tarball has no readable package.json to add "os" to';
     }
     writeFileSync(file, `${JSON.stringify({ ...manifest, os: ['darwin'] }, null, 2)}\n`);
-    const tar = await runner('tar', ['-czf', tarball, '-C', dir, 'package'], { timeoutMs: 120_000 });
-    if (tar.code !== 0) return `tar could not pack the tarball again: ${tar.stderr.trim()}`;
-    const bytes = readFileSync(tarball);
-    return { integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') };
+    const out = path.join(dir, 'out');
+    mkdirSync(out);
+    const packed = await runner('npm', ['pack', path.join(dir, 'package'), '--json', '--ignore-scripts', '--pack-destination', out], { cwd: dir, timeoutMs: 120_000 });
+    if (packed.code !== 0) return `npm pack could not pack the tarball again: ${(packed.stderr || packed.stdout).trim().split('\n').slice(-6).join(' | ')}`;
+    let info: PackInfo;
+    try {
+      info = (JSON.parse(packed.stdout) as PackInfo[])[0]!;
+      if (!info?.filename || !Array.isArray(info.files)) throw new Error('no filename or files');
+    } catch (error) {
+      return `npm pack --json said something this script cannot read when it packed the tarball again (${(error as Error).message}): ${packed.stdout.trim().slice(0, 200)}`;
+    }
+    copyFileSync(path.join(out, info.filename), tarball);
+    return { ...info, filename: path.basename(tarball) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Whether step 5 (the tarball installed and run) happens. The package is darwin-only, so it cannot be installed
+ * anywhere else: there only the pack and the content checks run, and the skip is said. `smoke: false` is the
+ * caller's own choice and needs no word.
+ */
+export function smokePlan(smoke: boolean | undefined, platform: NodeJS.Platform): { run: boolean; skipped: string | null } {
+  if (smoke === false) return { run: false, skipped: null };
+  if (platform !== 'darwin') return { run: false, skipped: `smoke install skipped on ${platform}: the package is darwin-only, so it cannot be installed here. The macOS job installs and runs it; this one keeps the pack and the content checks.` };
+  return { run: true, skipped: null };
 }
 
 /** The package from the folder `dir` where the tarball was unpacked: its version, and the text files with a /Users/ path. */
@@ -457,13 +482,13 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     return refuse([`npm pack --json said something this script cannot read (${(error as Error).message}): ${packed.stdout.trim().slice(0, 200)}`]);
   }
   const tarball = path.join(o.outDir, info.filename);
-  // The published package, not the repo's, is for macOS only; its integrity is the one of the tarball as it stays.
+  // The published package, not the repo's, is for macOS only; what is checked from here on is the tarball as it stays.
   const restricted = await restrictToMac(tarball, o.run);
   if (typeof restricted === 'string') {
     rmSync(tarball, { force: true });
     return refuse([restricted]);
   }
-  info = { ...info, ...restricted };
+  info = restricted;
 
   // 3 and 4: all the problems at once, so one run shows everything to fix.
   const problems = checkContents(info, o.limits);
@@ -489,7 +514,12 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
 
   // 5
   const passed: string[] = [];
-  if (o.smoke !== false) {
+  const plan = smokePlan(o.smoke, o.platform ?? process.platform);
+  if (plan.skipped) {
+    warnings.push(plan.skipped);
+    o.log(plan.skipped);
+  }
+  if (plan.run) {
     const smoke = await smokeInstall(tarball, version, o.log);
     passed.push(...smoke.passed);
     if (smoke.problems.length) {
