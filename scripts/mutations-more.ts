@@ -377,6 +377,16 @@ export const MORE: Mutation[] = [
     ['gone-enotdir', 'a file below a plain file reads as one that could not be read', "['ENOENT', 'ENOTDIR'].includes", "['ENOENT'].includes"],
     ['gone-any', 'a file that could not be read reads as one that is not there', "    return nothingThere(err) ? { hash: '-' } : { err };\n  }\n}\n\n/**\n * A file's content", "    return { hash: '-' };\n  }\n}\n\n/**\n * A file's content"],
   ]),
+  // What passes the config guard without the person (src/configCopy.ts): each rule that keeps anything else held.
+  ...forModule('src/configCopy.ts', ['test/config-copy.test.ts', 'test/config-watch.test.ts'], [
+    ['official-only', 'an update of a plugin from any marketplace passes', 'market !== OFFICIAL_MARKETPLACE ||', ''],
+    ['install-path-own-folder', 'a plugin loaded from outside its cache folder passes', 'path.dirname(where) === cache &&', ''],
+    ['synced-plain', 'a link or an unreadable entry under synced/ passes', "changed.every((p) => p.startsWith('synced/') && plain(after[p]) && known(p))", "changed.every((p) => p.startsWith('synced/') && known(p))"],
+    ['synced-known', 'a new skill under synced/ passes', "changed.every((p) => p.startsWith('synced/') && plain(after[p]) && known(p))", "changed.every((p) => p.startsWith('synced/') && plain(after[p]))"],
+    ['model-effort-only', 'any key in modelSettings passes as a model switch', '        delete (settings as Record<string, unknown>).effortLevel;\n', '        for (const k of Object.keys(settings)) delete (settings as Record<string, unknown>)[k];\n'],
+    ['secret-env', 'an env value is kept and shown as it is', "new Set(['env', 'headers'])", "new Set(['headers'])"],
+    ['secret-whole-hash', 'two secrets compare equal by a prefix of their hash', ".update(value).digest('hex')}›`;", ".update(value).digest('hex').slice(0, 4)}›`;"],
+  ]),
   ...forModule('src/workerSettings.ts', ['test/worker-settings.test.ts', 'test/guardrails-start.test.ts'], [
     ['sync-allow', 'a worker gets no allow rule for sync-main', ', allow: [SYNC_MAIN_RULE], deny: [...WORKER_DENY] }', ', deny: [...WORKER_DENY] }'],
     ['sync-rule', 'the allow rule takes any arguments', "'Bash(bulbboard sync-main)'", "'Bash(bulbboard sync-main:*)'"],

@@ -16,6 +16,10 @@ export interface HealthTile {
   passing?: true;
   /** The word beside the title when the tone's own (failed, needs you) does not say what the person does. */
   word?: string;
+  /** Lines Health shows folded under the cause, as they are (what changed in Claude Code's configuration, src/configWatch.ts). */
+  details?: string[];
+  /** A tile that only informs: Health shows it, the lamp and the count do not count it. */
+  informational?: true;
 }
 
 /**
