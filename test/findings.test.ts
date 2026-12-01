@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { EVIDENCE_PREVIEW, type Finding, FindingsReader, findingsOfRepo, parseFinding, readFinding, readFindings, setFindingStatus } from '../src/findings.ts';
+import { EVIDENCE_PREVIEW, type Finding, FindingsReader, findingsOfRepo, isOpenFinding, parseFinding, readFinding, readFindings, setFindingStatus } from '../src/findings.ts';
 import { findOrchestrator, instructions } from '../src/orchestrator.ts';
 import { SETTINGS } from '../src/settings.ts';
 import type { PackageChecker } from '../src/sources/packages.ts';
@@ -54,6 +54,14 @@ describe('findings', () => {
     ]);
   });
 
+  it('takes the statuses of other tools: a ticketed finding is read, and closed like a done one', async () => {
+    const dir = folder({ 'a.json': { ...good, status: 'ticketed' }, 'b.json': { ...good, place: 'x.ts:1', status: 'new' } });
+    const { findings, invalid } = await readFindings(dir);
+    assert.deepEqual(invalid, []);
+    assert.deepEqual(findings.map((f) => [f.file, f.status, isOpenFinding(f)]), [['a.json', 'ticketed', false], ['b.json', 'new', true]]);
+    assert.equal(await setFindingStatus(dir, 'a.json', 'ticketed'), null);
+  });
+
   it('marks findings about the same place as duplicates', async () => {
     const dir = folder({
       'a.json': good,
@@ -85,7 +93,7 @@ describe('findings', () => {
     assert.deepEqual(readdirSync(dir), ['a.json']);
 
     assert.match(String(await setFindingStatus(dir, '../a.json', 'accepted')), /not a finding file name/);
-    assert.match(String(await setFindingStatus(dir, 'a.json', 'ticketed')), /Status must be one of/);
+    assert.match(String(await setFindingStatus(dir, 'a.json', 'archived')), /Status must be one of/);
     assert.match(String(await setFindingStatus(dir, 'gone.json', 'dropped')), /no longer exists/);
   });
 

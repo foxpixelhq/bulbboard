@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { TEST_HOME_ENV } from '../src/notify.ts';
 import type { Session } from '../src/parsers/agents.ts';
 import type { Pty, PtyFactory } from '../src/pty.ts';
-import type { RunResult } from '../src/run.ts';
+import type { RunResult, Runner } from '../src/run.ts';
 import type { SessionsAnswer } from '../src/state.ts';
 import { type Write, writeAtomically } from '../src/store.ts';
 import { checkoutModulesDir, xtermModuleDirs } from '../src/modulesDir.ts';
@@ -175,6 +175,12 @@ function removeScratch(dir: string): void {
  * a before() hook, at the top of a file or in a helper that has no context at hand. Never left behind, but
  * for one case: a file that throws while it loads ends without an 'exit' event, so make them in before().
  */
+/**
+ * `runner` for a test that runs the real `npm`: npm turns on Node's compile cache, which writes `node-compile-cache` into
+ * the temp folder, and the unit gate fails a test that leaves anything there (scripts/test.ts). Told not to, it leaves nothing.
+ */
+export const withoutCompileCache = (runner: Runner): Runner => (command, args, options) => runner(command, args, { ...options, env: { ...options.env, NODE_DISABLE_COMPILE_CACHE: '1' } });
+
 export function scratch(t: { after(fn: () => void): void } | null, prefix: string): string {
   return removedLater(mkdtempSync(path.join(tmpdir(), `bulbboard-${prefix}-`)), t);
 }

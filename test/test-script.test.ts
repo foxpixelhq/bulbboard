@@ -257,11 +257,11 @@ describe('npm test', () => {
         }
       });
 
-      it('the repo list: valid, empty on macOS, the fourteen macOS-only tests on Linux, each name a test that exists', () => {
+      it('the repo list: valid, empty on macOS, the nineteen macOS-only tests on Linux, each name a test that exists', () => {
         const allowed = loadAllowedSkips(ALLOWED_SKIPS_FILE);
         assert.deepEqual(allowed.filter((a) => a.os === 'darwin'), [], 'on macOS the gate allows no skip');
         assert.ok(allowed.every((a) => ['darwin', 'linux', 'win32'].includes(a.os)), 'os is a process.platform value');
-        assert.equal(allowed.filter((a) => a.os === 'linux').length, 14);
+        assert.equal(allowed.filter((a) => a.os === 'linux').length, 19);
         const { unit, e2e } = testFiles();
         const sources = [...unit, ...e2e].map((f) => readFileSync(f, 'utf8')).join('\n');
         // Exactly once: the gate matches by name alone (the reporter prints no file), so a second test with

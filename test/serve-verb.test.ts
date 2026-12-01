@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { scratch } from './helpers.ts';
 
@@ -23,11 +23,51 @@ function clone(): string {
   return dir;
 }
 
-/** Runs the bin of `root` as Node `version` (process.versions.node faked by a preload). */
-function run(root: string, args: string[], version?: string) {
-  const preload = version ? ['--import', `data:text/javascript,Object.defineProperty(process.versions,'node',{value:'${version}'})`] : [];
+/** The same as `clone`, but as the npm package ships: lib/main.js, no src/. */
+function installed(os: string[] | null = ['darwin']): string {
+  const dir = clone();
+  // As scripts/package.ts publishes it: the package.json of the repo plus "os".
+  if (os) writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, os }));
+  rmSync(path.join(dir, 'src'), { recursive: true });
+  mkdirSync(path.join(dir, 'lib'));
+  writeFileSync(path.join(dir, 'lib', 'main.js'), "console.log('main ran with', process.argv.slice(2).join(' '));\n");
+  return dir;
+}
+
+/** Runs the bin of `root` as Node `version` on `platform` (process.versions.node and process.platform faked by a preload). */
+function run(root: string, args: string[], version?: string, platform?: string) {
+  const preload = [
+    ...(version ? ['--import', `data:text/javascript,Object.defineProperty(process.versions,'node',{value:'${version}'})`] : []),
+    ...(platform ? ['--import', `data:text/javascript,Object.defineProperty(process,'platform',{value:'${platform}'})`] : []),
+  ];
   return spawnSync(process.execPath, [...preload, path.join(root, 'bin', 'bulbboard.mjs'), ...args], { cwd: root, encoding: 'utf8', timeout: 30_000, env: { PATH: process.env.PATH ?? '' } });
 }
+
+describe('the system check at the top of bin/bulbboard.mjs', () => {
+  it('stops a package whose package.json says "os": ["darwin"] on a system that is not macOS, for every command, and lets a Mac and a clone (CI, contributors; its package.json has no "os") through, on any system', () => {
+    const rows: Array<[string, () => string, string[], string, number, RegExp]> = [
+      ['package on Linux', installed, ['serve'], 'linux', 1, /runs on macOS only, and this is linux.*Linux is for CI and contributors/s],
+      ['package on Linux, another command', installed, ['url'], 'linux', 1, /runs on macOS only/],
+      ['package on Windows', installed, ['serve'], 'win32', 1, /runs on macOS only, and this is win32/],
+      ['package on a Mac', installed, ['serve'], 'darwin', 0, /^$/],
+      ['package that names linux too', () => installed(['darwin', 'linux']), ['serve'], 'linux', 0, /^$/],
+      ['package folder without "os" in its package.json (lib/, no src/), as the repo has it', () => installed(null), ['serve'], 'linux', 0, /^$/],
+      ['clone on Linux', clone, ['serve'], 'linux', 0, /^$/],
+      ['clone built once (lib/ beside src/) on Linux', () => {
+        const dir = clone();
+        mkdirSync(path.join(dir, 'lib'));
+        writeFileSync(path.join(dir, 'lib', 'main.js'), '');
+        return dir;
+      }, ['serve'], 'linux', 0, /^$/],
+    ];
+    for (const [what, make, args, platform, status, said] of rows) {
+      const r = run(make(), args, undefined, platform);
+      assert.equal(r.status, status, `${what}: ${r.stderr}`);
+      assert.match(r.stderr, said, what);
+      assert.equal(/main ran/.test(r.stdout), status === 0, `${what}: main ${status === 0 ? 'ran' : 'did not run'}`);
+    }
+  });
+});
 
 describe('the Node check at the top of bin/bulbboard.mjs', () => {
   it('stops Node 24.2.0 with exit 1 and a message that names the floor and the version, before main.ts', () => {

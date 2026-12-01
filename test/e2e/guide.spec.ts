@@ -250,6 +250,8 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
 const CLI_SCRIPT = fileURLToPath(new URL('../../bin/bulbboard.mjs', import.meta.url));
 
 ownServerTest.describe('the first start after bulbboard setup (the documented install: setup, then the page)', () => {
+  // setup writes a LaunchAgent plist and the test reads it: macOS (Linux gets a systemd unit). On test/allowed-skips.json for linux.
+  ownServerTest.skip(process.platform !== 'darwin', 'setup writes a LaunchAgent plist, which only macOS has');
   ownServerTest.use({
     viewport: { width: 1440, height: 900 },
     // A home that never saw the page: no guide.json; setup writes the rest (settings.json is there, as setup leaves it).

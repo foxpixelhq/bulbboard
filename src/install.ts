@@ -10,7 +10,7 @@ import { copySkill, copyState } from './skillCopy.ts';
 import { type InstallInfo, installInfo, installPrefix } from './installKind.ts';
 import { FOLDER_ADVICE, folderKind, proposeRoots, readFolderRisks, riskNote } from './macAccess.ts';
 import { SWIFTC_ADVICE, appBundle, appState, buildApp, builtFrom, findSwiftc, removeApp } from './macApp.ts';
-import { appPaths } from './paths.ts';
+import { DEFAULT_FINDINGS_DIR, appPaths } from './paths.ts';
 import { isRecord } from './parsers/errors.ts';
 import { SETTINGS } from './settings.ts';
 import { launchAgentPlist as darwinLaunchAgentPlist } from './platform/darwin.ts';
@@ -73,7 +73,37 @@ export interface InstallOptions {
    * and start it again from the new file. The page leaves it running, as it is the page's own server.
    */
   restartLogin?: boolean;
+  /**
+   * What to do with a findings folder another tool filled (foreignFindings): 'adopt' reads it, 'own' (also when absent) saves
+   * a folder of Bulbboard's own as the Findings folder setting. It only matters while the settings file is created.
+   */
+  findings?: 'adopt' | 'own';
 }
+
+/** A findings folder that holds files Bulbboard did not create: `dir` as `~/…`, `count` of its files. */
+export interface ForeignFindings {
+  dir: string;
+  count: number;
+}
+
+/**
+ * The default findings folder when it already holds files and this is the first setup (no settings file yet, so
+ * nobody chose a folder and Bulbboard wrote nothing there): another tool's park-finding skill made them.
+ * Null on any later run: the Findings folder was settled then.
+ */
+export async function foreignFindings(ctx: InstallContext): Promise<ForeignFindings | null> {
+  if ((await readText(appPaths(ctx.env).settings)) !== null) return null;
+  const dir = expandIn(ctx.home, DEFAULT_FINDINGS_DIR);
+  try {
+    const count = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && !e.name.startsWith('.')).length;
+    return count > 0 ? { dir: tildeIn(ctx.home, dir), count } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A line of CLAUDE.md that already says where findings go: a park-finding skill of the user's own, or a findings inbox. */
+export const FINDINGS_RULE = /park[-_ ]?finding|findings inbox/i;
 
 /** The real machine: used by `npm run setup` and by the setup guide on the page. */
 export async function installContext(projectRoot: string, env: NodeJS.ProcessEnv = process.env): Promise<InstallContext> {
@@ -594,9 +624,21 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     const initial: Record<string, unknown> = {};
     if (roots.length) initial.roots = roots.map((p) => tildeIn(ctx.home, p));
     if (ctx.gitName && SETTINGS.operatorName.pattern.test(ctx.gitName)) initial.operatorName = ctx.gitName;
+    // A findings folder another tool filled is not ours to show as new findings or to change: its own folder, unless adopted.
+    const foreign = await foreignFindings(ctx);
+    let findingsNote = '';
+    if (foreign) {
+      const files = `${foreign.count} file${foreign.count === 1 ? '' : 's'}`;
+      if (options.findings === 'adopt') {
+        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create; Bulbboard adopts it and shows them in the inbox.`;
+      } else {
+        initial.findingsDir = tildeIn(ctx.home, path.join(app.dir, 'findings'));
+        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create, so Bulbboard uses its own folder ${initial.findingsDir} and leaves yours alone (rerun setup with --adopt-findings to read yours instead).`;
+      }
+    }
     steps.push({
       id: 'settings', label: 'Settings',
-      detail: `Create ${app.settings} with ${Object.keys(initial).length ? JSON.stringify(initial) : 'the defaults'}. Change them on the page later.${await folderWarning(ctx, roots)}`,
+      detail: `Create ${app.settings} with ${Object.keys(initial).length ? JSON.stringify(initial) : 'the defaults'}. Change them on the page later.${findingsNote}${await folderWarning(ctx, roots)}`,
       apply: () => writeAtomically(app.settings, `${JSON.stringify(initial, null, 2)}\n`, 0o600),
     });
   } else {
@@ -627,10 +669,16 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
             : step(`${park.state === 'none' ? 'Copy' : 'Update'} ${PARK_FINDING} to ${park.target}.`, () => copyIfStillOurs(park)),
     );
     const memory = (await readText(claude.claudeMd)) ?? '';
+    const own = memory.split('\n').find((line) => FINDINGS_RULE.test(line));
     steps.push(
       memory.includes(PARK_FINDING)
         ? { id: 'claude-md', label: 'CLAUDE.md', detail: `${claude.claudeMd} already mentions ${PARK_FINDING}.` }
-        : parkOff
+        : own !== undefined
+          ? {
+              id: 'claude-md', label: 'CLAUDE.md',
+              detail: `${claude.claudeMd} already has a findings or park rule of your own, so it is kept and no second rule is added: "${own.trim().slice(0, 80)}${own.trim().length > 80 ? '…' : ''}"`,
+            }
+          : parkOff
           ? { id: 'claude-md', label: 'CLAUDE.md', detail: `${PARK_FINDING} is turned off, so no line about it is added to CLAUDE.md.` }
           : {
               id: 'claude-md', label: 'CLAUDE.md',

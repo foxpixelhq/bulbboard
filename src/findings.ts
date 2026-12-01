@@ -6,7 +6,8 @@ import { serialPer } from './serial.ts';
 import { type Write, writeAtomically } from './store.ts';
 
 export const FINDING_TYPES = ['bug', 'ux', 'security', 'test-gap', 'tech-debt'] as const;
-export const FINDING_STATUSES = ['new', 'proposed', 'accepted', 'dropped', 'done'] as const;
+/** 'ticketed' is what other tools write for a finding they turned into a ticket: closed here, like done. */
+export const FINDING_STATUSES = ['new', 'proposed', 'accepted', 'dropped', 'done', 'ticketed'] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 export type FindingStatus = (typeof FINDING_STATUSES)[number];
 

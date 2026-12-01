@@ -63,7 +63,7 @@ import { readSteps } from './sessionSteps.ts';
 import { SettingsStore, autoRestartOn, updateChecksOn } from './settings.ts';
 import { type SetupReport, readSetup, setupIntervalMs } from './setup.ts';
 import { BackgroundService, claudeProblem, fetchMcp, fetchSessions } from './sources/claude.ts';
-import { PackageChecker } from './sources/packages.ts';
+import { PackageChecker, ownNpmRegistry } from './sources/packages.ts';
 import { Demand, Poller } from './sources/poller.ts';
 import { type Repo, RepoScanner } from './sources/repos.ts';
 import {
@@ -119,6 +119,10 @@ import { INBOX_PATH, type NotificationsSeen, seenAfter } from './appChannel.ts';
 import { AppWatch } from './macApp.ts';
 import { childEnv } from './sessionEnv.ts';
 import { clearWait, readWaits } from './waits.ts';
+import { LOG_CAP_BYTES, LOG_CHECK_MS, installCrashHandlers, keepLogTrimmed, log, trimLog } from './log.ts';
+
+// A rejection or an exception nothing caught ends the server with its reason and a time in server.log.
+installCrashHandlers();
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The CLI file the orchestrator's SessionStart hook runs, and the settings that carry the hook (src/anchorHook.ts). */
@@ -133,6 +137,11 @@ const home = homedir();
  */
 const dataDir = appDirChoice();
 const paths = appPathsIn(dataDir.dir);
+// Before anything else is said: a server.log over its cap is kept aside as server.log.1 and starts again (src/log.ts).
+const trimmedLog = await trimLog(path.join(paths.dir, 'server.log'));
+if (trimmedLog !== null) log('server', `server.log was ${trimmedLog} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server.log.1, and this is a new one.`);
+// A server that runs for weeks looks again (the timer does not keep the process alive).
+keepLogTrimmed(path.join(paths.dir, 'server.log'), LOG_CHECK_MS, (size) => log('server', `server.log was ${size} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server.log.1, and this is a new one.`));
 /** The law-research sandbox on the installed Claude Code: proved once by itself on each new version, before its first round. */
 const lawSandbox = new SandboxProof({ file: paths.lawProof, version: () => installedClaudeVersion(run), check: () => runLawCheck({ run }) });
 /** Opening the page, notifications and start at login on this operating system (src/platform/). */
@@ -152,7 +161,7 @@ const guideAuto = (): boolean => firstStart && guide.status === null;
 const settings = await SettingsStore.load(paths.settings);
 let token = await loadToken(paths.token);
 // The token and the logs rely on these modes; a folder made earlier, or a log launchd made, may be looser.
-await keepPrivate(paths.dir, ['token', 'server.log', 'app-server.log']);
+await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log']);
 const port = settings.get('port');
 for (const problem of settings.report().problems) console.warn(problem);
 
@@ -179,6 +188,8 @@ const packages = new PackageChecker({
   cacheFile: path.join(paths.cache, 'packages.json'),
   ...TIMING.packages,
   ignore: (repoPath) => hiddenRepos.has(repoPath),
+  // The registry your own npm uses outside any repo (a private one included), found once per start; a repo's .npmrc has no say.
+  registry: () => ownNpmRegistry(run, home),
 });
 await packages.load();
 

@@ -32,7 +32,7 @@ import os, { tmpdir } from 'node:os';
 import path from 'node:path';
 import { GROUPS, byGroup, ciSet } from './browser-tests.ts';
 import { makeScratch } from './isolated-env.ts';
-import { testEnv, testFiles, nodeArgs, main as fullSuite, type Group } from './test.ts';
+import { type AllowedSkip, loadAllowedSkips, skippedTests, testEnv, testFiles, nodeArgs, main as fullSuite, type Group } from './test.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SOURCE = /\.(ts|mjs|js|json)$/;
@@ -240,12 +240,14 @@ export interface RunResult {
   ok: boolean;
   /** The failures of the run, short. */
   detail: string;
+  /** Skipped tests that are not on the allowed skips of this OS (test/allowed-skips.json), or that the reporter did not name. */
+  refusedSkips: number;
 }
 
 const total = (output: string, name: string): number => Number([...output.matchAll(new RegExp(`^ℹ ${name} (\\d+)$`, 'gm'))].at(-1)?.[1] ?? 0);
 
 /** One run of `files`: the unit files, the page files one at a time, then the Playwright specs, in a temp folder and HOME of their own, niced. */
-async function oneRun(name: string, files: Record<Group, string[]>, logDir: string): Promise<RunResult> {
+async function oneRun(name: string, files: Record<Group, string[]>, logDir: string, allowedHere: readonly string[] = []): Promise<RunResult> {
   const started = Date.now();
   const tmp = mkdtempSync(path.join(tmpdir(), 'bulbboard-diff-run-'));
   const scratch = makeScratch('bulbboard-diff-home-');
@@ -290,7 +292,10 @@ async function oneRun(name: string, files: Record<Group, string[]>, logDir: stri
   }
   rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
-  return { name, pass, fail, skipped, ms: Date.now() - started, ok, detail: detail.trim() };
+  // A skip the reporter named and test/allowed-skips.json allows on this OS is fine in a gate run; one it did not name cannot be on the list.
+  const named = skippedTests(whole);
+  const refusedSkips = named.filter((s) => !allowedHere.includes(s.name)).length + Math.max(0, skipped - named.length);
+  return { name, pass, fail, skipped, ms: Date.now() - started, ok, detail: detail.trim(), refusedSkips };
 }
 
 export const summaryLine = (r: RunResult): string => `${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.pass} passed, ${r.fail} failed, ${r.skipped} skipped in ${(r.ms / 1000).toFixed(1)}s`;
@@ -308,6 +313,9 @@ export interface DiffOptions {
   logDir?: string;
   /** The timer of the time limit of mutation-check --dry; a test fires it by hand. */
   dryTimer?: Timer;
+  /** The skips a gate run lets pass (default: test/allowed-skips.json) and the OS they are read for (default: this one). */
+  allowedSkips?: AllowedSkip[];
+  os?: string;
 }
 
 /** The whole `npm run test:diff`: returns the exit code. */
@@ -371,10 +379,12 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
   const nParallel = options.parallel ?? (once ? 0 : 3);
   // A gate run (CI set) with --once has no other run to catch what a skip hides: a skipped test fails it, as in npm test.
   const strict = once && ciSet(process.env);
+  // The skips test/allowed-skips.json lets a gate run pass on this OS (a macOS-only page test on Linux), as npm test does.
+  const allowedHere = (options.allowedSkips ?? (strict ? loadAllowedSkips() : [])).filter((a) => a.os === (options.os ?? process.platform)).map((a) => a.name);
   const run = async (name: string, files: Record<Group, string[]>): Promise<RunResult> => {
-    const r = await oneRun(name, files, logDir);
-    if (!strict || !r.skipped) return r;
-    return { ...r, ok: false, detail: `${r.detail}\n${r.skipped} skipped: a gate run needs every test to run`.trim() };
+    const r = await oneRun(name, files, logDir, allowedHere);
+    if (!strict || !r.refusedSkips) return r;
+    return { ...r, ok: false, detail: `${r.detail}\n${r.skipped} skipped: a gate run needs every test to run (${r.refusedSkips} not on test/allowed-skips.json for this system)`.trim() };
   };
   const results: RunResult[] = [];
   const seconds = (from: number) => `${((Date.now() - from) / 1000).toFixed(1)}s`;
@@ -400,7 +410,7 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
   }
   if (dry) {
     write(`${dry.ok ? 'ok  ' : 'FAIL'} mutation-check --dry: ${dry.line}\n`);
-    results.push({ name: 'mutation-check --dry', pass: dry.ok ? 1 : 0, fail: dry.ok ? 0 : 1, skipped: 0, ms: 0, ok: dry.ok, detail: dry.ok ? '' : dry.output.trim() });
+    results.push({ name: 'mutation-check --dry', pass: dry.ok ? 1 : 0, fail: dry.ok ? 0 : 1, skipped: 0, ms: 0, ok: dry.ok, detail: dry.ok ? '' : dry.output.trim(), refusedSkips: 0 });
   }
   for (const r of results) if (!r.ok && r.detail) write(`# ${r.name} failures:\n${r.detail.split('\n').map((l) => `#   ${l}`).join('\n')}\n`);
   const bad = results.filter((r) => !r.ok).length;
