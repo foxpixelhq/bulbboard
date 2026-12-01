@@ -84,10 +84,16 @@ export const IO: Mutation[] = [
     ['running-open', 'the page always opens when already running', "open: options.argv.includes('--open') }", 'open: true }'],
     ['guard-cache', 'the listener check runs for every call', 'problem: () => (answer ??= listenerProblem(port, run, timeoutMs, undefined, undefined, options)),', 'problem: () => listenerProblem(port, run, timeoutMs, undefined, undefined, options),'],
     ['guard-forget', 'forget() does not forget', '    forget: () => {\n      answer = null;\n    },', '    forget: () => {},'],
-    ['answers-listener', 'the token is sent without checking who listens', "  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }))) return false;\n", ""],
+    ['answers-listener', 'the token is sent without checking who listens', "  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }, options.ownerPauseMs))) return false;\n", ""],
     ['answers-token', 'the token is not sent', '      headers: { authorization: `Bearer ${token}` },\n', ''],
     ['answers-status', 'an error status counts as Bulbboard answering', '    if (res.status !== 200) return false;\n', ''],
     ['answers-body', 'any JSON object counts as Bulbboard answering', 'return isRecord(body) && Array.isArray(body.sessions);', 'return isRecord(body);'],
+  ]),
+  // The server's PATH, the command that sets it, and the login shell of the systemd unit, which setup's check for claude shares (loginShellFor).
+  ...forModule('src/serverPath.ts', ['test/platform-linux.test.ts', 'test/install.test.ts'], [
+    ['posix-shell', 'fish runs a POSIX command', 'POSIX_SHELLS.has(path.basename(env.SHELL))', 'true'],
+    ['claude-first', "a node folder that holds another claude wins over the user's", '[programs.claude, programs.node]', '[programs.node, programs.claude]'],
+    ['path-export', 'the login item keeps the PATH path_helper and .zprofile left', "(recorded ? `PATH='${shellInner(recorded)}'; export PATH; ` : '')", "''"],
   ]),
   ...forModule('src/platform/linux.ts', ['test/platform-linux.test.ts', 'test/keep-awake-linux.test.ts'], [
     ['wsl-env', 'WSL_DISTRO_NAME does not mark WSL', 'Boolean(deps.env.WSL_DISTRO_NAME) || /microsoft', '/microsoft'],
@@ -102,7 +108,6 @@ export const IO: Mutation[] = [
     ['notify-code', 'a failed notify-send reads as sent', 'result.code === 0 ? { sent: true }', 'true ? { sent: true }'],
     ['escape-percent', 'a % in a path becomes a systemd specifier', ".replaceAll('%', '%%').replaceAll('$', '$$$$')", ".replaceAll('$', '$$$$')"],
     ['escape-dollar', 'a $ in a path is expanded by systemd', ".replaceAll('$', '$$$$')}\"", '}"'],
-    ['posix-shell', 'fish runs a POSIX command', 'POSIX_SHELLS.has(path.basename(target.env.SHELL))', 'true'],
     ['moved-node', 'a moved node restarts forever', "    'RestartPreventExitStatus=78',\n", ''],
     ['enable-quiet', 'the settings switch starts a second server', "(await problem(['enable', UNIT]))", "(await problem(['enable', '--now', UNIT]))"],
     ['status-link', 'a unit that is not enabled reads as on', 'deps.exists(file) && deps.exists(wantsOf(UNIT))', 'deps.exists(file)'],

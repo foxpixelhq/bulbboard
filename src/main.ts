@@ -140,8 +140,12 @@ const lawSandbox = new SandboxProof({ file: paths.lawProof, version: () => insta
 const platform = platformFor(process.platform, isTestHome() ? testHomeDeps(paths.dir) : {});
 if (isTestHome()) console.log(`Running as a test home: notices are written to ${path.join(paths.dir, NOTICE_LOG)} and shown nowhere.`);
 const exists = (file: string) => access(file).then(() => true, () => false);
-/** A first start: nothing set up yet, so the page opens the setup guide by itself. */
-const firstStart = !(await exists(paths.settings)) && !(await exists(paths.guide));
+/**
+ * A first start: the page has never been through the setup guide (no guide.json), so it opens the guide by
+ * itself and the tour follows. Decided by guide.json alone: `bulbboard setup` writes settings.json before
+ * the server's first start, and the guide and the tour must still come first then.
+ */
+const firstStart = !(await exists(paths.guide));
 let guide: GuideFile = await readGuide(paths.guide);
 /** The setup guide opens by itself: a first start, until it was finished or skipped. */
 const guideAuto = (): boolean => firstStart && guide.status === null;

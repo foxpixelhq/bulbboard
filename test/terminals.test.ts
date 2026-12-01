@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import { Scrollback, TerminalManager } from '../src/terminals.ts';
+import { EARLY_EXIT_MS, Scrollback, TerminalManager } from '../src/terminals.ts';
 import { fakePtys } from './helpers.ts';
 
 /** Enough of a ws socket for the manager: send, close, bufferedAmount, and message/close events. */
@@ -167,6 +167,29 @@ describe('TerminalManager', () => {
     assert.match(result.error, /posix_spawnp failed/);
     assert.deepEqual(manager.list(), []);
     assert.deepEqual(changes, [], 'nothing changed, so nothing to save');
+  });
+
+  it('logs a terminal that ended with an error within 2 s of its start, with its command, folder, code and last output; not one that ended with 0, or later', () => {
+    const ptys = fakePtys();
+    const logged: string[] = [];
+    let now = 1_000_000;
+    const manager = new TerminalManager({ spawn: ptys.spawn, max: () => 9, home: '/h', log: (line) => void logged.push(line), now: () => now });
+    const ends: Array<[string, Parameters<TerminalManager['open']>[0], number, number, number]> = [
+      ['sign in, failed at once', { kind: 'auth', label: 'Sign in' }, 127, EARLY_EXIT_MS - 1, 1],
+      ['a new session, ended well at once', { kind: 'claude', cwd: '/code/app', label: 'app' }, 0, 10, 1],
+      ['an attach that failed after a while', { kind: 'attach', target: 'aaaaaaa1', label: 'w1' }, 1, EARLY_EXIT_MS, 1],
+      ['a new session, failed at once', { kind: 'claude', cwd: '/code/app', label: 'app' }, 2, 0, 2],
+    ];
+    for (const [what, spec, code, ranMs, count] of ends) {
+      manager.open(spec);
+      const pty = ptys.spawned.at(-1)!;
+      pty.emit('\x1b[31mError:\x1b[0m cannot\r\nconnect\x07');
+      now += ranMs;
+      pty.exit(code);
+      assert.equal(logged.length, count, what);
+    }
+    assert.match(logged[0]!, /^The terminal for Sign in \(claude auth login, in \/h\) ended with exit code 127 1999 ms after it started\. PATH: .*\. Its last output: Error: cannot connect$/);
+    assert.match(logged[1]!, /^The terminal for app \(claude, in \/code\/app\) ended with exit code 2 0 ms after it started\./);
   });
 
   describe('ended terminals', () => {

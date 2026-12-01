@@ -78,6 +78,8 @@ export interface LoginTarget {
   projectRoot: string;
   /** The node to save (installInfo().node, stableNode of the one that ran setup), by absolute path: a login shell may not find it. */
   node: string;
+  /** The PATH the server gets (src/serverPath.ts serverPath): claude's folder first. Absent: whatever the login shell sets. */
+  path?: string | null;
   env: NodeJS.ProcessEnv;
 }
 

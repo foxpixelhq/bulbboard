@@ -1,23 +1,25 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { BACKLOG_CLEANUP, BACKUP_SUFFIX, CLI, CLI_FILE, COUNCIL_ANALYSIS, COUNCIL_REVIEW, PARK_FINDING, cliFile } from './brand.ts';
+import { BACKLOG_CLEANUP, BACKUP_SUFFIX, CLI, CLI_FILE, COUNCIL_ANALYSIS, COUNCIL_REVIEW, NAME, PARK_FINDING, cliFile } from './brand.ts';
 import { readTurnedOff } from './builtinSkills.ts';
 import { copySkill, copyState } from './skillCopy.ts';
-import { type InstallInfo, installInfo } from './installKind.ts';
+import { type InstallInfo, installInfo, installPrefix } from './installKind.ts';
 import { FOLDER_ADVICE, folderKind, proposeRoots, readFolderRisks, riskNote } from './macAccess.ts';
 import { SWIFTC_ADVICE, appBundle, appState, buildApp, builtFrom, findSwiftc, removeApp } from './macApp.ts';
 import { appPaths } from './paths.ts';
 import { isRecord } from './parsers/errors.ts';
 import { SETTINGS } from './settings.ts';
 import { launchAgentPlist as darwinLaunchAgentPlist } from './platform/darwin.ts';
-import { type Platform, platformFor } from './platform/index.ts';
+import { type Platform, platformFor, whichIn } from './platform/index.ts';
 import { LSOF_FIXED, lsofPath } from './platform/listenerOwner.ts';
 import type { LoginTarget, StartAtLogin } from './platform/types.ts';
 import type { Runner } from './run.ts';
+import { serverPath } from './serverPath.ts';
+import { shellInner } from './shellQuote.ts';
 import { setupPaths } from './setup.ts';
 import { writeAtomically } from './store.ts';
 import { ownFolderTrust } from './trust.ts';
@@ -145,8 +147,6 @@ const GUARDRAIL_HEAD = '- When the user corrects a mistake you could make again,
 const GUARDRAIL_WORD = 'guardrail';
 const GUARDRAIL_TAIL = ` guardrail "<what went wrong>" --rule "<what to do instead>" (add --repo <repo> when it only applies there).`;
 
-/** `p` as it sits inside single quotes in a shell command. */
-const shellInner = (p: string) => p.replaceAll("'", "'\\''");
 
 /** `'<node>' '<script>'`: the form every command Bulbboard writes outside the package takes. */
 const quotedPair = (cli: CliPair) => `'${shellInner(cli.node)}' '${shellInner(cli.script)}'`;
@@ -351,17 +351,61 @@ function inBulbboardPackage(file: string): boolean {
   }
 }
 
+/** The first lines of the command setup writes in ~/.local/bin; a file without them is somebody else's. */
+const WRAPPER_HEAD = `#!/bin/sh\n# ${NAME}'s command, written by ${CLI} setup: it runs the Node setup recorded, whichever node is first on PATH.\n`;
+
 /**
- * Whether `existing`, where the command link points, is Bulbboard's: the CLI to save, or a CLI of ours
- * that is gone (the clone moved, brew upgraded), or one in another existing Bulbboard package (a clone that
- * is now a brew install: the link is moved, not left behind). A CLI file in a folder that has no Bulbboard
- * package.json is somebody else's.
+ * The command in ~/.local/bin: a small sh script that runs `cli.node` with `cli.script`. A link to
+ * bin/bulbboard.mjs (what setup wrote before) runs `#!/usr/bin/env node`, the first node on PATH, which
+ * a version manager's older default makes too old; this one runs the node setup recorded.
  */
-function ourLink(existing: string, link: string, target: string): 'current' | 'stale' | 'foreign' {
-  if (existing === target) return 'current';
-  const named = path.resolve(path.dirname(link), existing);
-  if (!isCliFile(named)) return 'foreign';
-  return !existsSync(named) || inBulbboardPackage(named) ? 'stale' : 'foreign';
+export const cliWrapper = (cli: CliPair): string => `${WRAPPER_HEAD}exec ${quotedPair(cli)} "$@"\n`;
+
+/** The pair a command of ours runs (cliWrapper, from any install), or null for any other text. */
+export function wrapperPair(text: string): CliPair | null {
+  if (!text.startsWith(WRAPPER_HEAD)) return null;
+  const line = text.slice(WRAPPER_HEAD.length).replace(/\n$/, '');
+  if (!line.startsWith('exec ') || !line.endsWith(' "$@"')) return null;
+  const words = shellWords(line.slice('exec '.length, -' "$@"'.length));
+  if (words?.length !== 2 || !isNodeFile(words[0]!) || !isCliFile(words[1]!)) return null;
+  return { node: words[0]!, script: words[1]! };
+}
+
+/**
+ * Whether `link`, the command in ~/.local/bin, is Bulbboard's, and what setup does with it: `current` is
+ * this install's command; `stale` is one of ours to write again: a link (the form before) or a command
+ * with another node, to this install's CLI, to one that is gone (the clone moved, brew upgraded) or to one
+ * in another existing Bulbboard package (a clone that is now a brew install). Null when nothing is there.
+ * A file or link that leads to no Bulbboard package is somebody else's: `foreign`. `was` says what is
+ * there, for the step's words.
+ */
+async function ourCommand(link: string, want: CliPair): Promise<{ owner: 'current' | 'stale' | 'foreign'; was: string } | null> {
+  let stat;
+  try {
+    stat = await lstat(link);
+  } catch {
+    return null;
+  }
+  const staleIfOurs = (script: string) => (script === want.script || !existsSync(script) || inBulbboardPackage(script) ? 'stale' : 'foreign');
+  if (stat.isSymbolicLink()) {
+    const existing = await readlink(link);
+    const named = path.resolve(path.dirname(link), existing);
+    return { owner: isCliFile(named) ? staleIfOurs(named) : 'foreign', was: `a link to ${existing}${existsSync(named) ? '' : ', which is gone (the clone moved, or brew upgraded)'}` };
+  }
+  const pair = stat.isFile() ? wrapperPair((await readText(link)) ?? '') : null;
+  if (pair === null) return { owner: 'foreign', was: 'not Bulbboard’s' };
+  if (pair.node === want.node && pair.script === want.script) return { owner: 'current', was: 'current' };
+  return { owner: staleIfOurs(pair.script), was: `the command of another install (${pair.script} with ${pair.node})` };
+}
+
+/**
+ * Writes the command (cliWrapper) at `link`, runnable, in place of whatever of ours is there: a temp file
+ * renamed over it, which also replaces a link, so a failed write leaves the old command and never none.
+ * ~/.local/bin is made first with the usual mode (writeAtomically would make it 700).
+ */
+async function writeCommand(link: string, cli: CliPair): Promise<void> {
+  await mkdir(path.dirname(link), { recursive: true });
+  await writeAtomically(link, cliWrapper(cli), 0o755);
 }
 
 async function readClaudeSettings(file: string): Promise<Record<string, unknown> | 'unreadable'> {
@@ -430,8 +474,19 @@ const pinnedNote = (info: InstallInfo): string =>
     ? ` Your node (${info.pinnedNode.version} from ${info.pinnedNode.manager}) is pinned to that version: after you change versions, run setup again.`
     : '';
 
-/** What the login item starts: the stable root and node (src/platform/types.ts LoginTarget). */
-const loginTargetOf = (stable: Stable & { ok: true }, env: NodeJS.ProcessEnv): LoginTarget => ({ projectRoot: stable.root, node: stable.cli.node, env });
+/**
+ * The PATH Bulbboard's server gets where no terminal starts it (src/serverPath.ts): the folder of the claude
+ * this environment finds, the folder of the node to save, then this environment's absolute PATH entries.
+ */
+export const serverPathFor = (env: NodeJS.ProcessEnv, node: string): string => serverPath(env.PATH, { claude: whichIn(env, 'claude'), node });
+
+/** What the login item starts: the stable root and node, and the PATH it runs with (src/platform/types.ts LoginTarget). */
+const loginTargetOf = (stable: Stable & { ok: true }, env: NodeJS.ProcessEnv): LoginTarget => ({
+  projectRoot: stable.root,
+  node: stable.cli.node,
+  path: serverPathFor(env, stable.cli.node),
+  env,
+});
 
 /** The LaunchAgent's text (src/platform/darwin.ts) for this install's stable node and script; throws for npx, which has none. */
 export const launchAgentPlist = (ctx: Pick<InstallContext, 'projectRoot' | 'env' | 'node' | 'info'>): string => {
@@ -683,36 +738,23 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
   } else if (options.cli && cliStable.ok) {
     const bin = path.join(ctx.home, '.local', 'bin');
     const link = path.join(bin, CLI);
-    const target = cliStable.cli.script;
+    const cli = cliStable.cli;
     const onPath = (ctx.env.PATH ?? '').split(':').includes(bin);
-    let existing: string | null = null;
-    try {
-      existing = await readlink(link);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') existing = 'not a link';
-    }
-    const owner = existing === null ? null : ourLink(existing, link, target);
-    if (owner === 'current') steps.push({ id: 'cli', label: 'Command', detail: `${link} is set.` });
-    else if (owner === 'foreign') steps.push({ id: 'cli', label: 'Command', detail: `${link} exists and is not Bulbboard's; left alone.` });
-    else if (owner === 'stale') {
-      steps.push({
-        id: 'cli', label: 'Command',
-        detail: !existsSync(path.resolve(bin, existing!))
-          ? `${link} points at ${existing}, which is gone (the clone moved, or brew upgraded); link it to ${target}.`
-          : `${link} points at ${existing}, another Bulbboard install (a clone moved to brew or npm, or the other way); repoint it to ${target}.`,
-        apply: async () => {
-          await rm(link, { force: true });
-          await symlink(target, link);
-        },
-      });
+    const found = await ourCommand(link, cli);
+    const runs = `runs ${cli.script} with ${cli.node}, whichever node is first on PATH`;
+    const npmPrefix = cliStable.info.kind === 'npm' ? installPrefix(cliStable.info) : null;
+    if (found !== null && npmPrefix !== null && path.join(npmPrefix, 'bin') === bin) {
+      // npm's prefix is ~/.local: the link there is npm's own, made and removed by npm, not by setup.
+      steps.push({ id: 'cli', label: 'Command', detail: `${link} is npm's own link to this install; left alone.` });
+    } else if (found?.owner === 'current') steps.push({ id: 'cli', label: 'Command', detail: `${link} is set: it ${runs}.` });
+    else if (found?.owner === 'foreign') steps.push({ id: 'cli', label: 'Command', detail: `${link} exists and is not Bulbboard's; left alone.` });
+    else if (found?.owner === 'stale') {
+      steps.push({ id: 'cli', label: 'Command', detail: `${link} is ${found.was}; write it again as a small script that ${runs}.`, apply: () => writeCommand(link, cli) });
     } else {
       steps.push({
         id: 'cli', label: 'Command',
-        detail: `Link ${link} to bin/${CLI}.mjs.${onPath ? '' : ` ${bin} is not on your PATH; add it to use "${CLI}" in a terminal.`}`,
-        apply: async () => {
-          await mkdir(bin, { recursive: true });
-          await symlink(target, link);
-        },
+        detail: `Write ${link}, a small script that ${runs}.${onPath ? '' : ` ${bin} is not on your PATH; add it to use "${CLI}" in a terminal.`}`,
+        apply: () => writeCommand(link, cli),
       });
     }
   }
@@ -725,7 +767,7 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
   if (!runtimeStable.ok) {
     steps.push({ id: 'runtime', label: 'Runtime', detail: runtimeStable.reason });
   } else {
-    const want = { kind: runtimeStable.info.kind, node: runtimeStable.cli.node, root: runtimeStable.root };
+    const want = { kind: runtimeStable.info.kind, node: runtimeStable.cli.node, root: runtimeStable.root, path: serverPathFor(ctx.env, runtimeStable.cli.node) };
     let saved: unknown = null;
     try {
       saved = JSON.parse((await readText(app.runtime)) ?? 'null');
@@ -734,11 +776,11 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     }
     const pinned = pinnedNote(runtimeStable.info);
     steps.push(
-      isRecord(saved) && saved.kind === want.kind && saved.node === want.node && saved.root === want.root
-        ? { id: 'runtime', label: 'Runtime', detail: `${app.runtime} names this node and install.${pinned}` }
+      isRecord(saved) && saved.kind === want.kind && saved.node === want.node && saved.root === want.root && saved.path === want.path
+        ? { id: 'runtime', label: 'Runtime', detail: `${app.runtime} names this node, install and PATH.${pinned}` }
         : {
             id: 'runtime', label: 'Runtime',
-            detail: `Remember ${want.kind} install ${want.root} with ${want.node} in ${app.runtime}: the Mac app starts the server with them, and finds an install that moved.${pinned}`,
+            detail: `Remember ${want.kind} install ${want.root} with ${want.node}, and this terminal's PATH with the folder of claude first, in ${app.runtime}: the Mac app starts the server with them, and finds an install that moved.${pinned}`,
             apply: () => writeAtomically(app.runtime, `${JSON.stringify(want, null, 2)}\n`, 0o600),
           },
     );
@@ -882,12 +924,9 @@ export async function planRemove(ctx: InstallContext): Promise<Step[]> {
   }
 
   const link = path.join(ctx.home, '.local', 'bin', CLI);
-  try {
-    if (ourLink(await readlink(link), link, mine.script) !== 'foreign') {
-      steps.push({ id: 'cli', label: 'Command', detail: `Remove the link ${link}.`, apply: () => rm(link) });
-    }
-  } catch {
-    // No link.
+  const command = await ourCommand(link, mine);
+  if (command !== null && command.owner !== 'foreign') {
+    steps.push({ id: 'cli', label: 'Command', detail: `Remove the command ${link}.`, apply: () => rm(link) });
   }
 
   const app = appPaths(ctx.env);
