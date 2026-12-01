@@ -147,14 +147,16 @@ you want to look at what came in first, turn it off.
   names the first line that differs; `git show vX.Y.Z:CHANGELOG.md` shows the released text. A clone
   without tags has nothing to compare.
 - `npm run release -- X.Y.Z` (scripts/release.ts) refuses unless the clone is on a clean `main`, the
-  version is not lower than the current one, its tag does not exist and every released section is as
+  version is not lower than the current one, its tag does not exist (here or on origin), the branch
+  `release-X.Y.Z` does not exist, and every released section is as
   its tag has it (the same check, with the same lines). For that check it first fetches origin's
   `main` and release tags with the update check's own fetch (below), so a tag only origin has counts
   too; your own `refs/tags` stay as they are. Without network or access, or with an origin over
   `git://`, `http://` or `ftp://` (not fetched from at all), it warns (`Warning: …`) and checks against
   the tags the clone has. It takes the `X.Y.Z` section,
   or turns a non-empty `Unreleased` into it, sets the version in `package.json` and
-  `package-lock.json`, commits `Release vX.Y.Z` and makes the annotated tag `vX.Y.Z`. It also sets
+  `package-lock.json`, and commits `[Release] Bulbboard X.Y.Z` (signed off) on a new branch `release-X.Y.Z`,
+  for a pull request: `main` takes no direct push. It makes no tag. It also sets
   `bulbboard.lastSecurityFix` in `package.json` to the newest version (up to this one) whose changelog
   section lists something under Security (an empty Security group does not count), and keeps the
   earlier value when this release has none; it leaves the field out when no release ever had one (this
@@ -164,17 +166,14 @@ you want to look at what came in first, turn it off.
   mark for a clone as well (one rule, `hasSecurityGroup`, shared with this script) and sends the page
   one word; the page reads no changelog for it. It also writes it when
   the version is already in `package.json` but the field is missing or older. It pushes
-  nothing, and prints the publishing steps in their order:
+  nothing, and prints the next steps in their order:
   1. the [local release gate](#the-local-release-gate) passes on that commit, before any push, whether
      or not CI also runs; if it fails, the release is undone as described there;
-  2. `git push origin main`;
-  3. `gh workflow run ci.yml --ref main`, and wait until that full run passes for the commit on GitHub (a push to
-     `main` starts no full run; the nightly one may not have reached the commit yet). The tag's run reuses that
-     green full run (`has main changed` skips the suite) and only builds the package, on exactly what clones get;
-     a tag on a commit with no green full run runs the full suite first;
-  4. `git push origin vX.Y.Z`. From this moment clones update to it.
-
-  A person does this, or the orchestrator once it is allowed to.
+  2. `git push -u origin release-X.Y.Z` and a pull request of it into `main`;
+  3. once it is merged, `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`: it makes
+     the annotated tag `vX.Y.Z` on the merge commit, and only when `main` is exactly where origin's `main` is and
+     `package.json` and `CHANGELOG.md` have the version. Then `git push origin vX.Y.Z` (an admin only). From this
+     moment clones update to it, and CI publishes it: [docs/release.md](release.md) has what runs where.
 - **A tag on origin is never moved or reused.** Once the release commit is on origin, a broken release
   is fixed by a new patch version. A tag deleted on origin stops being offered at the next fetch, and a
   moved one is followed (see below), but a clone that already updated stays where it is. A release that
@@ -210,7 +209,8 @@ on Linux the tests that need macOS), which the gate prints by name; see
 [docs/testing.md](testing.md#on-linux).) The screenshots in the repo were
 taken on macOS 26, so `npm run test:visual` matches them only there (docs/testing.md). CI also runs
 the unit tests and the page tests on Node 24.3.0, the oldest `engines` allows; locally they run on the Node you have.
-On a `v*` tag CI builds the release package (`.github/workflows/package.yml`) only after the full run of that commit passed.
+On a `v*` tag `.github/workflows/package.yml` builds the release package and publishes it only after CI's full run of
+that commit passed ([docs/release.md](release.md)).
 
 ### The test count
 
@@ -226,19 +226,19 @@ stays the same. So run `npm test` on a clean checkout of the files to release, t
 run, the release leaves the file as it was and prints why; update it by hand or run `npm test` and release again.
 The numbers are for reading, not a gate: nothing fails on a change in the count.
 
-**When a step fails**, push nothing. If nothing of the release reached origin (neither `main` with the
-release commit nor the tag was pushed), undo it in the clone and release the same version again once it
+**When a step fails**, push nothing. If nothing of the release reached origin's `main` (the release pull
+request is not merged, and no tag was pushed), undo it in the clone and release the same version again once it
 is fixed:
 
 ```sh
-git reset --keep HEAD~1   # the Release vX.Y.Z commit; skip it when npm run release only tagged
-git tag -d vX.Y.Z
+git switch main
+git branch -D release-X.Y.Z   # the [Release] Bulbboard X.Y.Z commit; close its pull request if it has one
+git tag -d vX.Y.Z             # only when npm run release -- X.Y.Z --tag made it and it was not pushed
 ```
 
-`HEAD` must be that `Release vX.Y.Z` commit (`git log -1 --format=%s`); the reset puts `Unreleased`
-back as it was. Fix the cause on a branch, merge it into `main`, run `npm run release -- X.Y.Z` and the
-gate again. Only when the release commit is already on origin is the fix a new patch version, as for
-any broken release.
+`main` never had the release commit, so `Unreleased` is as it was there. Fix the cause on a branch, merge it into
+`main`, run `npm run release -- X.Y.Z` and the gate again. Only when the release commit is already on origin's
+`main` is the fix a new patch version, as for any broken release.
 
 ## Finding a newer version
 

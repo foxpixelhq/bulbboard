@@ -86,7 +86,8 @@ palette; none when no page or visual file did), and a Swift typecheck of the Mac
 minutes. The full run, every night (02:17 UTC, skipped when a full run already passed on the commit `main` is at), on
 a `v*` tag and on a run by hand, adds the unit tests on macOS, every page test, and the visual tests in Chromium and
 WebKit on macOS 26, in three shards; a push to `main` starts none. A failed full run on `main` opens the issue "main is
-red", and a tag builds the release package only when its full run passed. A new push to a pull request, and merging or
+red", and a tag builds the release package and publishes it only when its full run passed
+([docs/release.md](docs/release.md)). A new push to a pull request, and merging or
 closing it, cancels its running CI, and a newer nightly or manual run cancels the older of its own kind. The
 [DCO app](https://github.com/apps/dco) checks that every commit is signed off.
 

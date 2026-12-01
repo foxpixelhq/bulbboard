@@ -10,8 +10,8 @@ name: CI
 #   at once. About ten minutes on a normal runner.
 #   The full run (nightly, a v* tag, workflow_dispatch; not on every push to main, whose seven macOS jobs held all five
 #   runners and queued the next pull request): the unit tests on macOS, every page test and the whole visual suite
-#   in Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
-#   a commit whose full run is not green; a failed full run on main (the nightly one too) opens, or adds to, the
+#   in Chromium and WebKit, in shards. A tag runs it, and package.yml's release job waits for it, so a release is never
+#   published from a commit whose full run is not green; a failed full run on main (the nightly one too) opens, or adds to, the
 #   issue "main is red". The nightly run, and a tag's, are skipped when a full run already passed on that commit.
 #
 # The check the branch ruleset requires is the one job "CI gate": it passes when every job of the tier that ran
@@ -45,9 +45,9 @@ jobs:
   # ---- The nightly run ----
   plan:
     # Whether the nightly run, or a tag's, has anything to do: it does not when a full run (nightly, tag or by hand)
-    # already passed on this commit. A release is so: the full run by hand on main first, then the tag, whose run only
-    # builds the package. A run by hand always runs. Only the jobs of the full run read the answer; a failure here only
-    # means the run goes on.
+    # already passed on this commit. A tag on a merge commit that a full run (by hand, or the nightly one) already
+    # passed then ends at once, and package.yml's release job, which waits for this run, publishes sooner. A run by
+    # hand always runs. Only the jobs of the full run read the answer; a failure here only means the run goes on.
     if: ${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -409,11 +409,3 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "main is red" --body "$body"
           fi
-
-  package:
-    # A v* tag builds the release package (package.yml) only after the full run of this very commit passed: the
-    # gate above covers the unit tests on both Node versions, every page test and the whole visual suite.
-    needs: gate
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    name: package
-    uses: ./.github/workflows/package.yml

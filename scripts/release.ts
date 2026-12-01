@@ -1,9 +1,13 @@
-// npm run release -- X.Y.Z: sets the version, commits it and makes the tag vX.Y.Z, on a clean main
-// with a CHANGELOG.md section for that version and every released section as its tag has it (origin's
-// tags fetched first). It pushes nothing: a person (or the orchestrator, once allowed) runs the release
-// gate (the local one) before any push, pushes main, starts CI's full run on it and waits for it, and only then pushes the tag, which
-// is what clones update to. A tag on origin is never moved: a fix is a new patch version. docs/updates.md
-// has the whole flow.
+// A release in two steps, each on a clean main with a CHANGELOG.md section for the version and every released
+// section as its tag has it (origin's tags fetched first). docs/release.md has the whole flow.
+//
+//   npm run release -- X.Y.Z         sets the version and commits it on a new branch release-X.Y.Z, for a pull
+//                                    request: main takes no direct push. No tag.
+//   npm run release -- X.Y.Z --tag   once that pull request is merged: makes the tag vX.Y.Z on the merge commit,
+//                                    where main is on origin.
+//
+// It pushes nothing. Pushing the tag is the release: package.yml then makes the GitHub Release and publishes
+// to npm, once CI's full run of the commit passed. A tag on origin is never moved: a fix is a new patch version.
 import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -11,6 +15,7 @@ import { isRecord } from '../src/parsers/errors.ts';
 import { type Runner, type RunResult, run } from '../src/run.ts';
 import { recordCounts } from './test-counts.ts';
 import { markRelease } from '../src/restartBlockers.ts';
+import { changelogSection } from './publish.ts';
 import {
   FETCH_ORIGIN,
   GIT_ENV,
@@ -34,6 +39,8 @@ export interface ReleaseOptions {
   run: Runner;
   /** YYYY-MM-DD, for an Unreleased section that becomes this version. */
   today: string;
+  /** --tag: tag the merged release commit where origin's main is, instead of preparing the release commit. */
+  tag?: boolean;
 }
 
 /** `warning`: origin's tags could not be fetched, so the changelog was checked against the clone's tags only. */
@@ -56,18 +63,6 @@ export async function fetchOriginTags(root: string, run: Runner): Promise<string
   if (fetched.code === 0) return null;
   const why = fetched.timedOut ? 'origin did not answer in time' : firstLine(fetched).replace(/[.\s]+$/, '');
   return `Could not fetch origin's release tags (${why}), so ${fallback}`;
-}
-
-/** A version's section of a changelog as written: its heading up to the next `## `, without trailing blank lines. */
-export function changelogSection(text: string, version: string): string | null {
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
-  if (start < 0) return null;
-  const end = lines.findIndex((line, i) => i > start && line.startsWith('## '));
-  return lines
-    .slice(start, end < 0 ? undefined : end)
-    .join('\n')
-    .trimEnd();
 }
 
 const quote = (line: string | undefined): string =>
@@ -201,11 +196,13 @@ export async function release(options: ReleaseOptions): Promise<ReleaseResult> {
   }
 }
 
-async function releaseSteps({ root, version, run, today }: ReleaseOptions): Promise<ReleaseResult> {
+async function releaseSteps({ root, version, run, today, tag: tagging = false }: ReleaseOptions): Promise<ReleaseResult> {
   const next = parseVersion(version);
   if (!next) return fail(`"${version}" is not a version. Give X.Y.Z, for example 0.3.0.`);
   const tag = `v${version}`;
+  const releaseBranch = `release-${version}`;
   const git = (...args: string[]) => run('git', args, { cwd: root, timeoutMs: 30_000 });
+  const exists = async (ref: string) => (await git('rev-parse', '--quiet', '--verify', ref)).code === 0;
 
   const branch = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
   if (branch.code !== 0 || branch.stdout.trim() !== 'main') {
@@ -213,7 +210,10 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
   }
   const status = await git('status', '--porcelain', '--untracked-files=no');
   if (status.code !== 0 || status.stdout.trim() !== '') return fail('main has uncommitted changes. Commit or stash them first.');
-  if ((await git('rev-parse', '--quiet', '--verify', `refs/tags/${tag}`)).code === 0) return fail(`The tag ${tag} already exists.`);
+  if (await exists(`refs/tags/${tag}`)) return fail(`The tag ${tag} already exists.`);
+  if (!tagging && (await exists(`refs/heads/${releaseBranch}`))) {
+    return fail(`The branch ${releaseBranch} already exists. Once its pull request is merged, tag it: npm run release -- ${version} --tag`);
+  }
 
   const pkgFile = path.join(root, 'package.json');
   const lockFile = path.join(root, 'package-lock.json');
@@ -227,6 +227,19 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
   let changelog = await readFile(changelogFile, 'utf8').catch(() => null);
   if (changelog === null) return fail('There is no CHANGELOG.md.');
   const warning = (await fetchOriginTags(root, run)) ?? undefined;
+  if (await exists(`${ORIGIN_TAGS}/${tag}`)) return fail(`origin has the tag ${tag} already: that version is released. A fix is a new version.`, warning);
+  if (tagging) {
+    // The tag goes on the merged release commit, exactly where origin's main is: what clones update to.
+    if (warning || !(await exists('refs/remotes/origin/main'))) {
+      return fail(`${tag} goes on the commit origin's main is at, and origin's main could not be fetched.${warning ? ` ${warning}` : ''}`, warning);
+    }
+    const head = (await git('rev-parse', 'HEAD')).stdout.trim();
+    const originMain = (await git('rev-parse', 'refs/remotes/origin/main')).stdout.trim();
+    if (head !== originMain) {
+      return fail(`main is at ${head.slice(0, 7)} and origin's main at ${originMain.slice(0, 7)}. Merge the release pull request, git pull --ff-only, and tag again.`);
+    }
+    if (current !== version) return fail(`package.json says ${current}, not ${version}: the release pull request (npm run release -- ${version}) is not merged into main yet.`);
+  }
   let changed: ChangedSection[];
   try {
     changed = await changedReleasedSections(root, changelog, run);
@@ -247,6 +260,7 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
   const own = sections.find((s) => s.version === version);
   const unreleased = sections.find((s) => s.version === 'Unreleased');
   const entries = (s: typeof own) => s?.groups.reduce((n, g) => n + g.items.length, 0) ?? 0;
+  if (tagging && !own) return fail(`CHANGELOG.md has no [${version}] section: the release pull request (npm run release -- ${version}) is not merged into main yet.`);
   if (own) {
     if (entries(own) === 0) return fail(`The ${version} section of CHANGELOG.md lists no changes.`);
   } else if (entries(unreleased) > 0) {
@@ -255,6 +269,25 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
     return fail(`CHANGELOG.md has no section for ${version} and nothing under Unreleased. Write what changed first.`);
   }
 
+  if (tagging) {
+    const tagged = await git('tag', '-a', tag, '-m', `Bulbboard ${version}`);
+    if (tagged.code !== 0) return fail(`git tag did not work: ${tagged.stderr.trim() || tagged.stdout.trim()}`);
+    const head = (await git('rev-parse', '--short', 'HEAD')).stdout.trim();
+    return {
+      ok: true,
+      tag,
+      message: [
+        `Tagged ${head}, the commit origin's main is at, as ${tag}. Nothing was pushed. To publish it:`,
+        `  git push origin ${tag}    (an admin only: the "release tags" ruleset; a tag is never moved, a fix is a new version)`,
+        "  From then on clones update to it, and package.yml makes the GitHub Release and publishes to npm once CI's full run of the commit passed.",
+        '  Then the Homebrew tap, by hand: docs/release.md',
+      ].join('\n'),
+    };
+  }
+
+  // The release commit goes on a branch of its own, for a pull request: main takes no direct push.
+  const switched = await git('switch', '--quiet', '-c', releaseBranch);
+  if (switched.code !== 0) return fail(`git switch -c ${releaseBranch} did not work: ${switched.stderr.trim() || switched.stdout.trim()}`, warning);
   const files: string[] = [];
   if (changelog !== (await readFile(changelogFile, 'utf8'))) {
     await writeFile(changelogFile, changelog);
@@ -292,22 +325,23 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
   const tree = (await git('rev-parse', 'HEAD^{tree}')).stdout.trim();
   const counts = recordCounts(version, tree, { baseline: path.join(root, 'test', 'test-counts.json'), lastRun: path.join(root, '.cache', 'test-counts.json') });
   if (counts.written) files.push('test/test-counts.json');
-  if (files.length) {
-    const added = await git('add', '--', ...files);
-    const committed = added.code === 0 ? await git('commit', '--quiet', '-m', `Release ${tag}`, '--', ...files) : added;
-    if (committed.code !== 0) return fail(`git commit did not work: ${committed.stderr.trim() || committed.stdout.trim()}`);
+  if (!files.length) {
+    await git('switch', '--quiet', 'main');
+    await git('branch', '--quiet', '-D', releaseBranch);
+    return fail(`package.json and CHANGELOG.md already say ${version}: there is no release commit to make. Once that is on origin's main, tag it: npm run release -- ${version} --tag`, warning);
   }
-  const tagged = await git('tag', '-a', tag, '-m', `Bulbboard ${version}`);
-  if (tagged.code !== 0) return fail(`git tag did not work: ${tagged.stderr.trim() || tagged.stdout.trim()}`);
+  const added = await git('add', '--', ...files);
+  const subject = `[Release] Bulbboard ${version}`;
+  const committed = added.code === 0 ? await git('commit', '--quiet', '--signoff', '-m', subject, '--', ...files) : added;
+  if (committed.code !== 0) return fail(`git commit did not work: ${committed.stderr.trim() || committed.stdout.trim()}`);
   return {
     ok: true,
     tag,
     message: [
-      `${files.length ? `Committed Release ${tag} (${files.join(', ')}) and tagged` : 'Tagged'} it as ${tag}. Nothing was pushed. To publish it, in this order:`,
-      '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
-      '  2. git push origin main',
-      '  3. gh workflow run ci.yml --ref main    (a push to main starts no full run) and wait until it passes for that commit on GitHub; the tag run reuses it',
-      `  4. git push origin ${tag}    (clones update to it from here on; a tag is never moved, a fix is a new version)`,
+      `Committed ${subject} (${files.join(', ')}) on the new branch ${releaseBranch}. Nothing was pushed and no tag was made. To publish it, in this order:`,
+      '  1. the local release gate in docs/release.md, on this commit (if it fails, undo this release as it says there)',
+      `  2. git push -u origin ${releaseBranch}, and a pull request of it into main (main takes no direct push)`,
+      `  3. once it is merged: git switch main && git pull --ff-only, then npm run release -- ${version} --tag`,
     ].join('\n'),
     ...(warning || counts.note ? { warning: [warning, counts.note].filter(Boolean).join(' ') } : {}),
   };
@@ -316,10 +350,16 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
 // Run as a script (npm run release). The same test as import.meta.main.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const root = path.resolve(import.meta.dirname, '..');
-  const version = process.argv[2] ?? '';
+  const args = process.argv.slice(2);
+  const unknown = args.filter((arg) => arg.startsWith('-') && arg !== '--tag');
+  if (unknown.length || args.filter((arg) => !arg.startsWith('-')).length !== 1) {
+    console.error(`npm run release -- X.Y.Z [--tag]${unknown.length ? ` (unknown option ${unknown[0]})` : ''}`);
+    process.exit(2);
+  }
+  const version = args.find((arg) => !arg.startsWith('-'))!;
   const local = new Date();
   const today = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
-  const result = await release({ root, version: version.replace(/^v/, ''), run, today });
+  const result = await release({ root, version: version.replace(/^v/, ''), run, today, tag: args.includes('--tag') });
   if (result.warning) console.warn(`Warning: ${result.warning}`);
   console.log(result.message);
   process.exitCode = result.ok ? 0 : 1;

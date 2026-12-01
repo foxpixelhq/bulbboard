@@ -405,7 +405,7 @@ CI does for runners that are several times slower than a normal one.
 The check the branch ruleset requires is one job, `CI gate`: it needs every job and passes when each job of the tier
 that ran passed, so a job can be added, split or renamed without touching the ruleset. A failed full run on `main`
 opens the issue "main is red" (a later failure adds a comment while it is open); a `v*` tag builds the release package
-(`package.yml`) only after its gate passed.
+(`package.yml`), whose release job publishes it only after that full run passed ([release.md](release.md)).
 
 **Which visual specs a pull request runs.** A change checks the area it changed and no other.
 `node scripts/visual-select.ts --base <ref>` reads the changed files and says `none`, `some` (the specs named, every
@@ -467,7 +467,7 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
 
 CI runs the pull request gate's unit tests and page tests on Ubuntu (`ubuntu-latest`), the whole suite and the
 visual tests on macOS in the nightly full run, and the package job (`npm ci --ignore-scripts`, `npm pack`, the
-installed command tried) on both; the demo site for GitHub Pages builds on Ubuntu. The release gate is local, on a Mac. This
+installed command tried, `npm publish --dry-run`) on both; the demo site for GitHub Pages builds on Ubuntu. The release gate is local, on a Mac. This
 is how to run the suite on Linux by hand, and what has not been run there.
 
 ```sh
