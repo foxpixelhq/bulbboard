@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { HiddenRepos } from '../src/hidden.ts';
-import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeLivePrivateNpmConfigs, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
+import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, npmRefs, ownNpmConfigFiles, ownNpmRegistry, removeLivePrivateNpmConfigs, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
@@ -232,6 +232,9 @@ describe('PackageChecker', () => {
     const fileRows: Array<[string, Partial<RunResult>, object, RegExp | null]> = [
       ['both', { stdout: 'userconfig=/Users/ada/.npmrc\nglobalconfig=/opt/homebrew/etc/npmrc\n' }, { userconfig: '/Users/ada/.npmrc', globalconfig: '/opt/homebrew/etc/npmrc' }, null],
       ['a relative path', { stdout: 'userconfig=.npmrc\nglobalconfig=/etc/npmrc\n' }, { globalconfig: '/etc/npmrc' }, null],
+      // The probe: a newer npm reads ${NAME?} of an unset NAME as empty, an older one keeps the text.
+      ['a newer npm', { stdout: 'userconfig=/Users/ada/.npmrc\nheading=\n' }, { userconfig: '/Users/ada/.npmrc', optionalRefs: true }, null],
+      ['an older npm', { stdout: 'userconfig=/Users/ada/.npmrc\nheading=${BULBBOARD_NPM_OPTIONAL_PROBE?}\n' }, { userconfig: '/Users/ada/.npmrc', optionalRefs: false }, null],
       ['npm failed', { code: 1, stdout: '' }, { userconfig: '/Users/ada/.npmrc' }, /exited with code 1/],
       ['npm did not start', { code: null, spawnError: 'spawn npm ENOENT' }, { userconfig: '/Users/ada/.npmrc' }, /spawn npm ENOENT/],
     ];
@@ -239,7 +242,7 @@ describe('PackageChecker', () => {
       lines.length = 0;
       asked.length = 0;
       assert.deepEqual(await ownNpmConfigFiles(answer(extra), '/Users/ada'), expected, what);
-      assert.deepEqual(asked, [{ args: ['config', 'get', 'userconfig', 'globalconfig'], cwd: '/Users/ada' }], what);
+      assert.deepEqual(asked, [{ args: ['config', 'get', 'userconfig', 'globalconfig', 'heading', '--heading=${BULBBOARD_NPM_OPTIONAL_PROBE?}'], cwd: '/Users/ada' }], what);
       if (said) assert.match(lines.join('\n'), said, what);
       else assert.deepEqual(lines, [], `${what}: nothing to say`);
     }
@@ -358,6 +361,27 @@ describe('PackageChecker', () => {
     assert.notEqual(given[0]!.npm_config_globalconfig, globalconfig);
     assert.equal(given[0]!.global, '"email"="tok-1234567890"\n');
     assert.equal(existsSync(given[0]!.npm_config_globalconfig!), false);
+
+    // `${NAME?}` follows the npm found: an older one reads it as written, so there is nothing to write out.
+    writeFileSync(userconfig, 'email=${BULBBOARD_TEST_TOKEN?}\n');
+    writeFileSync(globalconfig, 'color=false\n');
+    for (const optionalRefs of [true, false]) {
+      const seenFiles: string[] = [];
+      const rules = new PackageChecker({
+        run: async (_command, _args, options) => {
+          seenFiles.push(options.env!.npm_config_userconfig!);
+          return result({ code: 0, stdout: '{}' });
+        },
+        cacheFile: path.join(dir, `rules-${optionalRefs}.json`),
+        concurrency: 1,
+        timeoutMs: 1000,
+        maxAgeMs: 60_000,
+        configFiles: async () => ({ userconfig, globalconfig, optionalRefs }),
+      });
+      rules.ensureFresh([repo('/code/c')]);
+      await rules.idle();
+      assert.equal(seenFiles[0] === userconfig, !optionalRefs, `an npm that reads \${NAME?}: ${optionalRefs}`);
+    }
 
     // No private folder to write the copy in: npm gets the person's own files as they are, and the log says why, without the value.
     const tmp = process.env.TMPDIR;
@@ -534,13 +558,21 @@ describe('PackageChecker', () => {
 
   it('writes out each ${NAME} of the person’s own npm config as their npm reads it in the server’s environment, and leaves npm nothing to look up again in its own', { timeout: 120_000 }, async (t) => {
     // Real npm is the reference: `npm config get` on the original file with the variables, and on the copy in a small
-    // environment without them (as npm outdated runs), give the same values.
+    // environment without them (as npm outdated runs), give the same values. CI runs it with the npm of the oldest Node
+    // the engines allow (no `${NAME?}`) and of the newest (with it); the rules are the ones the npm in use was found to read.
+    const npmGet = withoutCompileCache(realRun);
+    const dir = scratch(t, 'npm-config-resolve');
+    const { optionalRefs } = await ownNpmConfigFiles(npmGet, dir);
+    assert.equal(typeof optionalRefs, 'boolean', 'the npm in use was asked whether it reads ${NAME?}');
+    const optional = optionalRefs!;
     const vars = { T_A: 'tok-123', T_HASH: 'a#b;c', T_NESTED: 'x${HOME}y', T_KEY: 'fromkey', T_QUOTE: 'say "hi" \\ there' };
     const rows: Array<[string, string, string]> = [
       // [key npm is asked for, the line in the person's file, what npm makes of it]
       ['plain', 'plain=${T_A}', 'tok-123'],
       ['unset', 'unset=${T_UNSET}', '${T_UNSET}'],
-      ['optional', 'optional=${T_UNSET?}', ''],
+      // A newer npm reads `${NAME?}` as empty when unset; an older one keeps it as written, set or not.
+      ['optional', 'optional=${T_UNSET?}', optional ? '' : '${T_UNSET?}'],
+      ['optionalset', 'optionalset=${T_A?}', optional ? 'tok-123' : '${T_A?}'],
       ['escaped', 'escaped=\\${T_A}', '${T_A}'],
       // ini halves the backslashes first, then npm keeps one of the two left and puts the value after it.
       ['backslashed', 'backslashed=\\\\\\\\${T_A}', '\\tok-123'],
@@ -552,23 +584,28 @@ describe('PackageChecker', () => {
       ['jsony', 'jsony=${T_QUOTE}', 'say "hi" \\ there'],
       ['literal', 'literal=as-is', 'as-is'],
     ];
-    const dir = scratch(t, 'npm-config-resolve');
     const original = path.join(dir, 'original.npmrc');
     const text = `; ${'${T_A}'} in a comment\n${rows.map(([, line]) => line).join('\n')}\n`;
     writeFileSync(original, text);
     writeFileSync(path.join(dir, 'global'), '');
-    const resolved = resolveNpmConfig(text, vars);
+    // Both rules, whichever npm runs here: `${T_A?}` is written out for a newer npm and left as written for an older one.
+    for (const rules of [true, false]) {
+      const both = resolveNpmConfig(text, vars, npmRefs(rules));
+      assert.match(both.text!, rules ? /^"optionalset"="tok-123"$/m : /^optionalset=\$\{T_A\?\}$/m, `newer rules: ${rules}`);
+      assert.match(both.text!, /^optional=\$\{T_UNSET\?\}$/m, `newer rules: ${rules}: an unset one is npm's own to read`);
+      assert.equal(both.values.filter((value) => value === vars.T_A).length, rules ? 5 : 4, `newer rules: ${rules}`);
+    }
+    const resolved = resolveNpmConfig(text, vars, npmRefs(optional));
     assert.notEqual(resolved.text, null);
     const copy = path.join(dir, 'copy.npmrc');
     writeFileSync(copy, resolved.text!);
-    assert.deepEqual(resolved.values.toSorted(), [vars.T_A, vars.T_A, vars.T_A, vars.T_A, vars.T_HASH, vars.T_KEY, vars.T_NESTED, vars.T_QUOTE].toSorted());
+    assert.deepEqual(resolved.values.toSorted(), [...Array(optional ? 5 : 4).fill(vars.T_A), vars.T_HASH, vars.T_KEY, vars.T_NESTED, vars.T_QUOTE].toSorted());
     // Lines that name no set variable stay as they were, comments included.
     assert.equal(resolved.text!.split('\n')[0], '; ${T_A} in a comment');
     assert.match(resolved.text!, /^unset=\$\{T_UNSET\}$/m);
     assert.match(resolved.text!, /^literal=as-is$/m);
     assert.deepEqual(resolveNpmConfig('literal=as-is\nunset=${T_UNSET}\n', vars), { text: null, values: [] });
 
-    const npmGet = withoutCompileCache(realRun);
     const small = { PATH: process.env.PATH ?? '', HOME: dir, npm_config_globalconfig: path.join(dir, 'global'), npm_config_update_notifier: 'false' };
     const keys = ['config', 'get', ...rows.map(([key]) => key)];
     const before = await npmGet('npm', keys, { cwd: dir, timeoutMs: 60_000, env: { ...small, ...vars, npm_config_userconfig: original }, replaceEnv: true });

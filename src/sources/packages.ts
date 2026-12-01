@@ -47,7 +47,12 @@ export interface PackageCheckerOptions {
 export interface NpmConfigFiles {
   userconfig?: string;
   globalconfig?: string;
+  /** Whether that npm reads `${NAME?}` (npmRefs); a newer npm's rules when unknown. */
+  optionalRefs?: boolean;
 }
+
+/** An unset variable npm is asked to read as `${…?}`: a newer npm gives "", an older one the text as written. */
+const OPTIONAL_PROBE = '${BULBBOARD_NPM_OPTIONAL_PROBE?}';
 
 const CACHE_VERSION = 1;
 
@@ -79,15 +84,18 @@ export async function ownNpmRegistry(runner: Runner, home: string, timeoutMs = 2
 
 /**
  * The config files of the person's own npm outside any repo (`npm config get userconfig globalconfig` run in `home`,
- * with the server's environment, as ownNpmRegistry). `~/.npmrc` alone when npm gives no absolute path for either.
+ * with the server's environment, as ownNpmRegistry), and whether that npm reads `${NAME?}`: the same call reads
+ * `heading` given as OPTIONAL_PROBE. `~/.npmrc` alone when npm gives no absolute path for either file.
  */
 export async function ownNpmConfigFiles(runner: Runner, home: string, timeoutMs = 20_000): Promise<NpmConfigFiles> {
-  const result = await runner('npm', ['config', 'get', 'userconfig', 'globalconfig'], { cwd: home, timeoutMs, env: { npm_config_update_notifier: 'false' } });
+  const result = await runner('npm', ['config', 'get', 'userconfig', 'globalconfig', 'heading', `--heading=${OPTIONAL_PROBE}`], { cwd: home, timeoutMs, env: { npm_config_update_notifier: 'false' } });
   const files: NpmConfigFiles = {};
   if (result.spawnError === null && !result.timedOut && result.code === 0) {
     for (const line of result.stdout.split('\n')) {
       const match = /^(userconfig|globalconfig)=(\/.*)$/.exec(line.trim());
-      if (match) files[match[1] as keyof NpmConfigFiles] = match[2]!;
+      if (match) files[match[1] as 'userconfig' | 'globalconfig'] = match[2]!;
+      const probe = /^heading=(.*)$/.exec(line.trim());
+      if (probe) files.optionalRefs = probe[1] === '';
     }
   }
   if (files.userconfig === undefined && files.globalconfig === undefined) {
@@ -98,22 +106,34 @@ export async function ownNpmConfigFiles(runner: Runner, home: string, timeoutMs 
   return files;
 }
 
-// npm's own `${NAME}` (and `${NAME?}`, empty when unset), an odd number of backslashes before it keeping it as text:
-// @npmcli/config lib/env-replace.js, applied to each key and value after the ini parse.
-const ENV_REF = /(?<!\\)(\\*)\$\{([^${}?]+)(\?)?\}/g;
+// npm's own `${NAME}`, an odd number of backslashes before it keeping it as text: @npmcli/config lib/env-replace.js,
+// applied to each key and value after the ini parse. A newer npm also reads `${NAME?}`, empty when NAME is unset; an
+// older one (the npm Node 24.3.0 bundles, or npm 10) reads it as a variable named "NAME?", so it stays as written.
+const ENV_REF_OPTIONAL = /(?<!\\)(\\*)\$\{([^${}?]+)(\?)?\}/g;
+const ENV_REF_PLAIN = /(?<!\\)(\\*)\$\{([^${}]+)\}/g;
 
-/** What npm makes of `${NAME}` in `text` with `env`, and the values it took from `env`. */
-function envReplace(text: string, env: NodeJS.ProcessEnv, used: string[]): string {
-  return text.replace(ENV_REF, (ref: string, esc: string, name: string, optional: string | undefined) => {
-    if (esc.length % 2 === 1) return ref.slice((esc.length + 1) / 2);
-    const value = env[name];
-    if (value !== undefined) used.push(value);
-    return esc.slice(esc.length / 2) + (value ?? (optional ? '' : `\${${name}}`));
-  });
+/** How the npm in use reads `${NAME}` (npmRefs): what it makes of it, and how to write a text it leaves as it is. */
+export interface NpmRefs {
+  /** What npm makes of `${NAME}` in `text` with `env`; the values it took from `env` go to `used`. */
+  replace(text: string, env: NodeJS.ProcessEnv, used: string[]): string;
+  /** `text` such that npm's own replace gives it back unchanged: written out once, a value is not looked up again. */
+  literal(text: string): string;
 }
 
-/** `text` such that npm's envReplace gives it back unchanged: written out once, a value is not looked up again. */
-const npmLiteral = (text: string): string => text.replace(ENV_REF, (ref: string, esc: string) => `${esc}${esc}\\${ref.slice(esc.length)}`);
+/** The `${NAME}` rules of an npm that reads `${NAME?}` (`optional`), or of one that does not. */
+export function npmRefs(optional: boolean): NpmRefs {
+  const refs = optional ? ENV_REF_OPTIONAL : ENV_REF_PLAIN;
+  return {
+    replace: (text, env, used) =>
+      text.replace(refs, (ref: string, esc: string, name: string, modifier: unknown) => {
+        if (esc.length % 2 === 1) return ref.slice((esc.length + 1) / 2);
+        const value = env[name];
+        if (value !== undefined) used.push(value);
+        return esc.slice(esc.length / 2) + (value ?? (modifier === '?' ? '' : `\${${name}}`));
+      }),
+    literal: (text) => text.replace(refs, (ref: string, esc: string) => `${esc}${esc}\\${ref.slice(esc.length)}`),
+  };
+}
 
 // The ini package npm reads its config with (decode, unsafe): one `key = value` per line, a quoted part read as JSON.
 const INI_ENTRY = /^([^=]+)(=(.*))?$/;
@@ -158,15 +178,15 @@ function iniEntry(line: string): { key: string; value: string | null } | null {
  * environment: an entry that names one is rewritten as a quoted key and value, every other line is kept as it is, and a
  * `${NAME}` that `env` leaves unset stays as npm leaves it. `text` null when nothing was set; `values` are what was put in.
  */
-export function resolveNpmConfig(text: string, env: NodeJS.ProcessEnv): { text: string | null; values: string[] } {
+export function resolveNpmConfig(text: string, env: NodeJS.ProcessEnv, refs: NpmRefs = npmRefs(true)): { text: string | null; values: string[] } {
   const values: string[] = [];
   let changed = false;
   const lines = text.split(/(\r\n|\r|\n)/).map((line, i) => {
     const entry = i % 2 === 0 ? iniEntry(line) : null;
     if (entry === null) return line;
     const used: string[] = [];
-    const key = npmLiteral(envReplace(entry.key, env, used));
-    const value = entry.value === null ? null : npmLiteral(envReplace(entry.value, env, used));
+    const key = refs.literal(refs.replace(entry.key, env, used));
+    const value = entry.value === null ? null : refs.literal(refs.replace(entry.value, env, used));
     if (used.length === 0) return line;
     const rewritten = value === null ? JSON.stringify(key) : `${JSON.stringify(key)}=${JSON.stringify(value)}`;
     // A value npm's ini cannot carry on one line (a key with `=`, a line separator) is left to npm, unresolved.
@@ -188,7 +208,7 @@ type NetworkSettings = Partial<Record<NetworkKey, string[]>>;
  * The network settings of the person's own npm: their global then user config (top level, `${NAME}` read from `env`,
  * a `key[]` line adding to a list), then the `npm_config_*` of `env` itself, each layer replacing a key of the one before.
  */
-function ownNetworkSettings(texts: Array<string | undefined>, env: NodeJS.ProcessEnv): NetworkSettings {
+function ownNetworkSettings(texts: Array<string | undefined>, env: NodeJS.ProcessEnv, refs: NpmRefs): NetworkSettings {
   const settings: NetworkSettings = {};
   const isNetworkKey = (key: string): key is NetworkKey => (NETWORK_KEYS as readonly string[]).includes(key);
   for (const text of texts) {
@@ -199,10 +219,10 @@ function ownNetworkSettings(texts: Array<string | undefined>, env: NodeJS.Proces
       if (/^\[[^\]]*\]\s*$/.test(line)) break; // what follows a [section] is not a top-level setting
       const entry = iniEntry(line);
       if (entry === null) continue;
-      const raw = envReplace(entry.key, env, []);
+      const raw = refs.replace(entry.key, env, []);
       const key = raw.length > 2 && raw.endsWith('[]') ? raw.slice(0, -2) : raw;
       if (!isNetworkKey(key)) continue;
-      const value = entry.value === null ? 'true' : envReplace(entry.value, env, []);
+      const value = entry.value === null ? 'true' : refs.replace(entry.value, env, []);
       // ini: a `key[]` line makes a list (keeping a value set before), and a plain line adds to a list once there is one.
       if (key !== raw) lists.add(key);
       layer[key] = lists.has(key) ? [...(layer[key] ?? []), value] : [value];
@@ -228,7 +248,7 @@ const isUnset = (values: string[] | undefined): boolean => values === undefined 
  * in the environment as the text "null", so a person with neither `ca` nor `cafile` gets `cafile` set to `roots`, a
  * file of Node's own root certificates: npm reads it after a repo's `ca`, and it trusts what npm trusts by default.
  */
-function pinnedNetwork(own: NetworkSettings, home: string, roots: string | null): { env: Record<string, string>; args: string[]; values: string[] } {
+function pinnedNetwork(own: NetworkSettings, home: string, roots: string | null, refs: NpmRefs): { env: Record<string, string>; args: string[]; values: string[] } {
   const env: Record<string, string> = {};
   const args: string[] = [];
   const values: string[] = [];
@@ -236,15 +256,15 @@ function pinnedNetwork(own: NetworkSettings, home: string, roots: string | null)
     const value = own[key]?.at(-1);
     if (isUnset(own[key])) env[`npm_config_${key.replace('-', '_')}`] = 'null';
     else {
-      args.push(`--${key}=${npmLiteral(value!)}`);
+      args.push(`--${key}=${refs.literal(value!)}`);
       values.push(value!);
     }
   }
-  if (!isUnset(own.noproxy)) env.npm_config_noproxy = npmLiteral(own.noproxy!.join(','));
-  env.npm_config_strict_ssl = npmLiteral(own['strict-ssl']?.at(-1) ?? 'true');
-  if (!isUnset(own.ca)) env.npm_config_ca = npmLiteral(own.ca!.join('\n\n'));
+  if (!isUnset(own.noproxy)) env.npm_config_noproxy = refs.literal(own.noproxy!.join(','));
+  env.npm_config_strict_ssl = refs.literal(own['strict-ssl']?.at(-1) ?? 'true');
+  if (!isUnset(own.ca)) env.npm_config_ca = refs.literal(own.ca!.join('\n\n'));
   const cafile = own.cafile?.at(-1);
-  if (!isUnset(own.cafile)) env.npm_config_cafile = npmLiteral(cafile!.startsWith('~/') ? path.join(home, cafile!.slice(2)) : path.resolve(home, cafile!));
+  if (!isUnset(own.cafile)) env.npm_config_cafile = refs.literal(cafile!.startsWith('~/') ? path.join(home, cafile!.slice(2)) : path.resolve(home, cafile!));
   else if (isUnset(own.ca) && roots !== null) env.npm_config_cafile = roots;
   else env.npm_config_cafile = '/dev/null';
   return { env, args, values };
@@ -265,6 +285,7 @@ async function privateNpmConfig(
   const values: string[] = [];
   const texts: Partial<Record<keyof NpmConfigFiles, string>> = {};
   const home = env.HOME ?? homedir();
+  const refs = npmRefs(files.optionalRefs ?? true);
   let dir: string | null = null;
   const dispose = async () => {
     if (dir === null) return;
@@ -295,22 +316,22 @@ async function privateNpmConfig(
         continue; // npm reads it, or goes without it, as it would.
       }
       texts[name] = text;
-      const resolved = resolveNpmConfig(text, env);
+      const resolved = resolveNpmConfig(text, env, refs);
       if (resolved.text === null) continue;
       const copy = path.join(await privateDir(), name);
       await writeFile(copy, resolved.text, { mode: 0o600, flag: 'wx' });
       settings[`npm_config_${name}`] = copy;
       values.push(...resolved.values);
     }
-    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env);
-    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null);
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env, refs);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null, refs);
     return { env: { ...settings, ...network.env }, args: network.args, values: [...values, ...network.values], dispose };
   } catch (error) {
     await dispose();
     log('packages', `a private copy of your npm config could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}); npm outdated reads your own files, and a \${NAME} in them stays unresolved.`);
-    const ownFiles = Object.entries(files).filter((entry): entry is [string, string] => entry[1] !== undefined);
-    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env);
-    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null);
+    const ownFiles = (['globalconfig', 'userconfig'] as const).flatMap((name) => (files[name] === undefined ? [] : [[name, files[name]] as const]));
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env, refs);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null, refs);
     return { env: { ...Object.fromEntries(ownFiles.map(([name, file]) => [`npm_config_${name}`, file])), ...network.env }, args: network.args, values: network.values, dispose: async () => {} };
   }
 }
