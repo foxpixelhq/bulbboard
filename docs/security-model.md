@@ -34,6 +34,10 @@ WebSocket.
   holds no token either). `open.html` holds a link, so it does not stay: the redirect carries a mark
   (`?open=<random>`), the server removes the file when the page loads with that mark, and anything older
   than five minutes (a browser that never came up) is swept every half minute and on start.
+- One argument is yours, not Bulbboard's: the background `npm outdated` gets your own npm proxy as `--proxy` /
+  `--https-proxy`, so a proxy URL with a password shows in `ps` for the seconds a check runs. The environment
+  would be worse: a scanned repo's `.npmrc` can read any `npm_config_*` variable with `${…}` and send it to a host
+  of its choice.
 - A link that leaked (a screenshot, a shared terminal, a copied line) is cut off with
   `bulbboard token rotate`: a new token is written atomically (same mode and folder), the running
   server switches to it at once without a restart, every earlier link and token is refused, and

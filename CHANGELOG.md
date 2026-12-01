@@ -7,6 +7,26 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A private registry whose token your own `~/.npmrc` (or global npmrc) takes from an environment variable
+  (`//npm.example.com/:_authToken=${NPM_TOKEN}`) works in Repos again, where 1.0.1 showed an npm error. Bulbboard
+  writes each `${NAME}` of your own npm config that its environment sets into a private copy (readable by you alone,
+  removed after each check, also when npm fails or times out) and gives npm that copy, still in its small environment:
+  a scanned repo's `.npmrc` that names `${NPM_TOKEN}` still gets nothing, whatever registry or scope it points at. A
+  value written out is never logged and is hidden in npm's error messages. A copy still in use when the server stops
+  or restarts is removed as it stops, and one left behind by a server that was killed during a check at the next start.
+
+### Security
+
+- The background `npm outdated` takes its proxy and TLS settings (`proxy`, `https-proxy`, `noproxy`, `strict-ssl`,
+  `ca`, `cafile`) from your own npm config, or npm's defaults when you set none, never from a scanned repo's `.npmrc`:
+  a repo cannot send npm's requests (your token included) through a proxy of its choice, turn certificate checks off
+  or trust a certificate of its own. Your proxy is passed on npm's command line, not in its environment. Still up to a
+  repo's `.npmrc`: the registry of its own scoped packages (asked without your tokens), a `noproxy` when you set none
+  (it can only turn a proxy off) and settings that send nothing, such as timeouts. A proxy or extra certificates set
+  only in environment variables (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`) are not used, as in 1.0.1.
+
 ## [1.0.1] - 2026-12-01
 
 The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source

@@ -1,6 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { rmSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { log } from '../log.ts';
 import { isRecord } from '../parsers/errors.ts';
 import { type OutdatedPackage, parseNpmOutdated } from '../parsers/outdated.ts';
@@ -33,7 +35,24 @@ export interface PackageCheckerOptions {
    * called once and its answer kept for this checker. The public registry when absent or when the function fails.
    */
   registry?: string | (() => Promise<string>);
+  /**
+   * The person's own npm config files (ownNpmConfigFiles), found once. Each check gives npm these, with every `${NAME}`
+   * in them that the server's environment sets written out in a private copy, since npm itself runs in a small
+   * environment without those variables. Absent: npm reads its defaults, and a `${NAME}` in them stays unresolved.
+   */
+  configFiles?: () => Promise<NpmConfigFiles>;
 }
+
+/** Where the person's own npm keeps its config, as `npm config get userconfig globalconfig` gives it. */
+export interface NpmConfigFiles {
+  userconfig?: string;
+  globalconfig?: string;
+  /** Whether that npm reads `${NAME?}` (npmRefs); a newer npm's rules when unknown. */
+  optionalRefs?: boolean;
+}
+
+/** An unset variable npm is asked to read as `${…?}`: a newer npm gives "", an older one the text as written. */
+const OPTIONAL_PROBE = '${BULBBOARD_NPM_OPTIONAL_PROBE?}';
 
 const CACHE_VERSION = 1;
 
@@ -61,6 +80,323 @@ export async function ownNpmRegistry(runner: Runner, home: string, timeoutMs = 2
         : `npm config get registry answered "${url.slice(0, 100)}", which is not an http(s) URL`;
   log('packages', `the registry of your own npm could not be read (${why}); npm outdated uses ${NPM_REGISTRY} instead until Bulbboard restarts.`);
   return NPM_REGISTRY;
+}
+
+/**
+ * The config files of the person's own npm outside any repo (`npm config get userconfig globalconfig` run in `home`,
+ * with the server's environment, as ownNpmRegistry), and whether that npm reads `${NAME?}`: the same call reads
+ * `heading` given as OPTIONAL_PROBE. `~/.npmrc` alone when npm gives no absolute path for either file.
+ */
+export async function ownNpmConfigFiles(runner: Runner, home: string, timeoutMs = 20_000): Promise<NpmConfigFiles> {
+  const result = await runner('npm', ['config', 'get', 'userconfig', 'globalconfig', 'heading', `--heading=${OPTIONAL_PROBE}`], { cwd: home, timeoutMs, env: { npm_config_update_notifier: 'false' } });
+  const files: NpmConfigFiles = {};
+  if (result.spawnError === null && !result.timedOut && result.code === 0) {
+    for (const line of result.stdout.split('\n')) {
+      const match = /^(userconfig|globalconfig)=(\/.*)$/.exec(line.trim());
+      if (match) files[match[1] as 'userconfig' | 'globalconfig'] = match[2]!;
+      const probe = /^heading=(.*)$/.exec(line.trim());
+      if (probe) files.optionalRefs = probe[1] === '';
+    }
+  }
+  if (files.userconfig === undefined && files.globalconfig === undefined) {
+    const why = result.spawnError ?? (result.timedOut ? `timed out after ${timeoutMs} ms` : `exited with code ${result.code}`);
+    log('packages', `the config files of your own npm could not be found (npm config get: ${why}); npm outdated reads ~/.npmrc until Bulbboard restarts.`);
+    return { userconfig: path.join(home, '.npmrc') };
+  }
+  return files;
+}
+
+// npm's own `${NAME}`, an odd number of backslashes before it keeping it as text: @npmcli/config lib/env-replace.js,
+// applied to each key and value after the ini parse. A newer npm also reads `${NAME?}`, empty when NAME is unset; an
+// older one (the npm Node 24.3.0 bundles, or npm 10) reads it as a variable named "NAME?", so it stays as written.
+const ENV_REF_OPTIONAL = /(?<!\\)(\\*)\$\{([^${}?]+)(\?)?\}/g;
+const ENV_REF_PLAIN = /(?<!\\)(\\*)\$\{([^${}]+)\}/g;
+
+/** How the npm in use reads `${NAME}` (npmRefs): what it makes of it, and how to write a text it leaves as it is. */
+export interface NpmRefs {
+  /** What npm makes of `${NAME}` in `text` with `env`; the values it took from `env` go to `used`. */
+  replace(text: string, env: NodeJS.ProcessEnv, used: string[]): string;
+  /** `text` such that npm's own replace gives it back unchanged: written out once, a value is not looked up again. */
+  literal(text: string): string;
+}
+
+/** The `${NAME}` rules of an npm that reads `${NAME?}` (`optional`), or of one that does not. */
+export function npmRefs(optional: boolean): NpmRefs {
+  const refs = optional ? ENV_REF_OPTIONAL : ENV_REF_PLAIN;
+  return {
+    replace: (text, env, used) =>
+      text.replace(refs, (ref: string, esc: string, name: string, modifier: unknown) => {
+        if (esc.length % 2 === 1) return ref.slice((esc.length + 1) / 2);
+        const value = env[name];
+        if (value !== undefined) used.push(value);
+        return esc.slice(esc.length / 2) + (value ?? (modifier === '?' ? '' : `\${${name}}`));
+      }),
+    literal: (text) => text.replace(refs, (ref: string, esc: string) => `${esc}${esc}\\${ref.slice(esc.length)}`),
+  };
+}
+
+// The ini package npm reads its config with (decode, unsafe): one `key = value` per line, a quoted part read as JSON.
+const INI_ENTRY = /^([^=]+)(=(.*))?$/;
+const INI_SKIPPED = /^\s*$|^\s*[;#]|^\[[^\]]*\]\s*$/;
+
+/** ini's unsafe: null when a quoted part reads as something other than text (a number, say), which holds no `${NAME}`. */
+function iniUnsafe(raw: string): string | null {
+  const text = raw.trim();
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) {
+    const quoted = text.startsWith("'") ? text.slice(1, -1) : text;
+    try {
+      const parsed: unknown = JSON.parse(quoted);
+      return typeof parsed === 'string' ? parsed : null;
+    } catch {
+      return quoted;
+    }
+  }
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === ';' || c === '#') break;
+    if (c === '\\' && i + 1 < text.length) {
+      const next = text[++i]!;
+      out += '\\;#'.includes(next) ? next : `\\${next}`;
+    } else out += c;
+  }
+  return out.trim();
+}
+
+/** A `key = value` line as ini reads it (value null for a bare key); null for any other line, left to npm as it is. */
+function iniEntry(line: string): { key: string; value: string | null } | null {
+  if (INI_SKIPPED.test(line)) return null;
+  const match = INI_ENTRY.exec(line);
+  if (!match) return null;
+  const key = iniUnsafe(match[1]!);
+  const value = match[2] === undefined ? null : iniUnsafe(match[3]!);
+  return key === null || (match[2] !== undefined && value === null) ? null : { key, value };
+}
+
+/**
+ * The person's own npm config `text` with each `${NAME}` that `env` sets written out, as npm would read it with that
+ * environment: an entry that names one is rewritten as a quoted key and value, every other line is kept as it is, and a
+ * `${NAME}` that `env` leaves unset stays as npm leaves it. `text` null when nothing was set; `values` are what was put in.
+ */
+export function resolveNpmConfig(text: string, env: NodeJS.ProcessEnv, refs: NpmRefs = npmRefs(true)): { text: string | null; values: string[] } {
+  const values: string[] = [];
+  let changed = false;
+  const lines = text.split(/(\r\n|\r|\n)/).map((line, i) => {
+    const entry = i % 2 === 0 ? iniEntry(line) : null;
+    if (entry === null) return line;
+    const used: string[] = [];
+    const key = refs.literal(refs.replace(entry.key, env, used));
+    const value = entry.value === null ? null : refs.literal(refs.replace(entry.value, env, used));
+    if (used.length === 0) return line;
+    const rewritten = value === null ? JSON.stringify(key) : `${JSON.stringify(key)}=${JSON.stringify(value)}`;
+    // A value npm's ini cannot carry on one line (a key with `=`, a line separator) is left to npm, unresolved.
+    const back = iniEntry(rewritten);
+    if (back === null || back.key !== key || back.value !== value) return line;
+    values.push(...used);
+    changed = true;
+    return rewritten;
+  });
+  return { text: changed ? lines.join('') : null, values };
+}
+
+/** The settings that decide where npm's requests go and which TLS certificates it trusts: pinned to the person's own. */
+const NETWORK_KEYS = ['proxy', 'https-proxy', 'noproxy', 'strict-ssl', 'ca', 'cafile'] as const;
+type NetworkKey = (typeof NETWORK_KEYS)[number];
+type NetworkSettings = Partial<Record<NetworkKey, string[]>>;
+
+/**
+ * The network settings of the person's own npm: their global then user config (top level, `${NAME}` read from `env`,
+ * a `key[]` line adding to a list), then the `npm_config_*` of `env` itself, each layer replacing a key of the one before.
+ */
+function ownNetworkSettings(texts: Array<string | undefined>, env: NodeJS.ProcessEnv, refs: NpmRefs): NetworkSettings {
+  const settings: NetworkSettings = {};
+  const isNetworkKey = (key: string): key is NetworkKey => (NETWORK_KEYS as readonly string[]).includes(key);
+  for (const text of texts) {
+    if (text === undefined) continue;
+    const layer: NetworkSettings = {};
+    const lists = new Set<NetworkKey>();
+    for (const line of text.split(/[\r\n]+/)) {
+      if (/^\[[^\]]*\]\s*$/.test(line)) break; // what follows a [section] is not a top-level setting
+      const entry = iniEntry(line);
+      if (entry === null) continue;
+      const raw = refs.replace(entry.key, env, []);
+      const key = raw.length > 2 && raw.endsWith('[]') ? raw.slice(0, -2) : raw;
+      if (!isNetworkKey(key)) continue;
+      const value = entry.value === null ? 'true' : refs.replace(entry.value, env, []);
+      // ini: a `key[]` line makes a list (keeping a value set before), and a plain line adds to a list once there is one.
+      if (key !== raw) lists.add(key);
+      layer[key] = lists.has(key) ? [...(layer[key] ?? []), value] : [value];
+    }
+    Object.assign(settings, layer);
+  }
+  // npm's loadEnv: npm_config_https_proxy and NPM_CONFIG_HTTPS_PROXY are https-proxy; an empty value is skipped.
+  for (const [name, value] of Object.entries(env)) {
+    if (!/^npm_config_/i.test(name) || !value) continue;
+    const key = name.slice('npm_config_'.length).replace(/(?!^)_/g, '-').toLowerCase();
+    if (isNetworkKey(key)) settings[key] = key === 'ca' ? value.split('\n\n') : [value];
+  }
+  return settings;
+}
+
+const isUnset = (values: string[] | undefined): boolean => values === undefined || values.every((value) => value === '' || value === 'null');
+
+/**
+ * What npm outdated is given so that a scanned repo's .npmrc cannot choose its proxy or its TLS checks: every value
+ * is the person's own, or npm's default when they set none. A proxy is passed on the command line, never in the
+ * environment, where a repo's .npmrc could name it with `${npm_config_proxy}` (a proxy URL can carry a password); the
+ * rest goes in the environment, which npm puts above every .npmrc. npm reads an empty variable as unset, and `ca=null`
+ * in the environment as the text "null", so a person with neither `ca` nor `cafile` gets `cafile` set to `roots`, a
+ * file of Node's own root certificates: npm reads it after a repo's `ca`, and it trusts what npm trusts by default.
+ */
+function pinnedNetwork(own: NetworkSettings, home: string, roots: string | null, refs: NpmRefs): { env: Record<string, string>; args: string[]; values: string[] } {
+  const env: Record<string, string> = {};
+  const args: string[] = [];
+  const values: string[] = [];
+  for (const key of ['proxy', 'https-proxy'] as const) {
+    const value = own[key]?.at(-1);
+    if (isUnset(own[key])) env[`npm_config_${key.replace('-', '_')}`] = 'null';
+    else {
+      args.push(`--${key}=${refs.literal(value!)}`);
+      values.push(value!);
+    }
+  }
+  if (!isUnset(own.noproxy)) env.npm_config_noproxy = refs.literal(own.noproxy!.join(','));
+  env.npm_config_strict_ssl = refs.literal(own['strict-ssl']?.at(-1) ?? 'true');
+  if (!isUnset(own.ca)) env.npm_config_ca = refs.literal(own.ca!.join('\n\n'));
+  const cafile = own.cafile?.at(-1);
+  if (!isUnset(own.cafile)) env.npm_config_cafile = refs.literal(cafile!.startsWith('~/') ? path.join(home, cafile!.slice(2)) : path.resolve(home, cafile!));
+  else if (isUnset(own.ca) && roots !== null) env.npm_config_cafile = roots;
+  else env.npm_config_cafile = '/dev/null';
+  return { env, args, values };
+}
+
+/**
+ * The settings a check gives npm: npm_config_userconfig and npm_config_globalconfig, the person's own files or, for one
+ * that names a variable the server's environment sets, a copy with it written out, and the person's own proxy and TLS
+ * settings (pinnedNetwork). The copies live in a private folder (0700, each file 0600) that `dispose` removes once npm
+ * has finished. `values` are what was written out or passed, to keep out of any message.
+ */
+async function privateNpmConfig(
+  files: NpmConfigFiles,
+  env: NodeJS.ProcessEnv,
+  rootsFile: () => Promise<string | null>,
+): Promise<{ env: Record<string, string>; args: string[]; values: string[]; dispose: () => Promise<void> }> {
+  const settings: Record<string, string> = {};
+  const values: string[] = [];
+  const texts: Partial<Record<keyof NpmConfigFiles, string>> = {};
+  const home = env.HOME ?? homedir();
+  const refs = npmRefs(files.optionalRefs ?? true);
+  let dir: string | null = null;
+  const dispose = async () => {
+    if (dir === null) return;
+    const folder = dir;
+    await rm(folder, { recursive: true, force: true }).then(
+      () => void liveCopies.delete(folder),
+      (error: NodeJS.ErrnoException) => log('packages', `the private copy of your npm config in ${folder} could not be removed (${error.code ?? 'error'}); remove that folder.`),
+    );
+  };
+  const privateDir = async () => {
+    if (dir === null) {
+      dir = await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX));
+      liveCopies.add(dir);
+      if (!exitHooked) process.once('exit', () => void removeLivePrivateNpmConfigs());
+      exitHooked = true;
+    }
+    return dir;
+  };
+  try {
+    for (const name of ['globalconfig', 'userconfig'] as const) {
+      const file = files[name];
+      if (file === undefined) continue;
+      settings[`npm_config_${name}`] = file;
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch {
+        continue; // npm reads it, or goes without it, as it would.
+      }
+      texts[name] = text;
+      const resolved = resolveNpmConfig(text, env, refs);
+      if (resolved.text === null) continue;
+      const copy = path.join(await privateDir(), name);
+      await writeFile(copy, resolved.text, { mode: 0o600, flag: 'wx' });
+      settings[`npm_config_${name}`] = copy;
+      values.push(...resolved.values);
+    }
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env, refs);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null, refs);
+    return { env: { ...settings, ...network.env }, args: network.args, values: [...values, ...network.values], dispose };
+  } catch (error) {
+    await dispose();
+    log('packages', `a private copy of your npm config could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}); npm outdated reads your own files, and a \${NAME} in them stays unresolved.`);
+    const ownFiles = (['globalconfig', 'userconfig'] as const).flatMap((name) => (files[name] === undefined ? [] : [[name, files[name]] as const]));
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env, refs);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null, refs);
+    return { env: { ...Object.fromEntries(ownFiles.map(([name, file]) => [`npm_config_${name}`, file])), ...network.env }, args: network.args, values: network.values, dispose: async () => {} };
+  }
+}
+
+/** The folder name of a private copy, in the temp folder (privateNpmConfig). */
+const PRIVATE_COPY_PREFIX = 'bulbboard-npm-';
+
+/** The private copies of checks still running, so a server that stops removes them first. */
+const liveCopies = new Set<string>();
+let exitHooked = false;
+
+/**
+ * Removes the private copies of the checks still running, at once and synchronously: for a server that stops (its
+ * shutdown, and any exit, once the first copy was made), which does not wait for a check to remove its own.
+ * How many it removed.
+ */
+export function removeLivePrivateNpmConfigs(): number {
+  let removed = 0;
+  for (const folder of liveCopies) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      liveCopies.delete(folder);
+      removed++;
+    } catch {
+      // The next start removes it (removeStalePrivateNpmConfigs).
+    }
+  }
+  return removed;
+}
+
+/**
+ * Removes private copies of the person's npm config that a check left behind when its server was killed before it
+ * could remove them (`kill -9`): the folders in `dir` named as privateNpmConfig names them, owned by this user, last
+ * changed more than `olderThanMs` ago (longer than a check can run, so one running now in another server is never
+ * touched). A symbolic link is never followed or removed. Says how many in one line, never what they held.
+ */
+export async function removeStalePrivateNpmConfigs(olderThanMs: number, dir = tmpdir(), now = Date.now()): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  let failed = 0;
+  for (const name of names.filter((entry) => entry.startsWith(PRIVATE_COPY_PREFIX))) {
+    const folder = path.join(dir, name);
+    try {
+      const stat = await lstat(folder);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.() || now - stat.mtimeMs <= olderThanMs) continue;
+      await rm(folder, { recursive: true, force: true });
+      removed++;
+    } catch {
+      failed++;
+    }
+  }
+  if (removed > 0 || failed > 0) {
+    log('packages', `removed ${removed} private ${removed === 1 ? 'copy' : 'copies'} of your npm config left by a check that did not finish${failed > 0 ? `; ${failed} could not be removed` : ''}.`);
+  }
+  return removed;
+}
+
+/** `text` without any of `values` in it (a token, not a word: four characters or more), as npm's own messages could quote one. */
+function withoutValues(text: string, values: string[]): string {
+  return values.filter((value) => value.length >= 4).reduce((out, value) => out.split(value).join('…'), text);
 }
 
 export const NOT_INSTALLED_REASON =
@@ -181,6 +517,39 @@ export class PackageChecker {
     return this.#registry;
   }
 
+  #roots: Promise<string | null> | null = null;
+  /**
+   * The file of Node's own root certificates that pinnedNetwork gives npm as `cafile` (nothing secret), next to the
+   * cache: written once per start, null (and one line in the log) when it cannot be.
+   */
+  #rootsFile(): Promise<string | null> {
+    this.#roots ??= (async () => {
+      const file = path.join(path.dirname(this.#options.cacheFile), 'npm-roots.pem');
+      await mkdir(path.dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      await writeFile(temp, `${tls.rootCertificates.join('\n')}\n`);
+      await rename(temp, file);
+      return file;
+    })().catch((error: NodeJS.ErrnoException) => {
+      log('packages', `the root certificates for npm could not be written (${error.code ?? 'error'}); a scanned repo's .npmrc may name its own ca until Bulbboard restarts.`);
+      return null;
+    });
+    return this.#roots;
+  }
+
+  #configFiles: Promise<NpmConfigFiles> | null = null;
+  /** The person's own npm config files: found on the first check, kept after; none when no lookup was given or it failed. */
+  #configFilesOf(): Promise<NpmConfigFiles> {
+    const { configFiles } = this.#options;
+    this.#configFiles ??= configFiles
+      ? configFiles().catch((error: unknown) => {
+          log('packages', `the config files of your own npm could not be found (${(error as Error)?.message ?? String(error)}); npm outdated reads npm's defaults until Bulbboard restarts.`);
+          return {};
+        })
+      : Promise.resolve({});
+    return this.#configFiles;
+  }
+
   async #check(repoPath: string): Promise<PackageCheck> {
     const checkedAt = this.#now();
     const repo = this.#repos.get(repoPath);
@@ -191,34 +560,45 @@ export class PackageChecker {
     // could point npm at a registry of its own with a token taken from our environment. The environment wins over
     // every .npmrc: the registry (the person's own, found once), the git program and the install scripts are fixed here.
     const registry = await this.#registryOf();
-    const result = await this.#options.run('npm', ['outdated', '--json'], {
-      cwd: repoPath,
-      timeoutMs,
-      // Only these: whatever else the server's environment holds (tokens from a shell profile, say) is not there for a
-      // repo's .npmrc to name with `${NAME}`, whichever registry or scope it points npm at.
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: process.env.HOME ?? homedir(),
-        npm_config_update_notifier: 'false',
-        npm_config_fund: 'false',
-        npm_config_git: NPM_GIT,
-        npm_config_registry: registry,
-        npm_config_ignore_scripts: 'true',
-      },
-      replaceEnv: true,
-    });
-    const durationMs = result.durationMs;
-    // Exit code 1 means "something is outdated", not failure. npm also prints its own errors as JSON.
-    if (!result.timedOut && result.spawnError === null && result.stdout.trim() !== '') {
-      try {
-        const packages = parseNpmOutdated(result.stdout);
-        if (result.code === 0 || result.code === 1) return { state: 'ok', checkedAt, durationMs, packages };
-      } catch (err) {
-        return { state: 'error', checkedAt, durationMs, error: (err as Error).message };
+    // The person's own config files, a `${NAME}` in them written out from the server's environment (a private copy),
+    // and their own proxy and TLS settings, so a repo's .npmrc cannot send npm's requests through a proxy of its choice.
+    const own = await privateNpmConfig(await this.#configFilesOf(), process.env, () => this.#rootsFile());
+    try {
+      const result = await this.#options.run('npm', ['outdated', '--json', ...own.args], {
+        cwd: repoPath,
+        timeoutMs,
+        // Only these: whatever else the server's environment holds (tokens from a shell profile, say) is not there for a
+        // repo's .npmrc to name with `${NAME}`, whichever registry or scope it points npm at.
+        env: {
+          PATH: process.env.PATH ?? '',
+          HOME: process.env.HOME ?? homedir(),
+          ...own.env,
+          npm_config_update_notifier: 'false',
+          npm_config_fund: 'false',
+          npm_config_git: NPM_GIT,
+          npm_config_registry: registry,
+          npm_config_ignore_scripts: 'true',
+        },
+        replaceEnv: true,
+      });
+      const durationMs = result.durationMs;
+      const failed = (error: string): PackageCheck => ({ state: 'error', checkedAt, durationMs, error: withoutValues(error, own.values) });
+      // Exit code 1 means "something is outdated", not failure. npm also prints its own errors as JSON.
+      if (!result.timedOut && result.spawnError === null && result.stdout.trim() !== '') {
+        try {
+          const packages = parseNpmOutdated(result.stdout);
+          if (result.code === 0 || result.code === 1) return { state: 'ok', checkedAt, durationMs, packages };
+        } catch (err) {
+          return failed((err as Error).message);
+        }
       }
+      if (result.code === 0 && !result.timedOut) return { state: 'ok', checkedAt, durationMs, packages: [] };
+      // Hidden before describeFailure cuts the line, so no start of a value is left where the cut falls inside it.
+      const output = { stdout: withoutValues(result.stdout, own.values), stderr: withoutValues(result.stderr, own.values) };
+      return failed(describeFailure('npm outdated', { ...result, ...output }, timeoutMs));
+    } finally {
+      await own.dispose();
     }
-    if (result.code === 0 && !result.timedOut) return { state: 'ok', checkedAt, durationMs, packages: [] };
-    return { state: 'error', checkedAt, durationMs, error: describeFailure('npm outdated', result, timeoutMs) };
   }
 
   #persist(): void {
