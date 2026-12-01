@@ -36,6 +36,14 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   a CI runner: those are compiled programs of about 100 MB, past the size read as a script, and now run as
   themselves (Homebrew's node, a small one, already did).
 
+### Security
+
+- A request that carries the page's Origin counts as you only when its sender runs outside every Claude Code
+  session, for every action, not only the page-only ones: from inside a session it gets that session's own
+  rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
+- Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
+  (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
+
 ## [1.0.0] - 2026-11-30
 
 The first public release. Before it, Bulbboard was developed in a private repository through 227 releases, from

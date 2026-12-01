@@ -181,8 +181,9 @@ export function scratch(t: { after(fn: () => void): void } | null, prefix: strin
 
 /**
  * A `claude` in `<home>/bin` that lists no session (`claude agents` prints []), and that bin folder to put first
- * on the server's PATH. A server that cannot read its session list refuses every page-only action (it cannot tell
- * the page from a session, src/personOnly.ts), so a test that takes one as the page gives it this list.
+ * on the server's PATH. A server that cannot read its session list refuses every action sent with the page's Origin
+ * (it cannot tell the page from a session, src/personOnly.ts), page-only or not, so a test that takes one as the page
+ * gives it this list.
  */
 export function emptySessionList(home: string): string {
   const bin = path.join(home, 'bin');

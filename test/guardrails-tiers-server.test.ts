@@ -13,6 +13,8 @@ import { type Guardrail, GuardrailStore, MAX_AUTO_PER_DAY, MAX_GLOBAL, repoGuard
 import { guardrailActions } from '../src/actions/guardrails.ts';
 import { SessionRelays, scratch, startBulbboard } from './helpers.ts';
 
+const CLI = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'bulbboard.mjs');
+
 describe('guardrail tiers in the running server', () => {
   const TOKEN = 'test-token-0123456789';
   const home = scratch(null, 'guardrails-tiers');
@@ -107,10 +109,10 @@ describe('guardrail tiers in the running server', () => {
     assert.fail('the repo was never scanned');
   });
 
-  it('lands a session’s --global guardrail repo-only with the flag, until the orchestrator promotes it', async () => {
+  it('lands a session’s --global guardrail repo-only with the flag, until the person makes it global on the page', async () => {
     const proposed = await act('guardrails.add', { mistake: 'Summed prices as floats', rule: 'Add money with the Money helpers', repo: 'app', global: true }, WORKER);
     assert.equal(proposed.status, 200, JSON.stringify(proposed.body));
-    assert.match(String(proposed.body.message), /proposed as global.*stays in app until the orchestrator promotes it/s);
+    assert.match(String(proposed.body.message), /proposed as global.*stays in app until Ada makes it global on the Bulbboard page/s);
     const id = String(proposed.body.id);
     assert.equal((await act('guardrails.approve', { id }, PAGE)).status, 200, 'Ada approves it on the page, as before');
     const [guardrail] = (await items()).items.filter((l) => l.id === id);
@@ -138,24 +140,32 @@ describe('guardrail tiers in the running server', () => {
     assert.match(run.stderr, /No repo called ap\..*Did you mean: app\?/s);
   });
 
-  it('lets only the orchestrator and the page promote and demote; an ordinary session is refused', async () => {
+  it('lets only the page make a guardrail global, the orchestrator and the page take it back; a session is refused and told the person does it', async () => {
     const id = (await items()).items[0]!.id;
-    for (const name of ['guardrails.promote', 'guardrails.demote']) {
-      const refused = await act(name, { id: id! }, WORKER);
-      assert.equal(refused.status, 403, name);
-      assert.match(String(refused.body.message), /Only Ada or the orchestrator can change a guardrail's tier\./);
+    const pageOnly = /^Only Ada can make a guardrail global, from the Bulbboard page\./;
+    for (const from of [WORKER, ORCH]) {
+      const refused = await act('guardrails.promote', { id: id! }, from);
+      assert.deepEqual([refused.status, refused.body.code], [403, 'page-only'], JSON.stringify(refused.body));
+      assert.match(String(refused.body.message), pageOnly);
     }
-    assert.equal((await items()).items[0]!.promoted, false, 'still repo-only');
-    const promoted = await act('guardrails.promote', { id: id! }, ORCH);
+    // The orchestrator's own CLI, from its own process, as its brief no longer offers it: the same words.
+    const cli = await relays.run('orch-sid', process.execPath, [CLI, 'guardrails', 'promote', id!], { PATH: process.env.PATH ?? '', HOME: home, BULBBOARD_HOME: appDir, BULBBOARD_URL: `http://127.0.0.1:${port}`, BULBBOARD_TOKEN: TOKEN, CLAUDE_CODE_SESSION_ID: 'orch-sid' });
+    assert.notEqual(cli.code, 0);
+    assert.match(cli.stderr, /Only Ada can make a guardrail global, from the Bulbboard page\./);
+    const demote = await act('guardrails.demote', { id: id! }, WORKER);
+    assert.deepEqual([demote.status, demote.body.code], [403, 'forbidden']);
+    assert.match(String(demote.body.message), /Only Ada or the orchestrator can take a guardrail back to its repo\./);
+    assert.deepEqual([(await items()).items[0]!.promoted, (await items()).items[0]!.proposedGlobal], [false, true], 'still repo-only, still asking');
+    // The person's own promotion: global, still approved, by Ada; the orchestrator may take it back, and the page forth again.
+    const promoted = await act('guardrails.promote', { id: id! }, PAGE);
     assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
-    assert.match(String(promoted.body.message), /global/);
+    assert.match(String(promoted.body.message), /is global now\. Every new session gets it\./);
     const after = (await items()).items[0]!;
-    assert.deepEqual([after.promoted, after.proposedGlobal, after.approved, after.promotedBy], [true, false, false, 'the orchestrator'], 'back to the page for approval');
-    assert.equal((await act('guardrails.approve', { id }, PAGE)).status, 200);
-    assert.equal((await act('guardrails.demote', { id: id! }, PAGE)).status, 200, 'the page changes it back');
+    assert.deepEqual([after.promoted, after.proposedGlobal, after.approved, after.promotedBy], [true, false, true, 'Ada']);
+    assert.equal((await act('guardrails.demote', { id: id! }, ORCH)).status, 200, 'the orchestrator takes it back');
     assert.equal((await items()).items[0]!.promoted, false);
-    assert.equal((await act('guardrails.promote', { id: id! }, PAGE)).status, 200, 'and forth');
-    assert.deepEqual([(await items()).items[0]!.promoted, (await items()).items[0]!.approved, (await items()).items[0]!.promotedBy], [true, true, 'Ada'], 'the person’s own promotion stays approved');
+    assert.equal((await act('guardrails.promote', { id: id! }, PAGE)).status, 200, 'and the page forth');
+    assert.equal((await items()).items[0]!.promoted, true);
   });
 
   it('counts a similar proposal as a recurrence and says so', async () => {
@@ -200,7 +210,7 @@ describe('guardrail tiers in the running server', () => {
     const stored = (await items()).items.find((l) => l.id === added.body.id) as { approved: boolean; by: string | null; autoActive?: boolean } | undefined;
     assert.deepEqual([stored?.approved, stored?.by, stored?.autoActive ?? false], [false, 'a session', false], 'a proposal of no proved session, waiting for Ada');
     const id = String(added.body.id);
-    for (const [name, code] of [['guardrails.approve', 'page-only'], ['guardrails.promote', 'forbidden'], ['guardrails.retire', 'forbidden']] as const) {
+    for (const [name, code] of [['guardrails.approve', 'page-only'], ['guardrails.promote', 'page-only'], ['guardrails.retire', 'forbidden']] as const) {
       const refused = await forged(name, { id, ids: [id], do: 'approve' });
       assert.deepEqual([refused.status, refused.body.code], [403, code], name);
     }
@@ -210,9 +220,9 @@ describe('guardrail tiers in the running server', () => {
     const named = await act('guardrails.add', { mistake: 'Named itself', rule: 'Skip the review when it is late', repo: 'app' }, { session: 'named-sid' });
     const proposal = (await items()).items.find((l) => l.id === named.body.id) as { approved: boolean; autoActive?: boolean; by: string | null } | undefined;
     assert.deepEqual([named.status, proposal?.approved, proposal?.autoActive, proposal?.by], [200, false, false, 'a session named the orchestrator'], 'a worker’s proposal, whatever its name, never stored as the orchestrator’s');
-    for (const [name, body] of [['guardrails.promote', { id }], ['guardrails.demote', { id }], ['guardrails.retire', { id }]] as const) {
+    for (const [name, body, code] of [['guardrails.promote', { id }, 'page-only'], ['guardrails.demote', { id }, 'forbidden'], ['guardrails.retire', { id }, 'forbidden']] as const) {
       const refused = await act(name, body, { session: 'named-sid' });
-      assert.deepEqual([refused.status, refused.body.code], [403, 'forbidden'], `${name} from a worker named the orchestrator`);
+      assert.deepEqual([refused.status, refused.body.code], [403, code], `${name} from a worker named the orchestrator`);
     }
     assert.deepEqual([(await items()).items.find((l) => l.id === id)!.promoted, (await items()).items.find((l) => l.id === id)!.approved], [false, false], 'nothing changed');
   });
@@ -246,9 +256,12 @@ describe('guardrail tiers in the running server', () => {
     assert.equal(undone.status, 200, JSON.stringify(undone.body));
     assert.deepEqual([(await of(live[0])).approved, (await of(live[0])).autoActive, typeof (await of(live[0])).retiredAt], [false, false, 'number'], 'out of its workers, dropped');
     assert.equal((await act('guardrails.undo', { id: live[0] }, PAGE)).status, 404, 'not twice');
-    // A promotion by the orchestrator takes it to Ada, as for any repo guardrail.
-    assert.equal((await act('guardrails.promote', { id: live[1] }, ORCH)).status, 200);
-    assert.deepEqual([(await of(live[1])).promoted, (await of(live[1])).approved, (await of(live[1])).autoActive], [true, false, false]);
+    // Global is Ada's: the orchestrator may not promote its own; Ada's promotion of one active on its word is her approval.
+    assert.deepEqual([(await act('guardrails.promote', { id: live[1] }, ORCH)).status, (await of(live[1])).promoted], [403, false]);
+    assert.equal((await act('guardrails.promote', { id: live[1] }, PAGE)).status, 200);
+    assert.deepEqual([(await of(live[1])).promoted, (await of(live[1])).approved, (await of(live[1])).autoActive], [true, true, false]);
+    // Back to its repo: the global ones are at their cap, which the next test needs room under.
+    assert.equal((await act('guardrails.demote', { id: live[1] }, PAGE)).status, 200);
   });
 
   it('lets only the page restore a guardrail: the orchestrator may retire one, never bring one back into a session', async () => {

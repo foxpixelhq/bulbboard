@@ -170,11 +170,10 @@ const USAGE = `Usage: bulbboard <command>
   guardrail <mistake> --rule <rule> [--repo R] [--global]
                                    record a guardrail; with --repo only that repo's workers start with it
                                    (a name no scanned repo has is refused, with the closest ones),
-                                   --global proposes it for every session (the orchestrator promotes it)
-  guardrails [retire|promote|demote <id>]
-                                   active guardrails with their tier, or retire one, make a repo guardrail
-                                   global (promote) or take it back to its repo (demote); orchestrator
-                                   and you only
+                                   --global proposes it for every session (you make it global, on the page)
+  guardrails [retire|demote <id>]
+                                   active guardrails with their tier, or retire one, or take a global repo
+                                   guardrail back to its repo (demote); orchestrator and you only
   findings status <file> <new|proposed|accepted|done|dropped>
                                    move a finding of the findings folder to a status: the orchestrator
                                    closes the ones it has triaged (done, dropped)
@@ -1577,12 +1576,13 @@ const commands = {
   },
 
   async guardrails([verb, id]) {
+    // promote is not offered (page-only: the person makes a guardrail global); still sent, so the server says who may.
     if (verb === 'retire' || verb === 'promote' || verb === 'demote') {
       if (!id) throw new CliError(`Usage: bulbboard guardrails ${verb} <id>`, 2);
       console.log((await action(`guardrails.${verb}`, { id })).message);
       return;
     }
-    if (verb !== undefined) throw new CliError('Usage: bulbboard guardrails [retire|promote|demote <id>]', 2);
+    if (verb !== undefined) throw new CliError('Usage: bulbboard guardrails [retire|demote <id>]', 2);
     const { guardrails } = await call('GET', '/api/state');
     const active = guardrails.items.filter((l) => l.retiredAt === null);
     if (active.length === 0) return console.log('No active guardrails.');

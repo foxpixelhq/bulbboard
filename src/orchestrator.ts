@@ -166,15 +166,16 @@ from the repo and a law pack; the jurisdiction is the setting unless \`--jurisdi
       file: path.join('reference', 'guardrails.md'),
       text: `# Guardrails: reference
 
-Read this before you promote, demote, retire or tidy guardrails. The Rules in CLAUDE.md apply to everything here.
+Read this before you add, demote, retire or tidy guardrails. The Rules in CLAUDE.md apply to everything here.
 
 - A repo guardrail you add (\`--repo\`) is active at once, at most ${MAX_AUTO_PER_DAY} per repo in 24 hours; ${you} sees
   it on the Bulbboard page with who added it and when, and can undo it. Past that number, a global one, and every
   worker's wait until ${you} approves them on the page.
 - A guardrail with \`--repo\` reaches only the workers started in that repo; one without is global, and every new
   session starts with it (at most 20, so keep it for rules that hold everywhere).
-- You decide whether a repo guardrail is global: \`${bb} guardrails promote <id>\` makes it global, \`demote\` takes it
-  back. A session can only ask with \`--global\`; the guardrail stays in its repo until you promote it.
+- Only ${you} makes a repo guardrail global, with Make global on the Bulbboard page. You and any session ask with
+  \`--global\`; the guardrail stays in its repo until ${you} does. \`${bb} guardrails demote <id>\` takes a global one
+  back to its repo.
 - A similar proposal adds to "came back" on the guardrail that is there; reword that one.
 - When the list is full, \`${bb} guardrails\` names one to retire; retire it only after ${you} agrees.
 - When ${you} asks you to tidy them, run the ${BACKLOG_CLEANUP} skill: propose merged guardrails, and retire the
