@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
-import { PUSH_EXIT, githubRepo, jobDir, prText, pushBranchCli } from '../src/pushBranch.ts';
+import { PUSH_EXIT, githubRepo, prText, pushBranchCli } from '../src/pushBranch.ts';
 import { scratch } from './helpers.ts';
 
 /** Git with no global or system config of the person running the tests (hooks, signing, a default branch). */
@@ -41,7 +41,7 @@ const failed = (stderr: string): RunResult => ({ code: 1, stdout: '', stderr, ti
  * home folder with Bulbboard's default data folder (the switch, worker-kinds.json), ~/.claude (sessions/<pid>.json)
  * and the job folder whose tmp holds the pull request text.
  */
-function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string, unknown>; kind?: string } = {}) {
+function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string, unknown>; kind?: string; own?: string | null } = {}) {
   const base = realpathSync(scratch(t, 'push-branch'));
   const seed = path.join(base, 'seed');
   mkdirSync(seed);
@@ -62,7 +62,9 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
   mkdirSync(path.join(claude, 'sessions'), { recursive: true });
   mkdirSync(path.join(job, 'tmp'), { recursive: true });
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify(o.settings ?? { pushBranch: 'on', operatorName: 'Ada' }));
-  writeFileSync(path.join(data, 'worker-kinds.json'), JSON.stringify([{ id: 'job1', sessionId: null, kind: o.kind ?? 'worker', at: 1 }]));
+  // The branch the server pinned as the worker's own (src/workerKinds.ts): `work`, unless a test names another or none.
+  const own = o.own === null ? {} : { branch: o.own ?? 'work', common: realpathSync(path.join(clone, '.git')) };
+  writeFileSync(path.join(data, 'worker-kinds.json'), JSON.stringify([{ id: 'job1', sessionId: null, kind: o.kind ?? 'worker', at: 1, ...own, repoAtStart: realpathSync(path.join(clone, '.git')), branchesAtStart: ['main'] }]));
   writeFileSync(path.join(claude, 'sessions', `${PID}.json`), JSON.stringify({ pid: PID, sessionId: SESSION, cwd: wt, jobId: 'job1', version: '2.1.330' }));
   const env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PID: String(PID), CLAUDE_JOB_DIR: job, GIT_EDITOR: 'true' };
   const text = (s: string) => writeFileSync(path.join(job, 'tmp', 'pull-request.md'), s);
@@ -80,7 +82,11 @@ function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create
       if (args[1] === 'create') return o.create ?? ok('Creating pull request\nhttps://github.com/ada/demo/pull/7\n');
       return o.edit ?? ok('https://github.com/ada/demo/pull/5\n');
     }
-    if (command === 'git' && args[0] === 'remote' && args[1] === 'get-url') return ok(`${(o.urls ?? [REPO, REPO])[args.includes('--push') ? 1 : 0]}\n`);
+    if (command === 'git' && args[0] === 'remote' && args[1] === 'get-url') {
+      // Each of the two is one URL a line, as git lists them with --all; without it git gives the first only.
+      const urls = (o.urls ?? [REPO, REPO])[args.includes('--push') ? 1 : 0]!.split('\n');
+      return ok(`${(args.includes('--all') ? urls : urls.slice(0, 1)).join('\n')}\n`);
+    }
     if (command === 'git' && args[0] === 'push') pushes.push(args);
     return realRun(command, args, { ...options, env: { ...GIT_ENV, ...options.env } });
   };
@@ -96,7 +102,7 @@ async function cli(r: ReturnType<typeof setup>, run: Runner, o: { cwd?: string; 
 }
 
 describe('what push-branch reads', () => {
-  it('takes origin as a GitHub repo only in a form with a host, the title from the first line, and the job folder only inside ~/.claude/jobs', () => {
+  it('takes origin as a GitHub repo only in a form with a host, and the title from the first line', () => {
     const urls: Array<[string, string | null]> = [
       ['https://github.com/ada/demo.git', 'github.com/ada/demo'],
       ['https://github.com/ada/demo', 'github.com/ada/demo'],
@@ -122,18 +128,6 @@ describe('what push-branch reads', () => {
       ['', null],
     ];
     for (const [raw, expected] of texts) assert.deepEqual(prText(raw), expected, JSON.stringify(raw));
-
-    const claude = '/home/ada/.claude';
-    const dirs: Array<[string | undefined, string | null]> = [
-      ['/home/ada/.claude/jobs/job1', '/home/ada/.claude/jobs/job1'],
-      ['/home/ada/.claude/jobs/job1/', '/home/ada/.claude/jobs/job1'],
-      ['/home/ada/.claude/jobs/job1/tmp', null],
-      ['/home/ada/.claude/jobs/../sessions', null],
-      ['/tmp/jobs/job1', null],
-      ['jobs/job1', null],
-      [undefined, null],
-    ];
-    for (const [dir, expected] of dirs) assert.equal(jobDir({ CLAUDE_JOB_DIR: dir }, claude), expected, String(dir));
   });
 });
 
@@ -199,10 +193,13 @@ describe('bulbboard push-branch', () => {
       ['git pointed elsewhere', {}, {}, { text: 'T\n', env: { GIT_DIR: '/tmp/x/.git' } }, /GIT_DIR is set, and push-branch reads its switch/],
       ['no file and no pull request', {}, {}, {}, /no pull request of work is open, and .*pull-request\.md is missing\. Write the title on its first line/],
       ['a file without a title', {}, {}, { text: '\nbody\n' }, /pull-request\.md has no title on its first line/],
-      ['no job folder of its own', {}, {}, { text: 'T\n', env: { CLAUDE_JOB_DIR: '/tmp/job1' } }, /CLAUDE_JOB_DIR is not your job folder in ~\/\.claude\/jobs/],
+      ['a branch the server recorded as another', { own: 'other' }, {}, { text: 'T\n' }, /nothing was pushed: work is not your own branch: Bulbboard recorded other as yours\.$/],
+      ['no branch recorded yet', { own: null }, {}, { text: 'T\n' }, /work is not your own branch: Bulbboard has not recorded a branch of yours yet/],
+      ['a second push URL to another repo', {}, { urls: [REPO, `${REPO}\nhttps://github.com/mallory/demo.git`] }, { text: 'T\n' }, /origin pushes to https:\/\/github\.com\/mallory\/demo\.git, another repo than github\.com\/ada\/demo/],
+      ['two fetch URLs', {}, { urls: [`${REPO}\n${REPO}`, REPO] }, { text: 'T\n' }, /origin is not one GitHub repo/],
       ['a closed pull request', {}, { prs: closed }, { text: 'T\n' }, /pull request #4 of work is closed \(https:\/\/github\.com\/ada\/demo\/pull\/4\), so no new one is opened\. Leave the push/],
       ['a merged pull request', {}, { prs: merged }, { text: 'T\n' }, /pull request #3 of work is merged/],
-      ['origin not on GitHub', {}, { urls: ['/srv/git/demo.git', '/srv/git/demo.git'] }, { text: 'T\n' }, /origin is not a GitHub repo \(\/srv\/git\/demo\.git\)/],
+      ['origin not on GitHub', {}, { urls: ['/srv/git/demo.git', '/srv/git/demo.git'] }, { text: 'T\n' }, /origin is not one GitHub repo \(\/srv\/git\/demo\.git\)/],
       ['origin pushing to another repo', {}, { urls: [REPO, 'git@github.com:mallory/demo.git'] }, { text: 'T\n' }, /origin pushes to git@github\.com:mallory\/demo\.git, another repo than github\.com\/ada\/demo/],
       ['gh pr list failing', {}, { prs: failed('gh: not logged in') }, { text: 'T\n' }, /gh pr list failed: gh: not logged in/],
       ['gh pr list answering something else', {}, { prs: ok('{"no":"list"}') }, { text: 'T\n' }, /gh pr list failed/],

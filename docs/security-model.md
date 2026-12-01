@@ -672,9 +672,15 @@ allowed by it. The command checks everything else itself, each time it runs, and
   never the default branch (what `origin/HEAD` names), `main` or `master`; the tree is clean; and no
   `BULBBOARD_HOME`, `CLAUDE_CONFIG_DIR` or `GIT_` variable (but the editor, pager and prompt ones) points it at
   other folders, another repo or another program.
-- **Only origin.** The remote named `origin` is a GitHub repo (`https://`, `ssh://` or `user@host:owner/repo`),
-  and its push URL the same repo. gh gets that repo with `--repo`, so `GH_REPO` or another remote, such as an
-  `upstream`, cannot move the pull request elsewhere.
+- **Its own branch.** HEAD is the branch the server recorded as the worker's own (`worker-kinds.json`,
+  src/workerKinds.ts): one its repo did not have when the worker started, never the default branch, `main` or
+  `master`, the same branch its shell hook lets it move. So a worker cannot check out a branch someone else
+  works on and push that. Until the server has recorded one (it does once it sees the worktree on a new
+  branch), the command refuses and says to try again.
+- **Only origin.** The remote named `origin` has one URL, a GitHub repo (`https://`, `ssh://` or
+  `user@host:owner/repo`), and every push URL it has (`git remote get-url --all --push`; git pushes to each) is
+  that repo. gh gets that repo with `--repo`, so `GH_REPO` or another remote, such as an `upstream`, cannot move
+  the pull request elsewhere.
 - **The person's no stands.** When a pull request of this branch was closed or merged and none is open, it
   opens no new one. A fork's pull request of the same branch name is not this branch's.
 - **The push**: `git push --no-follow-tags --recurse-submodules=no origin refs/heads/<b>:refs/heads/<b>`, that
@@ -686,10 +692,14 @@ allowed by it. The command checks everything else itself, each time it runs, and
 - **The pull request**: an open one of the branch gets the push, and, when the worker wrote
   `$CLAUDE_JOB_DIR/tmp/pull-request.md` (first line the title, the rest the body), that title and body
   (`gh pr edit`). With none open it is opened into the default branch with that text (`gh pr create`); without
-  the file nothing is pushed. `CLAUDE_JOB_DIR` counts only when it names a folder in `~/.claude/jobs`.
+  the file nothing is pushed. The job folder is `~/.claude/jobs/<jobId>` of the session's own session file,
+  the folder Claude Code names `CLAUDE_JOB_DIR`; the variable itself is not read.
 
 What it does not hold: what the worker commits is what gets pushed, so with the setting on, a commit's
-content leaves the machine without your look, as it would after your yes to a push. The pull request is
+content leaves the machine without your look, as it would after your yes to a push. Which GitHub repo origin
+names is read when the command runs, not kept from the worker's start: a worker that points origin at another
+GitHub repo (`git remote set-url`, which the shell hook does not hold) would push there. That is no new way out:
+code can already leave by `curl` (What it does not hold, below). The pull request is
 where you look, and the merge is yours: the command never merges, nor runs `gh pr merge`. The repo's
 pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from
 before: a push and a pull request ask.

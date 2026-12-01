@@ -7,7 +7,9 @@
 //   the session is a worker Bulbboard started, never a read-only one; the folder is its own linked worktree;
 //   HEAD a branch of its own, never the default branch, main or master; a clean tree; no variable pointing it at
 //   other folders or git at another repo, configuration or program;
-// - origin is a GitHub repo, and its push URL the same repo: only origin, and the pull request opens there;
+// - HEAD is the branch the server recorded as the worker's own (src/workerKinds.ts): one its repo did not have when
+//   the worker started, the one its shell hook lets it move (src/refGuard.ts);
+// - origin is one GitHub repo, and every push URL of it the same repo: only origin, and the pull request opens there;
 // - no pull request of this branch was closed or merged: the person's no, or a branch already shipped.
 // Then `git push origin refs/heads/<b>:refs/heads/<b>`: that branch only, to the same name, never forced, no
 // tags, no submodules. A pull request of this branch that is open gets the push, and the title and body of
@@ -20,6 +22,7 @@ import path from 'node:path';
 import { chooseAppDir } from './brand.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
 import { appPathsIn } from './paths.ts';
+import { ownBranch } from './refGuard.ts';
 import { type Runner, run as realRun } from './run.ts';
 import { SettingsStore } from './settings.ts';
 import { type DecideWords, type SyncFacts, type SyncIo, decide, gitFacts, processParents, redirectedBy, sessionFacts } from './syncMain.ts';
@@ -71,12 +74,29 @@ export function prText(raw: string): { title: string; body: string } | null {
   return title === '' ? null : { title, body: rest.join('\n').trim() };
 }
 
-/** The worker's job folder, when CLAUDE_JOB_DIR names one in Claude Code's own jobs folder (docs/claude-dependencies.md); else null. */
-export function jobDir(env: NodeJS.ProcessEnv, claudeDir: string): string | null {
-  const dir = env.CLAUDE_JOB_DIR;
-  if (!dir || !path.isAbsolute(dir)) return null;
-  const resolved = path.resolve(dir);
-  return path.dirname(resolved) === path.join(claudeDir, 'jobs') && /^[\w-]{1,80}$/.test(path.basename(resolved)) ? resolved : null;
+/**
+ * The short id of the session (`jobId` of ~/.claude/sessions/<CLAUDE_PID>.json, which sessionFacts has already matched
+ * to this session), or null. Its job folder, `~/.claude/jobs/<short id>`, is what Claude Code names CLAUDE_JOB_DIR
+ * (docs/claude-dependencies.md): read from there, not from a variable the worker could set.
+ */
+async function sessionJobId(env: NodeJS.ProcessEnv, claudeDir: string): Promise<string | null> {
+  try {
+    const file = JSON.parse(await readFile(path.join(claudeDir, 'sessions', `${env.CLAUDE_PID}.json`), 'utf8')) as { jobId?: unknown };
+    return typeof file.jobId === 'string' && /^[\w-]{1,80}$/.test(file.jobId) ? file.jobId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The URLs of origin, every one (`--all`: git pushes to each push URL configured), as GitHub repos; null when one is
+ * not a GitHub repo or the list cannot be read, else the repos, with the first URL for a refusal.
+ */
+async function originRepos(git: (args: string[]) => ReturnType<Runner>, push: boolean): Promise<{ repos: (string | null)[]; urls: string[] } | { failed: string }> {
+  const r = await git(['remote', 'get-url', '--all', ...(push ? ['--push'] : []), 'origin']);
+  if (r.code !== 0) return { failed: said(r) };
+  const urls = r.stdout.split('\n').map((u) => u.trim()).filter((u) => u !== '');
+  return { repos: urls.map(githubRepo), urls };
 }
 
 /** A pull request of the branch, as gh lists it. */
@@ -140,17 +160,26 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   const git = (args: string[], timeoutMs = READ_TIMEOUT_MS) => run('git', args, { cwd, timeoutMs, env: { GIT_TERMINAL_PROMPT: '0' } });
   const gh = (args: string[]) => run('gh', args, { cwd, timeoutMs: READ_TIMEOUT_MS, env: { GH_PROMPT_DISABLED: '1' } });
 
-  // Only origin, and the pull request in the repo the push reaches.
-  const fetchUrl = await git(['remote', 'get-url', 'origin']);
-  const pushUrl = await git(['remote', 'get-url', '--push', 'origin']);
-  if (fetchUrl.code !== 0 || pushUrl.code !== 0) return refuse(`this repo has no remote named origin (git remote get-url origin: ${said(fetchUrl.code !== 0 ? fetchUrl : pushUrl)}).`);
-  const repo = githubRepo(fetchUrl.stdout);
-  if (repo === null) return refuse(`origin is not a GitHub repo (${fetchUrl.stdout.trim()}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
-  if (githubRepo(pushUrl.stdout) !== repo) return refuse(`origin pushes to ${pushUrl.stdout.trim()}, another repo than ${repo}. ${PUSH_WORDS.ask(operator)}`);
+  // The branch the server recorded as this worker's own (src/workerKinds.ts, pinBranch): a branch its repo did not have
+  // when the worker started, never the default branch, main or master; the same one its shell hook lets it move.
+  const jobId = await sessionJobId(env, claudeDir);
+  const own = ownBranch({ kindsFile: path.join(paths.dir, 'worker-kinds.json'), sessionId: env.CLAUDE_CODE_SESSION_ID ?? null, jobId, sessionCwd: facts.sessionTop });
+  if (own?.branch !== branch || own.others) {
+    const recorded = own?.branch ? `Bulbboard recorded ${own.branch} as yours` : 'Bulbboard has not recorded a branch of yours yet (it does once it sees your worktree on a new branch; try again in a minute)';
+    return refuse(`${branch} is not your own branch: ${recorded}.`);
+  }
+
+  // Only origin, every URL of it the same GitHub repo, and the pull request in the repo the push reaches.
+  const fetched = await originRepos(git, false);
+  const pushed = await originRepos(git, true);
+  if ('failed' in fetched || 'failed' in pushed) return refuse(`this repo has no remote named origin (git remote get-url origin: ${'failed' in fetched ? fetched.failed : 'failed' in pushed ? pushed.failed : ''}).`);
+  const repo = fetched.repos[0] ?? null;
+  if (repo === null || fetched.repos.length !== 1) return refuse(`origin is not one GitHub repo (${fetched.urls.join(', ')}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
+  const elsewhere = pushed.urls.filter((_, i) => pushed.repos[i] !== repo);
+  if (pushed.urls.length === 0 || elsewhere.length > 0) return refuse(`origin pushes to ${elsewhere.join(', ') || 'no URL'}, another repo than ${repo}. ${PUSH_WORDS.ask(operator)}`);
 
   // The pull request's text, from the worker's own job tmp folder.
-  const dir = jobDir(env, claudeDir);
-  const textFile = dir === null ? null : path.join(dir, 'tmp', PR_TEXT_FILE);
+  const textFile = jobId === null ? null : path.join(claudeDir, 'jobs', jobId, 'tmp', PR_TEXT_FILE);
   const raw = textFile === null ? null : await readFile(textFile).then((b) => b.subarray(0, MAX_TEXT).toString('utf8'), () => null);
   const text = raw === null ? null : prText(raw);
   const where = textFile ?? `$CLAUDE_JOB_DIR/tmp/${PR_TEXT_FILE}`;
@@ -171,7 +200,7 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   } else if (shipped) {
     return refuse(`pull request #${shipped.number} of ${branch} is ${shipped.state.toLowerCase()} (${shipped.url}), so no new one is opened. ${PUSH_WORDS.ask(operator)}`);
   } else if (text === null) {
-    const why = dir === null ? 'CLAUDE_JOB_DIR is not your job folder in ~/.claude/jobs, so the pull request text cannot be found' : raw === null ? `${where} is missing` : `${where} has no title on its first line`;
+    const why = textFile === null ? 'your session file has no jobId, so your job folder is unknown' : raw === null ? `${where} is missing` : `${where} has no title on its first line`;
     return refuse(`no pull request of ${branch} is open, and ${why}. Write the title on its first line and the body below it, then run push-branch again.`);
   } else {
     after = { gh: ['pr', 'create', `--repo=${repo}`, `--base=${base}`, `--head=${branch}`, `--title=${text.title}`, `--body=${text.body}`], done: `pushed ${branch} to origin and opened a pull request into ${base}` };
