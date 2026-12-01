@@ -37,7 +37,10 @@ export function linksOf(text: string): { target: string; line: number }[] {
   text.split('\n').forEach((line, i) => {
     if (/^\s*```/.test(line)) fenced = !fenced;
     if (fenced) return;
-    for (const m of line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) found.push({ target: m[1]!, line: i + 1 });
+    const bare = line.replace(/`[^`]*`/g, '');
+    for (const m of bare.matchAll(/\]\(([^)\s]+)\)/g)) found.push({ target: m[1]!, line: i + 1 });
+    // HTML in the Markdown (the README's <img src="docs/images/phone.png">): a link to a file is checked the same.
+    for (const m of bare.matchAll(/<(?:img|a)\b[^>]*?\b(?:src|href)="([^"\s]+)"/g)) found.push({ target: m[1]!, line: i + 1 });
   });
   return found;
 }
@@ -100,6 +103,10 @@ describe('the documentation links to itself', () => {
     const make = (extra: string) => new Map([...texts, ['README.md', `${texts.get('README.md')}\n${extra}\n`]]);
     it('a page that is not there', () => {
       assert.deepEqual(brokenLinks('README.md', make('[x](docs/nope.md)'), exists).length, 1);
+    });
+    it('an image in HTML that is not there', () => {
+      const [first] = brokenLinks('README.md', make('<p><img src="docs/images/nope.png" alt="x" width="560" /></p>'), exists);
+      assert.match(first ?? '', /docs\/images\/nope\.png \(no such file\)/);
     });
     it('a heading that is not there', () => {
       const [first] = brokenLinks('README.md', make('[x](docs/cli.md#no-such-heading)'), exists);
