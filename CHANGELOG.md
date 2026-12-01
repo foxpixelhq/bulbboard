@@ -7,6 +7,11 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-01
+
+A private registry whose npm token comes from an environment variable works in Repos again, and the background
+`npm outdated` no longer takes its proxy or TLS settings from a scanned repo.
+
 ### Fixed
 
 - A private registry whose token your own `~/.npmrc` (or global npmrc) takes from an environment variable
