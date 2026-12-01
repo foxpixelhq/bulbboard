@@ -24,12 +24,17 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 - The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
   in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
-  the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot. `bulbboard selftest` runs the same
-  check, and Health and the setup guide's Sign in step say when the server cannot find `claude`, with the same fix.
+  the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot.
+  `bulbboard selftest` runs the same check, and Health and the setup guide's Sign in step say when the server
+  cannot find `claude`, with the same fix.
 - A terminal that cannot start says why: `claude` missing from the server's PATH is said before anything starts,
   with the fix; a terminal that ends with an error at once is written to the server log, and the tab shows
   its exit code.
 - `bulbboard setup` without a terminal to confirm says it needs `--yes` and exits 2, where it ended silently.
+- A worker's command that runs node by its full path, as the worker brief asks when `bulbboard` is not found,
+  is no longer refused as "a script Bulbboard cannot read" when node comes from nodejs.org, nvm, fnm, asdf or
+  a CI runner: those are compiled programs of about 100 MB, past the size read as a script, and now run as
+  themselves (Homebrew's node, a small one, already did).
 
 ## [1.0.0] - 2026-11-30
 

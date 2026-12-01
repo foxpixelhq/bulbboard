@@ -1,8 +1,14 @@
 # The workflows' actions are pinned to full commit SHAs (the release tag in a comment beside each);
 # Dependabot moves them by pull request, so a moved tag never runs new code unreviewed.
+# It proposes minor and patch releases only: a new major version of an action is taken by hand, after
+# reading what it changes. Ignore rules hold for security updates too, so a fix that only ships in a new
+# major version shows only as a Dependabot alert (where alerts are on), not as a pull request.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

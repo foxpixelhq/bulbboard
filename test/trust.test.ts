@@ -387,7 +387,7 @@ async function race(t: { after(fn: () => void): void }, { lock, stallGrant }: { 
     const [file, lock] = process.argv.slice(1);
     let last = 0, regressions = 0, writes = 0;
     const log = [];
-    const now = () => performance.timeOrigin + performance.now();
+    const now = () => Number(process.hrtime.bigint()) / 1e6;
     const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     // A test that failed before it wrote .stop or .release must not leave this loop running for good.
     const deadline = Date.now() + Number(process.argv[3]);
@@ -425,7 +425,10 @@ async function race(t: { after(fn: () => void): void }, { lock, stallGrant }: { 
   const writesPerGrant: number[] = [];
   /** When each grant's last rename landed (its write the check after it read again). */
   const lastRename = new Map<string, number>();
-  const now = () => performance.timeOrigin + performance.now();
+  // The system's monotonic clock, the same in the writer: performance.timeOrigin + now() is each process's wall
+  // clock at its start plus the time since, and two processes drift apart by the wall clock's adjustments in
+  // between (measured: 0.25 ms after 20 s on an idle Mac), past the millisecond the check below allows.
+  const now = () => Number(process.hrtime.bigint()) / 1e6;
   const wait = async (until: () => boolean) => {
     for (let polls = 0; !until(); polls++) {
       assert.ok(polls < 4000, 'the writer answers');
@@ -470,7 +473,7 @@ async function race(t: { after(fn: () => void): void }, { lock, stallGrant }: { 
   /**
    * The writer's saves that put `key` away after the grant had checked its write: read before the grant's
    * last rename, without the key, and renamed after that check, which reads again VERIFY_MS after the
-   * rename at the earliest (less a millisecond for the two clocks).
+   * rename at the earliest (less the millisecond a timer may fire early, as Node counts its time in whole ms).
    */
   const putAwayAfterCheck = (key: string) => {
     const at = lastRename.get(key)!;
