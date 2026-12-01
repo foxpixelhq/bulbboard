@@ -1,4 +1,5 @@
-// npm run package [-- --dev]: packs the release commit into dist/release/bulbboard-X.Y.Z.tgz and checks it
+// npm run package [-- --dev] [--no-smoke]: packs the release commit into dist/release/bulbboard-X.Y.Z.tgz and checks it
+// (--no-smoke stops after step 5; `npm run package -- --smoke-only` is step 6 alone, on what was packed)
 // before anyone ships it (steps 1-7):
 //
 //   1. the tree is clean and HEAD is the tag vX.Y.Z (--dev skips this, and says so)
@@ -27,7 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { type Runner, run } from '../src/run.ts';
-import { integrityOf } from './publish.ts';
+import { checkArtifact, integrityOf } from './publish.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -400,9 +401,16 @@ export function writeChecksums(tarball: string, packed: string | undefined): Che
 /**
  * Step 6: the smoke install of a copy of the tarball in a temp folder of its own, never of the file that ships. The
  * install runs the install scripts of dependencies from the registry; afterwards the tarball, its .sha256 and its
- * .integrity must still be exactly as step 5 wrote them, or nothing ships.
+ * .integrity must still be exactly as step 5 wrote them, and each file of `also` (the formula) exactly its text, or
+ * nothing ships. In CI this runs only after the artifact is uploaded (package.yml), so nothing the install leaves
+ * running can reach what the release job publishes; the check here is for a run on one computer.
  */
-export async function smokeFromCopy(tarball: string, sums: Checksums, smoke: (copy: string) => Promise<{ problems: string[]; passed: string[] }>): Promise<{ problems: string[]; passed: string[] }> {
+export async function smokeFromCopy(
+  tarball: string,
+  sums: Checksums,
+  smoke: (copy: string) => Promise<{ problems: string[]; passed: string[] }>,
+  also: Record<string, string> = {},
+): Promise<{ problems: string[]; passed: string[] }> {
   const dir = mkdtempSync(path.join(tmpdir(), 'bulbboard-smoke-copy-'));
   let result: { problems: string[]; passed: string[] };
   try {
@@ -415,11 +423,27 @@ export async function smokeFromCopy(tarball: string, sums: Checksums, smoke: (co
   const problems = [...result.problems];
   const now = existsSync(tarball) ? createHash('sha256').update(readFileSync(tarball)).digest('hex') : '(gone)';
   if (now !== sums.sha256) problems.push(`${path.basename(tarball)} changed during the smoke install (sha256 ${now}, packed ${sums.sha256}): it is not shipped`);
-  for (const [file, line] of Object.entries(sumLines(tarball, sums))) {
+  for (const [file, text] of Object.entries({ ...sumLines(tarball, sums), ...also })) {
     const there = existsSync(file) ? readFileSync(file, 'utf8') : '(gone)';
-    if (there !== line) problems.push(`${path.basename(file)} changed during the smoke install: it is not shipped`);
+    if (there !== text) problems.push(`${path.basename(file)} changed during the smoke install: it is not shipped`);
   }
   return { problems, passed: result.passed };
+}
+
+/**
+ * `npm run package -- --smoke-only`: step 6 on what an earlier `npm run package -- --no-smoke` packed into `outDir`,
+ * after CI uploaded it. The tarball must still match its .sha256 and .integrity (and be bulbboard@version for macOS,
+ * as the release job checks it) before its copy is installed.
+ */
+export async function smokePacked(outDir: string, version: string, smoke: (copy: string) => Promise<{ problems: string[]; passed: string[] }>): Promise<{ problems: string[]; passed: string[] }> {
+  let artifact: Awaited<ReturnType<typeof checkArtifact>>;
+  try {
+    artifact = await checkArtifact(outDir, version);
+  } catch (error) {
+    return { problems: [(error as Error).message], passed: [] };
+  }
+  const formula = path.join(outDir, 'bulbboard.rb');
+  return smokeFromCopy(artifact.tarball, artifact, smoke, existsSync(formula) ? { [formula]: readFileSync(formula, 'utf8') } : {});
 }
 
 export interface PackageOptions {
@@ -579,7 +603,8 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     return refuse([(error as Error).message]);
   }
   const template = readFileSync(path.join(import.meta.dirname, 'formula.rb.tmpl'), 'utf8');
-  writeFileSync(formula, renderFormula(template, { version, sha256: sums.sha256 }));
+  const formulaText = renderFormula(template, { version, sha256: sums.sha256 });
+  writeFileSync(formula, formulaText);
 
   // 6
   const passed: string[] = [];
@@ -589,7 +614,7 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     o.log(plan.skipped);
   }
   if (plan.run) {
-    const smoke = await smokeFromCopy(tarball, sums, (copy) => smokeInstall(copy, version, o.log));
+    const smoke = await smokeFromCopy(tarball, sums, (copy) => smokeInstall(copy, version, o.log), { [formula]: formulaText });
     passed.push(...smoke.passed);
     if (smoke.problems.length) {
       discard();
@@ -604,13 +629,35 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
 // Run as a script (npm run package). The same test as import.meta.main.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const root = path.resolve(import.meta.dirname, '..');
-  const unknown = process.argv.slice(2).filter((arg) => arg !== '--dev');
-  if (unknown.length) {
-    console.error(`Unknown argument ${unknown[0]}. npm run package [-- --dev]`);
+  const outDir = path.join(root, 'dist', 'release');
+  const args = process.argv.slice(2);
+  const usage = 'npm run package [-- [--dev] [--no-smoke]] | npm run package -- --smoke-only';
+  const unknown = args.filter((arg) => !['--dev', '--no-smoke', '--smoke-only'].includes(arg));
+  if (unknown.length || (args.includes('--smoke-only') && args.length > 1)) {
+    console.error(`${unknown.length ? `Unknown argument ${unknown[0]}` : '--smoke-only goes alone'}. ${usage}`);
     process.exit(2);
   }
-  const dev = process.argv.includes('--dev');
-  const result = await packageRelease({ root, outDir: path.join(root, 'dist', 'release'), dev, run, viewTime: registryTime(run, root), now: new Date(), log: (line) => console.log(line) });
+  // CI packs with --no-smoke, uploads the artifact, and only then runs --smoke-only: nothing the install of
+  // dependencies from the registry starts can reach what the release job publishes (step 6).
+  if (args.includes('--smoke-only')) {
+    const version = (JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
+    const plan = smokePlan(undefined, process.platform);
+    if (plan.skipped) console.log(plan.skipped);
+    if (plan.run) {
+      const smoke = await smokePacked(outDir, version, (copy) => smokeInstall(copy, version, (line) => console.log(line)));
+      for (const line of smoke.passed) console.log(`ok  ${line}`);
+      if (smoke.problems.length) {
+        console.error(`\nnpm run package -- --smoke-only: refused. ${smoke.problems.length} problem(s):`);
+        for (const problem of smoke.problems) console.error(`  - ${problem}`);
+        process.exitCode = 1;
+      }
+    }
+    process.exit();
+  }
+  const dev = args.includes('--dev');
+  const noSmoke = args.includes('--no-smoke');
+  const result = await packageRelease({ root, outDir, dev, run, viewTime: registryTime(run, root), now: new Date(), log: (line) => console.log(line), ...(noSmoke ? { smoke: false } : {}) });
+  if (noSmoke) console.log('smoke install: not in this run (--no-smoke); npm run package -- --smoke-only runs it on the packed tarball');
   if (!result.ok) {
     console.error(`\nnpm run package: refused. ${result.problems.length} problem(s):`);
     for (const problem of result.problems) console.error(`  - ${problem}`);

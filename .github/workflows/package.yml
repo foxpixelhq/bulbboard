@@ -70,22 +70,28 @@ jobs:
       # Only tsc is needed to build lib/ (prepack); the terminal library is installed from the tarball.
       - run: npm ci --ignore-scripts
       # A tag is a release: the clean tree and the tag are checked. Anything else is a --dev run, and the
-      # script says so on every run.
+      # script says so on every run. --no-smoke: the pack, the checks and the checksums only; the smoke install is the
+      # last step, after the upload.
       - name: npm run package
-        run: npm run package ${{ startsWith(github.ref, 'refs/tags/v') && '' || '-- --dev' }}
+        run: npm run package -- --no-smoke${{ startsWith(github.ref, 'refs/tags/v') && '' || ' --dev' }}
       # What npm would publish of this tarball, publishing nothing. --force skips only npm's refusal of a version the
       # registry has already: a pull request packs the released version again, and a re-run of a tag packs a published
       # one. The release job decides that itself, by integrity.
       - name: npm publish --dry-run
         run: npm publish "dist/release/bulbboard-$(node -p 'require("./package.json").version').tgz" --dry-run --force --ignore-scripts --access public
-      # What the release job publishes: the tarball the macOS leg packed and checked, with the .sha256 and the
-      # .integrity written before the smoke install (of a copy) ran anything of the registry.
+      # What the release job publishes: the tarball the macOS leg packed and checked, with its .sha256, its .integrity
+      # and the formula, uploaded before anything of the registry has run on this runner.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.os == 'macos-26'
         with:
           name: bulbboard-release
           path: dist/release/
           if-no-files-found: error
+      # The smoke install runs the install scripts of dependencies from the registry, so it comes after the upload:
+      # nothing it starts can reach the artifact. A copy of the tarball is installed and run, and the files in
+      # dist/release/ must be unchanged after it. The release job needs this step to pass.
+      - name: smoke install of a copy of the tarball
+        run: npm run package -- --smoke-only
 
   release:
     # A pushed v* tag only: never a pull request, a run by hand or a branch. The environment `npm` lets only v* tags

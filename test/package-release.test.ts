@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, wr
 import { userInfo } from 'node:os';
 import path from 'node:path';
 import { type RunResult, type Runner, run } from '../src/run.ts';
-import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokeFromCopy, smokePlan, writeChecksums, youngDependencies } from '../scripts/package.ts';
+import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokeFromCopy, smokePacked, smokePlan, writeChecksums, youngDependencies } from '../scripts/package.ts';
 import { type Artifact, type CiRun, type Exec, MIN_NPM, atLeast, checkArtifact, checkEnvironment, checkOnMain, ciVerdict, githubRelease, npmDecision, publishToNpm, releaseVersion, runCheck, waitForGreenCi } from '../scripts/publish.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
 
@@ -463,6 +463,7 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
   it('writes the checksums before the smoke install, which gets a copy, and ships nothing that changed while it ran', async (t) => {
     const dir = scratch(t, 'package-sums');
     const tarball = path.join(dir, 'bulbboard-1.2.3.tgz');
+    const formula = path.join(dir, 'bulbboard.rb');
     writeFileSync(tarball, 'packed bytes');
     const packed = `sha512-${createHash('sha512').update('packed bytes').digest('base64')}`;
     assert.throws(() => writeChecksums(tarball, `sha512-${'A'.repeat(86)}==`), /npm pack reported the integrity sha512-A+==, and the tarball on disk has sha512-/);
@@ -477,16 +478,23 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
       ['an install that changes the tarball', () => writeFileSync(tarball, 'other bytes'), /bulbboard-1\.2\.3\.tgz changed during the smoke install \(sha256 [0-9a-f]{64}, packed [0-9a-f]{64}\): it is not shipped/],
       ['an install that writes a new .sha256 to match', () => writeFileSync(`${tarball}.sha256`, `${'0'.repeat(64)}  bulbboard-1.2.3.tgz\n`), /bulbboard-1\.2\.3\.tgz\.sha256 changed during the smoke install/],
       ['an install that removes the .integrity', () => rmSync(`${tarball}.integrity`), /bulbboard-1\.2\.3\.tgz\.integrity changed during the smoke install/],
+      ['an install that rewrites the formula', () => writeFileSync(formula, 'class Other\n'), /bulbboard\.rb changed during the smoke install/],
     ] as const) {
       writeFileSync(tarball, 'packed bytes');
       writeChecksums(tarball, packed);
+      writeFileSync(formula, 'class Bulbboard\n');
       let installed = '';
-      const result = await smokeFromCopy(tarball, sums, async (copy) => {
-        installed = copy;
-        assert.equal(readFileSync(copy, 'utf8'), 'packed bytes', `${what}: the copy is the tarball`);
-        during();
-        return { problems: [], passed: ['npm install -g from the tarball'] };
-      });
+      const result = await smokeFromCopy(
+        tarball,
+        sums,
+        async (copy) => {
+          installed = copy;
+          assert.equal(readFileSync(copy, 'utf8'), 'packed bytes', `${what}: the copy is the tarball`);
+          during();
+          return { problems: [], passed: ['npm install -g from the tarball'] };
+        },
+        { [formula]: 'class Bulbboard\n' },
+      );
       assert.notEqual(path.dirname(installed), dir, `${what}: the install gets a copy in a folder of its own`);
       assert.equal(existsSync(installed), false, `${what}: the copy is removed after`);
       assert.deepEqual(result.passed, ['npm install -g from the tarball'], what);
@@ -496,6 +504,27 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
     writeChecksums(tarball, packed);
     const failed = await smokeFromCopy(tarball, sums, async () => ({ problems: ['selftest failed'], passed: [] }));
     assert.deepEqual(failed.problems, ['selftest failed'], "the install's own problems come through");
+  });
+
+  it('runs the smoke install alone (--smoke-only, after CI uploaded the artifact) only on a tarball that still matches its checksums', async (t) => {
+    const made = await artifact(t, good);
+    const formula = path.join(made.dir, 'bulbboard.rb');
+    writeFileSync(formula, 'class Bulbboard\n');
+    const installs: string[] = [];
+    const smoke = (during: () => void = () => {}) => async (copy: string) => {
+      installs.push(copy);
+      during();
+      return { problems: [], passed: ['npm install -g from the tarball'] };
+    };
+    assert.deepEqual(await smokePacked(made.dir, '1.2.3', smoke()), { problems: [], passed: ['npm install -g from the tarball'] });
+    assert.equal(installs.length, 1);
+    assert.notEqual(path.dirname(installs[0]!), made.dir, 'a copy');
+    assert.match((await smokePacked(made.dir, '1.2.3', smoke(() => writeFileSync(formula, 'class Other\n')))).problems.join('\n'), /bulbboard\.rb changed during the smoke install/);
+    // A tarball that no longer matches what was packed is not installed at all.
+    writeFileSync(path.join(made.dir, 'bulbboard-1.2.3.tgz'), 'other bytes');
+    installs.length = 0;
+    assert.match((await smokePacked(made.dir, '1.2.3', smoke())).problems.join('\n'), /has the sha256 [0-9a-f]{64}, and its \.sha256 file says/);
+    assert.deepEqual(installs, [], 'no install');
   });
 
   it('wants the tag on the commit the run is for, and that commit on main', async (t) => {

@@ -30,13 +30,20 @@ A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or m
 
 `package.yml` has two jobs on a `v*` tag:
 
-- **package**, on macOS 26 and on Ubuntu: `npm run package` (scripts/package.ts) checks that HEAD is the tag and the
-  tree is clean, packs the tarball and checks what is in it. Then, before anything of the registry runs, it writes
-  the tarball's `.sha256` and `.integrity` (npm pack's own integrity, which must be the file's) and the formula. Only
-  then does it install a copy of the tarball, from a temp folder, and run it (macOS only: the package is
-  darwin-only). That install runs the install scripts of dependencies from the registry; afterwards the tarball and
-  both checksum files must be exactly as written, or nothing ships. Last, `npm publish --dry-run` of the tarball.
-  The macOS leg uploads `dist/release/` as the artifact `bulbboard-release`.
+- **package**, on macOS 26 and on Ubuntu, in this order:
+  1. `npm run package -- --no-smoke` (scripts/package.ts) checks that HEAD is the tag and the tree is clean, packs the
+     tarball, checks what is in it, and writes its `.sha256`, its `.integrity` (npm pack's own, which must be the
+     file's) and the formula.
+  2. `npm publish --dry-run` of the tarball.
+  3. The macOS leg uploads `dist/release/` as the artifact `bulbboard-release`. Nothing from the registry has run on
+     the runner yet (`npm ci --ignore-scripts`).
+  4. `npm run package -- --smoke-only` installs a copy of the tarball from a temp folder and runs it (macOS only:
+     the package is darwin-only). That install runs the install scripts of dependencies from the registry, which is
+     why it comes after the upload: nothing it starts can reach the artifact. The tarball must still match its
+     checksums before the copy is made, and the files in `dist/release/` must be unchanged after; the release job
+     needs this step to pass.
+
+  On one computer, `npm run package` does all of it in one run, with the same checks around the install.
 - **release**, on Ubuntu, after both legs passed (scripts/publish.ts, one step each):
   1. `check`: GitHub's settings around the release are as below (the environment `npm` lets exactly the tags `v*`
      deploy; the ruleset "release tags" is active on `refs/tags/v*` with creation, update and deletion, and its bypass

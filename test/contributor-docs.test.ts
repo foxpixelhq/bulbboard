@@ -177,6 +177,10 @@ describe('CONTRIBUTING.md', () => {
     // The package job tries the publish of the tarball it built, on both legs, and publishes nothing.
     assert.match(packageJob, /os: \[macos-26, ubuntu-latest\][^]*run: npm publish "dist\/release\/bulbboard-\$\(node -p 'require\("\.\/package\.json"\)\.version'\)\.tgz" --dry-run --force --ignore-scripts --access public\n/);
     assert.doesNotMatch(packageJob, /id-token|environment:/);
+    // The smoke install runs code from the registry: it comes after the upload of the artifact, as a step of its own.
+    const order = ['run: npm run package -- --no-smoke', 'run: npm publish "dist/release/', 'actions/upload-artifact@', 'run: npm run package -- --smoke-only\n'].map((s) => packageJob.indexOf(s));
+    assert.ok(order.every((at) => at > 0), `every step is there: ${order.join(',')}`);
+    assert.deepEqual([...order].sort((a, b) => a - b), order, 'pack, dry run, upload, then the smoke install');
   });
 
   it('pins every action of the workflows to a full commit SHA, with its version in a comment, so a moved tag runs no new code', () => {
