@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { cannotStartShort } from '../public/claude-start.js';
 import type { DashboardState, SessionsAnswer } from '../src/state.ts';
 import { type RunningBulbboard, scratch, startBulbboard } from './helpers.ts';
 
@@ -57,6 +58,13 @@ describe('Claude Code cannot be started', () => {
       30_000,
     );
     assert.match(state.sources.sessions.error ?? '', /^Claude Code cannot be started: .*ENOENT/);
+    assert.ok(
+      state.sources.sessions.error!.includes(`claude is not on the PATH of Bulbboard's server (${bin}:/usr/bin:/bin)`) && /run bulbboard setup there[^]*tries again by itself/.test(state.sources.sessions.error!),
+      `ENOENT names the server's PATH and the fix: ${state.sources.sessions.error}`,
+    );
+    assert.equal(cannotStartShort(state.sources.sessions.error), 'Claude Code cannot be started: spawn claude ENOENT, retrying', 'the page’s short line is cut from it before the advice');
+    const setup = await until(() => get<DashboardState>('/api/state'), (s) => s.setup !== null, 30_000);
+    assert.equal(setup.setup?.agents.find((a) => a.id === 'claude')?.onPath, false, 'Health is told claude is not on the server’s PATH');
     assert.ok(
       state.warnings.some((w) => w.startsWith('Claude Code cannot be started: ') && w.includes('tries again by itself')),
       `a warning says why and that it retries: ${JSON.stringify(state.warnings)}`,

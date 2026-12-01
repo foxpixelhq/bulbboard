@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { PersonGate, REFUSED_TILE_MS } from '../src/personOnly.ts';
+import { type InsideSession, PersonGate, REFUSED_TILE_MS } from '../src/personOnly.ts';
 import type { Origin } from '../src/sessionProof.ts';
 import { scratch } from './helpers.ts';
 
@@ -27,7 +27,7 @@ function gateWith(origin: () => Promise<Origin> | Origin, file?: string, start =
 
 describe('PersonGate', () => {
   it('lets a sender outside every session through, refuses one inside a session or one it cannot tell, and logs each refusal', async () => {
-    const rows: Array<[string, Origin | Error, unknown, string | null]> = [
+    const rows: Array<[string, Origin | Error, unknown, string | null, InsideSession?]> = [
       ['the page or a plain terminal', { from: 'outside', sender: 77 }, null, null],
       ['nothing runs: nothing was looked up', { from: 'outside', sender: null }, null, null],
       ['a worker with the token and the Origin', { from: 'session', sender: 202, sessionId: 'worker' }, { kind: 'session', sessionId: 'worker' }, 'refused guardrails.approve to curl (pid 202), which runs inside the session w1'],
@@ -36,10 +36,13 @@ describe('PersonGate', () => {
       ['no list: told by a claude process among its parents', { from: 'session', sender: 9, sessionId: null }, { kind: 'session', sessionId: null }, 'refused guardrails.approve to a process (pid 9), which runs inside a Claude Code session not in the list (told by the claude process among its parents)'],
       ['the check read its name already: no lookup', { from: 'session', sender: 202, sessionId: 'worker', name: 'python3' }, { kind: 'session', sessionId: 'worker' }, 'refused guardrails.approve to python3 (pid 202), which runs inside the session w1'],
       ['the check throws', new Error('boom'),{ kind: 'unsure', why: 'the check failed (boom)' }, 'refused guardrails.approve for now: Bulbboard could not tell where it came from (the check failed (boom))'],
+      // An action that is not page-only, sent with the page's Origin from inside a session: it runs as the session's own.
+      ['a worker on an action it then runs as its own', { from: 'session', sender: 202, sessionId: 'worker' }, { kind: 'session', sessionId: 'worker' }, "ran guardrails.approve for curl (pid 202), which runs inside the session w1, as that session's own request: it sent the page's Origin, which gave it none of your rights", 'run-as-session'],
+      ['not sure, on an action that would run: refused for now all the same', { from: 'unsure', why: 'x' }, { kind: 'unsure', why: 'x' }, 'refused guardrails.approve for now: Bulbboard could not tell where it came from (x)', 'run-as-session'],
     ];
-    for (const [what, origin, want, line] of rows) {
+    for (const [what, origin, want, line, inside] of rows) {
       const { gate, logged } = gateWith(() => (origin instanceof Error ? Promise.reject(origin) : origin));
-      assert.deepEqual(await gate.check('guardrails.approve', socket()), want, what);
+      assert.deepEqual(await gate.check('guardrails.approve', socket(), inside), want, what);
       assert.deepEqual(logged, line === null ? [] : [line], `${what}: the log`);
     }
     // A page-only action sent without the page's Origin is refused before the gate; the gate only logs it.
@@ -71,12 +74,17 @@ describe('PersonGate', () => {
     await gate.check('b', socket());
     assert.equal(gate.tile(), null, 'an unsure refusal or a request let through is no tile');
     await gate.check('guardrails.approve', socket());
-    assert.equal(gate.tile()?.cause, 'Bulbboard refused it once: only you may do that, from the page.');
+    assert.equal(gate.tile()?.cause, 'It sent a request as you once; Bulbboard gave it none of your rights.');
     tick(5_000);
     await gate.check('the token rotation', socket());
     const tile = gate.tile()!;
-    assert.deepEqual([tile.tone, tile.title, tile.cause], ['bad', 'A session tried to act as you', 'Bulbboard refused it 2 times: only you may do that, from the page.']);
-    assert.match(tile.fix ?? '', /^The last: the token rotation, sent by curl \(pid 202\) inside the session w1 at /);
+    assert.deepEqual([tile.tone, tile.title, tile.cause], ['bad', 'A session tried to act as you', 'It sent a request as you 2 times; Bulbboard gave it none of your rights.']);
+    assert.match(tile.fix ?? '', /^The last: the token rotation, sent by curl \(pid 202\) inside the session w1 at .*, which was refused\. /);
+    // One that then ran as the session's own request is counted too, and says so.
+    await gate.check('guardrails.add', socket(), 'run-as-session');
+    assert.match(gate.tile()?.cause ?? '', /^It sent a request as you 3 times;/);
+    // Within the second of the last line: no line, so the sender's name is not looked up.
+    assert.match(gate.tile()?.fix ?? '', /^The last: guardrails\.add, sent by a process \(pid 202\) inside the session w1 at .*, which ran as that session's own request\. /);
     tick(REFUSED_TILE_MS);
     assert.notEqual(gate.tile(), null, 'still there a day after the last');
     tick(1);
@@ -88,15 +96,15 @@ describe('PersonGate', () => {
     const first = gateWith(() => ({ from: 'session', sender: 202, sessionId: 'worker' }), file);
     await first.gate.check('guardrails.approve', socket());
     first.tick(1_000);
-    await first.gate.check('the token rotation', socket());
+    await first.gate.check('the token rotation', socket(), 'run-as-session');
     await first.gate.saved();
     // A restart: a new gate on the same file, an hour later.
     const second = gateWith(() => ({ from: 'outside', sender: 1 }), file, 1_800_000_000_000 + 3_600_000);
     await second.gate.load();
-    assert.equal(second.gate.tile()?.cause, 'Bulbboard refused it 2 times: only you may do that, from the page.');
-    assert.match(second.gate.tile()?.fix ?? '', /^The last: the token rotation, sent by curl \(pid 202\) inside the session w1 at /);
+    assert.equal(second.gate.tile()?.cause, 'It sent a request as you 2 times; Bulbboard gave it none of your rights.');
+    assert.match(second.gate.tile()?.fix ?? '', /^The last: the token rotation, sent by curl \(pid 202\) inside the session w1 at .*, which ran as that session's own request\. /);
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))), ['count', 'last'], 'nothing else is kept');
-    for (const text of ['not json', '{"count":0,"last":null}', JSON.stringify({ count: 2, last: { what: 'x', sender: 'y', session: 'z', at: 'now' } }), JSON.stringify({ count: 1, last: { what: 'x'.repeat(201), sender: 'y', session: 'z', at: 1 } })]) {
+    for (const text of ['not json', '{"count":0,"last":null}', JSON.stringify({ count: 2, last: { what: 'x', sender: 'y', session: 'z', at: 'now' } }), JSON.stringify({ count: 1, last: { what: 'x'.repeat(201), sender: 'y', session: 'z', at: 1 } }), JSON.stringify({ count: 1, last: { what: 'x', sender: 'y', session: 'z', at: 1_800_000_000_000, ran: 'yes' } })]) {
       writeFileSync(file, text);
       const fresh = gateWith(() => ({ from: 'outside', sender: 1 }), file);
       await fresh.gate.load();

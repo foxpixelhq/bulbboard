@@ -7,6 +7,43 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Added
+
+- `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
+
+### Changed
+
+- Setup ends by opening the page once the server it started answers (only in a terminal; never with `--dry-run`,
+  or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
+  guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
+  before this release that never saved the guide's progress shows the guide once after the update.
+- The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
+  default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
+
+### Fixed
+
+- The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
+  in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
+  the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot.
+  `bulbboard selftest` runs the same check, and Health and the setup guide's Sign in step say when the server
+  cannot find `claude`, with the same fix.
+- A terminal that cannot start says why: `claude` missing from the server's PATH is said before anything starts,
+  with the fix; a terminal that ends with an error at once is written to the server log, and the tab shows
+  its exit code.
+- `bulbboard setup` without a terminal to confirm says it needs `--yes` and exits 2, where it ended silently.
+- A worker's command that runs node by its full path, as the worker brief asks when `bulbboard` is not found,
+  is no longer refused as "a script Bulbboard cannot read" when node comes from nodejs.org, nvm, fnm, asdf or
+  a CI runner: those are compiled programs of about 100 MB, past the size read as a script, and now run as
+  themselves (Homebrew's node, a small one, already did).
+
+### Security
+
+- A request that carries the page's Origin counts as you only when its sender runs outside every Claude Code
+  session, for every action, not only the page-only ones: from inside a session it gets that session's own
+  rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
+- Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
+  (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
+
 ## [1.0.0] - 2026-11-30
 
 The first public release. Before it, Bulbboard was developed in a private repository through 227 releases, from

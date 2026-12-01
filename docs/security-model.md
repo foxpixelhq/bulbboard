@@ -199,7 +199,11 @@ once and forget it):
    `lookUpTrees` in `src/platform/peerProcess.ts`). Every person-only route is refused when the process that
    sent the request runs inside any live Claude Code session, whatever session it names or none: every
    page-only action, the terminal socket (the orchestrator's too), a module's ticket and its relay, and both
-   steps of a token rotation. The sender is found among every process of your account (macOS: `ps` and one
+   steps of a token rotation. Every other action that carries the page's Origin is asked the same: what the
+   page's word decides there (a guardrail active at once, a decision confirmed by you, text sent to a session
+   unmarked, a start past the usage pause) is yours only from outside every session, so from inside one the
+   action runs as that session's own CLI call, with its rights and no more, and is counted on Health's tile
+   for a session that tried to act as you, which says that it ran so. The sender is found among every process of your account (macOS: `ps` and one
    `lsof` over the sockets to the server's port, then one `ps` for the command lines of the senders and their
    parents only, never every process's; Linux: `/proc`), and its parents are walked up to see whether
    a session's claude process (the `pid` `claude agents --json` gives) is among them. Beside the list, every
@@ -283,7 +287,7 @@ up its parents; the session's process is the `pid` `claude agents --json` gives 
 session makes runs under that process (the Bash tool's shell is its child, and so is every hook it runs),
 so the session's own calls pass, and a worker that reads the orchestrator's id from the session list and
 sends it is refused as the orchestrator: its process runs under its own claude process, not under the
-orchestrator's. Bulbboard goes by the proved session for a few things: only the orchestrator retires guardrails and changes their tier and makes a repo guardrail active without your tap (see "Guardrails, by who may make them active" below), only the orchestrator (and the page) writes
+orchestrator's. Bulbboard goes by the proved session for a few things: only the orchestrator retires guardrails, takes a global repo guardrail back to its repo and makes a repo guardrail active without your tap (see "Guardrails, by who may make them active" below), only the orchestrator (and the page) writes
 or retires a decision of the register (`decisions.add`, `decisions.retire`: a worker or a CLI call outside any session is
 refused, as for `tasks accept`; correcting a text, pinning, Retire all unpinned and its Undo are page-only, and a pinned decision
 is neither retired nor replaced by the orchestrator, so no one but you drops a standing order you pinned), only the orchestrator (and the page) reads the anchor
@@ -311,9 +315,9 @@ cause, and the orchestrator's SessionStart hook does. A request that names a ses
 the token, proved or not. The page names no session and is not checked.
 
 What it costs: the lookup is made only for an action that names a session, the one kind of request that uses
-who it is (not for reading the session list or the state, or a refresh); the person-only routes get their own
-lookup, above, which looks at every process's sockets to the server's port and the names of the sender's
-parents, once per connection. A page-only action the CLI sends without the page's Origin is refused at once;
+who it is (not for reading the session list or the state, or a refresh); the person-only routes, and every
+action sent with the page's Origin, get their own lookup, above, which looks at every process's sockets to the
+server's port and the names of the sender's parents, once per connection. A page-only action the CLI sends without the page's Origin is refused at once;
 the same lookup then names its sender for the log line, at most once a second. One lookup runs at a time and answers every request that waited for it with one `ps` and
 one `lsof` (on Linux one pass over `/proc`); the programs get what is left of the 3 seconds and are stopped
 there. A proof is kept for its connection and that session as listed (its id, process and start) for a
@@ -350,17 +354,17 @@ What it proves, and what not:
 So the "orchestrator only" permissions of the CLI now hold against a worker that sends another session's
 id, which is what text that steers a worker would make it do. They still do not hold against a hostile
 program running as you, which can do all of the above or edit Bulbboard's files directly; treat them as
-that, never as a boundary. The page-only actions are the other half of this: they go by the `Origin`
-header (above), which such a program can send as well.
+that, never as a boundary. The page is the other half of this: it goes by the `Origin` header and a sender
+under no session (above), which such a program, started outside every session, can send as well.
 
 **Guardrails, by who may make them active.** A guardrail is an instruction to sessions, so who may make one
 active is a tier of its own (`src/actions/guardrails.ts`, `src/guardrails.ts`):
 
 - **Global** (no repo, or a repo guardrail promoted): it goes into every new session through the file
-  `~/.claude/CLAUDE.md` imports. Only you make one active, with a tap on the page: approving one, promoting one
-  from the page, restoring a retired one and Accept all are page-only, Accept all leaves the global ones to be
-  approved one by one, and a promotion by the orchestrator takes the approval back, so it waits for you again. A
-  global guardrail the orchestrator adds waits for you too. The orchestrator may retire a guardrail, never bring
+  `~/.claude/CLAUDE.md` imports. Only you make one active, with a tap on the page: approving one, making a repo
+  guardrail global (`guardrails.promote`), restoring a retired one and Accept all are page-only, and Accept all
+  leaves the global ones to be approved one by one. A session, the orchestrator included, only asks for global
+  with `--global`, and a global guardrail the orchestrator adds waits for you too. The orchestrator may retire a guardrail, never bring
   one back: a restore from outside the page is refused, for every tier.
 - **A repo's, from the orchestrator**: active at once, in the fenced block every new worker of that repo gets
   after its brief, marked `[added by the orchestrator]` there, at most 3 per repo in 24 hours
@@ -486,8 +490,8 @@ plan or drop an idea; a worker session, or the CLI outside a session, is refused
 inbox, since what a session notices is a finding and never an idea. Titles and notes are one line, with secrets
 taken out before they are kept, and `bulbboard ideas` prints them fenced as data (`src/fence.ts`).
 This is a guard against a cooperating or injected session, not against a program running as you: who is the page
-and who is a session is told by the request's own headers (the server's Origin, the session id the CLI reports),
-which such a program can send itself, so the Roadmap has the same limit as the task board and the other actions that
+and who is a session is told by the request's own headers (the server's Origin, the session id the CLI reports)
+and by the process that sent it, which a program started outside every session passes, so the Roadmap has the same limit as the task board and the other actions that
 only you or the orchestrator may take (see "Sessions, and every other program that runs as you" above).
 
 **The task board** is the orchestrator's plan, so only you on the page and the orchestrator may shape
@@ -496,7 +500,7 @@ or reorder. Any other caller, a worker session or the CLI outside a session, may
 proposal (state `proposed`, outside To do until you or the orchestrator accept it), withdraw a proposal
 of its own, and restate the task it works on under its own name (`tasks start <id> --worker <its
 name>`: model, effort, branch); everything else is refused (`src/actions/tasks.ts`). Each task keeps
-who added it and who moved it to each state, told apart as above: the page by its `Origin`, the
+who added it and who moved it to each state, told apart as above: the page by its `Origin` from a sender under no session, the
 orchestrator by its session's folder, another session by the id the CLI sends and the name the session
 list has for it, never by what the request body says. So the same limit holds: a program that sends the
 orchestrator's session id writes as the orchestrator. A worker's own task is told by its session id,
@@ -681,7 +685,9 @@ known when it runs, even in part, given to a command that sets the variables it 
 `printf -v "$T"`, `typeset BASH${T}=…`, zsh's `zstyle -a "$T"`; `export PATH="$HOME/bin"` names `PATH` in full
 before anything only known when it runs, and is read); a `${ …; }` command, whose end
 it finds by counting braces rather than as the shell does (a push read in it still asks); a git subcommand or gh command group it does not
-know (either may be an alias or an extension); a shell fed from a pipe; a script it cannot open; a script any
+know (either may be an alias or an extension); a shell fed from a pipe; a script it cannot open, or one past
+256 KB (a compiled program of any size run by its path, Mach-O or ELF by its first bytes with a NUL in its first
+line, runs as itself and is not read; given to a shell, `bash file` or `. file`, it is a script it cannot read); a script any
 command of the same line may write (a redirect into it, `cp` or `mv` onto it, also through a link or in
 another case on a Mac; any script after `tar`, `unzip`, `patch`, `curl`, `wget`, a `git checkout`,
 `git reset`, `git bisect` or `git clone`; any shell script after a write to a path only known when it runs,

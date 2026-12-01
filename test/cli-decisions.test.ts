@@ -109,7 +109,7 @@ describe('bulbboard CLI', () => {
     assert.match((await cli(['help'])).stdout, /anchor \[--hook\]/);
   });
 
-  it('proposes a repo guardrail as global with --global, and promotes or demotes one by id', async () => {
+  it('proposes a repo guardrail as global with --global, demotes one by id, and sends a promote on for the server to refuse', async () => {
     posted.length = 0;
     assert.equal((await cli(['guardrail', 'Floats', '--rule', 'Use the Money helpers', '--repo', 'app', '--global'])).code, 0);
     assert.equal((await cli(['guardrails', 'promote', 'a0000001'])).code, 0);

@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -379,7 +379,8 @@ describe('the modules folder', () => {
     symlinkSync(elsewhere, dir);
     assert.deepEqual(await listModules(dir, opts), { dir, modules: [], problem: `${dir} is a link; modules are read only from real folders, every folder on the way included.` });
     assert.equal(await moduleCode(dir, 'notes', opts), null);
-    rmSync(dir);
+    // unlinkSync, not rmSync: Node 24.3.0's rmSync takes a link to a folder for the folder (ERR_FS_EISDIR).
+    unlinkSync(dir);
     cpSync(elsewhere, dir, { recursive: true });
     chmodSync(dir, 0o757);
     assert.match((await listModules(dir, opts)).problem!, /can be written by other users/);

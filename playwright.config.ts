@@ -37,8 +37,9 @@ export default defineConfig({
   testDir: TEST_DIR,
   testMatch: '*.spec.ts',
   outputDir: 'test-results/visual',
-  // Waits for a calm Mac before any browser starts (test/visual/calm.ts).
-  globalSetup: './test/visual/calm.ts',
+  // Waits for a calm Mac before any browser starts (test/visual/calm.ts), and lets Tab in WebKit reach every
+  // control whatever the Mac's Keyboard navigation is (test/visual/keyboard.ts).
+  globalSetup: ['./test/visual/calm.ts', './test/visual/keyboard.ts'],
   // Three browsers at a time; PW_WORKERS=1 on a Mac that is busy with something else. WebKit on this Mac: one.
   workers: WEBKIT_SPEC ? 1 : Number(process.env.PW_WORKERS) || 3,
   fullyParallel: true,

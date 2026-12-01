@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, healthLamp, healthTiles, mcpText, setupItems, skillsItem, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -70,6 +70,24 @@ function sentences(state: Any, extra: Any = {}): Array<[string, string]> {
   return out;
 }
 
+/** `state` with claude not on the server's PATH (src/agentChoice.ts agentCards), as the LaunchAgent saw it before setup recorded one. */
+const offPath = (state: Any): Any => ({ ...state, setup: { ...state.setup, claudeVersion: null, agents: state.setup.agents.map((a: Any) => (a.id === 'claude' ? { ...a, onPath: false } : a)) } });
+
+describe('why Claude Code does not start, on the page', () => {
+  it('Health says claude is not on the server’s PATH and names setup, where it would say it does not answer; a terminal shows a non-zero exit code and where to look', () => {
+    const line = (state: Any) => (setupItems(state, product) as Any[])[0];
+    assert.deepEqual(line(offPath(demoState(NOW))), { ok: false, label: 'claude', text: "Not on the server's PATH: run bulbboard setup in a terminal where it works." });
+    assert.equal(line({ ...demoState(NOW), setup: { ...demoState(NOW).setup, claudeVersion: null } }).text, 'Does not answer: install it and sign in.', 'on the PATH, but no answer');
+    // The setup guide's Sign in step shows claudeSetupText too (public/app.js): one text for both.
+    for (const state of [demoState(NOW), offPath(demoState(NOW)), { ...demoState(NOW), setup: { ...demoState(NOW).setup, claudeVersion: null } }] as Any[]) {
+      assert.equal(line(state).text, claudeSetupText(state.setup), 'Health and the guide say the same');
+    }
+    for (const [code, shown] of [[127, /^This terminal ended with exit code 127\. If it ended at once, Health and the server log/], [0, /^This terminal ended\. Close the tab/], [null, /^This terminal ended\. Close the tab/]] as const) {
+      assert.match(terminalEnded(code), shown, String(code));
+    }
+  });
+});
+
 /** The limit as the task set it: one short sentence is at most 100 characters (public/health.js HEALTH_TEXT_MAX may be lower, never higher). */
 const LIMIT = 100;
 
@@ -87,6 +105,7 @@ describe('Health says one short sentence per item', () => {
       ...sentences({ ...troubled(), personOnly: await refusedTile(1234) }),
       ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
       ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
+      ...sentences(offPath(troubled())),
     ];
     assert.ok(all.length > 40, `the states exercise every item (${all.length})`);
     assert.ok(HEALTH_TEXT_MAX <= LIMIT, `the page's own limit (${HEALTH_TEXT_MAX}) is not above ${LIMIT}`);
@@ -135,7 +154,7 @@ describe('the lamps of Health', () => {
     assert.ok(tiles.length >= 15);
     // A session that tried a person-only route: the server's words, the link to docs/health.md and the details as the tip.
     const refused = tiles.find((t) => t.title === 'A session tried to act as you');
-    assert.deepEqual([refused?.tone, refused?.text, refused?.docs, /^The last: settings\.update, sent by curl/.test(refused?.tip ?? '')], ['bad', 'Bulbboard refused it 2 times: only you may do that, from the page.', 'refused-requests', true]);
+    assert.deepEqual([refused?.tone, refused?.text, refused?.docs, /^The last: settings\.update, sent by curl/.test(refused?.tip ?? '')], ['bad', 'It sent a request as you 2 times; Bulbboard gave it none of your rights.', 'refused-requests', true]);
     assert.equal(healthTiles({ ...state, personOnly: null }, { tilde, setup: setupItems(state, product), untrusted: [] }).some((t: Any) => t.docs === 'refused-requests'), false);
     // Claude Code's configuration changed: the server's words, the changes as the tip, and the button that acknowledges it.
     const changed = healthTiles({ ...state, configChange: configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.action?.name === 'config.acknowledge') as Any;

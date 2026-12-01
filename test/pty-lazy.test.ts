@@ -51,7 +51,8 @@ describe('node-pty that does not load', () => {
         throw new Error('spawn EPERM');
       },
     }));
-    assert.throws(() => spawnPty('x', [], SPAWN), /EPERM[^]*chmod \+x/);
+    // A program that is there: one that is not is refused before the spawn (src/pty.ts notFound).
+    assert.throws(() => spawnPty('/bin/echo', [], SPAWN), /EPERM[^]*chmod \+x/);
   });
 });
 
