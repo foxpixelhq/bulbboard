@@ -3,10 +3,13 @@
 // smoke install is test/package-smoke.check.ts (npm run test:package).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { RunResult, Runner } from '../src/run.ts';
-import { LIMITS, type PackInfo, checkContents, checkTree, publishSteps, registryTime, renderFormula, scanText, youngDependencies } from '../scripts/package.ts';
+import { type RunResult, type Runner, run } from '../src/run.ts';
+import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, youngDependencies } from '../scripts/package.ts';
+import { scratch } from './helpers.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const KB = 1024;
@@ -126,6 +129,65 @@ describe('npm run package: the files allowlist of package.json', () => {
   it('has npm run package and npm run test:package', () => {
     assert.equal(pkg.scripts.package, 'node scripts/package.ts');
     assert.match(pkg.scripts['test:package']!, /package-smoke\.check\.ts/);
+  });
+
+  it('has no "os" field: npm checks it for this package too, so npm ci of a clone on Linux (CI, contributors) would fail with EBADPLATFORM', () => {
+    assert.equal('os' in pkg, false);
+  });
+});
+
+describe('npm run package: the published package is for macOS only', () => {
+  const manifest = { name: 'bulbboard', version: '1.2.3', bin: { bulbboard: 'bin/bulbboard.mjs' }, engines: { node: '>=24.3' } };
+
+  /** A tarball the way npm packs one: package/package.json and a file beside it. */
+  function tarballOf(t: { after(fn: () => void): void }, over: Record<string, unknown> = {}): string {
+    const dir = scratch(t, 'pkg-os');
+    mkdirSync(path.join(dir, 'package', 'bin'), { recursive: true });
+    writeFileSync(path.join(dir, 'package', 'package.json'), `${JSON.stringify({ ...manifest, ...over }, null, 2)}\n`);
+    writeFileSync(path.join(dir, 'package', 'bin', 'bulbboard.mjs'), '#!/usr/bin/env node\n');
+    const tarball = path.join(dir, 'bulbboard-1.2.3.tgz');
+    execFileSync('tar', ['-czf', tarball, '-C', dir, 'package']);
+    return tarball;
+  }
+  const unpack = (t: { after(fn: () => void): void }, tarball: string): string => {
+    const dir = scratch(t, 'pkg-os-out');
+    execFileSync('tar', ['-xzf', tarball, '-C', dir]);
+    return path.join(dir, 'package');
+  };
+
+  it('adds "os": ["darwin"] to the tarball’s package.json and nothing else, and says the integrity and shasum of the tarball it leaves', async (t) => {
+    const tarball = tarballOf(t);
+    const out = await restrictToMac(tarball, run);
+    assert.equal(typeof out, 'object', String(out));
+    const root = unpack(t, tarball);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')), { ...manifest, os: ['darwin'] });
+    assert.equal(readFileSync(path.join(root, 'bin', 'bulbboard.mjs'), 'utf8'), '#!/usr/bin/env node\n');
+    const bytes = readFileSync(tarball);
+    assert.deepEqual(out, { integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') });
+  });
+
+  it('says why when it cannot: no tarball, or a tarball without a package.json', async (t) => {
+    assert.match(String(await restrictToMac(path.join(scratch(t, 'pkg-os-none'), 'none.tgz'), run)), /could not unpack the tarball/);
+    const dir = scratch(t, 'pkg-os-empty');
+    mkdirSync(path.join(dir, 'package'));
+    writeFileSync(path.join(dir, 'package', 'README.md'), 'x');
+    const tarball = path.join(dir, 'x.tgz');
+    execFileSync('tar', ['-czf', tarball, '-C', dir, 'package']);
+    assert.match(String(await restrictToMac(tarball, run)), /no readable package\.json/);
+  });
+
+  it('refuses an unpacked package whose package.json lacks it', (t) => {
+    const rows: Array<[string, Record<string, unknown>, boolean]> = [
+      ['no os', {}, true],
+      ['os linux', { os: ['linux'] }, true],
+      ['os darwin and linux', { os: ['darwin', 'linux'] }, true],
+      ['os darwin', { os: ['darwin'] }, false],
+    ];
+    for (const [what, over, refused] of rows) {
+      const root = unpack(t, tarballOf(t, over));
+      const { problems } = inspectUnpacked(root, []);
+      assert.equal(problems.some((p) => /"os": \["darwin"\]/.test(p)), refused, what);
+    }
   });
 });
 

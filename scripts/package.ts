@@ -2,7 +2,8 @@
 // before anyone ships it (steps 1-7):
 //
 //   1. the tree is clean and HEAD is the tag vX.Y.Z (--dev skips this, and says so)
-//   2. npm pack (prepack builds lib/) into dist/release/
+//   2. npm pack (prepack builds lib/) into dist/release/, then the tarball's package.json gets "os": ["darwin"]
+//      (the repo's has none: npm would refuse `npm ci` of a clone on Linux)
 //   3. content check: only the allowlist, no .ts in lib/, no test/, docs/, .DS_Store or /Users/ path,
 //      the same version inside, the size limits of 2.5
 //   4. every runtime dependency in package-lock.json was published at least 2 days ago (brew's
@@ -385,12 +386,42 @@ export type PackageResult =
   | { ok: true; tarball: string; sha256: string; integrity: string | undefined; formula: string; steps: string[]; warnings: string[]; passed: string[] }
   | { ok: false; problems: string[]; warnings: string[] };
 
+/**
+ * Makes the packed tarball's package.json say `"os": ["darwin"]`, so `npm install -g bulbboard` on another system
+ * stops with npm's own EBADPLATFORM. The repo's package.json must not have it: npm checks `os` of the root package
+ * as well, so `npm ci` of a clone on Linux (CI, contributors) would fail. The tarball is unpacked, edited and packed
+ * again, so its integrity and shasum change: they are returned. A problem text when it cannot be done.
+ */
+export async function restrictToMac(tarball: string, runner: Runner): Promise<{ integrity: string; shasum: string } | string> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'bulbboard-package-os-'));
+  try {
+    const untar = await runner('tar', ['-xzf', tarball, '-C', dir], { timeoutMs: 120_000 });
+    if (untar.code !== 0) return `tar could not unpack the tarball to add "os": ${untar.stderr.trim()}`;
+    const file = path.join(dir, 'package', 'package.json');
+    let manifest: Record<string, unknown>;
+    try {
+      manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    } catch {
+      return 'the tarball has no readable package.json to add "os" to';
+    }
+    writeFileSync(file, `${JSON.stringify({ ...manifest, os: ['darwin'] }, null, 2)}\n`);
+    const tar = await runner('tar', ['-czf', tarball, '-C', dir, 'package'], { timeoutMs: 120_000 });
+    if (tar.code !== 0) return `tar could not pack the tarball again: ${tar.stderr.trim()}`;
+    const bytes = readFileSync(tarball);
+    return { integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The package from the folder `dir` where the tarball was unpacked: its version, and the text files with a /Users/ path. */
-function inspectUnpacked(dir: string, files: PackedFile[]): { version: string | null; problems: string[] } {
+export function inspectUnpacked(dir: string, files: PackedFile[]): { version: string | null; problems: string[] } {
   const problems: string[] = [];
   let version: string | null = null;
   try {
-    version = (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { version?: string }).version ?? null;
+    const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { version?: string; os?: unknown };
+    version = manifest.version ?? null;
+    if (JSON.stringify(manifest.os) !== '["darwin"]') problems.push('package.json in the tarball lacks "os": ["darwin"] (restrictToMac adds it)');
   } catch {
     // Reported by the caller as a version that is not there.
   }
@@ -426,6 +457,13 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     return refuse([`npm pack --json said something this script cannot read (${(error as Error).message}): ${packed.stdout.trim().slice(0, 200)}`]);
   }
   const tarball = path.join(o.outDir, info.filename);
+  // The published package, not the repo's, is for macOS only; its integrity is the one of the tarball as it stays.
+  const restricted = await restrictToMac(tarball, o.run);
+  if (typeof restricted === 'string') {
+    rmSync(tarball, { force: true });
+    return refuse([restricted]);
+  }
+  info = { ...info, ...restricted };
 
   // 3 and 4: all the problems at once, so one run shows everything to fix.
   const problems = checkContents(info, o.limits);

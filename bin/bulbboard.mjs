@@ -10,8 +10,8 @@ import { pathToFileURL } from 'node:url';
 
 // macOS for users, Linux for CI and contributors (README.md, CONTRIBUTING.md): the npm package (lib/, no src/) is
 // refused on any other system with a message, not left to fail somewhere inside. A clone is not: contributors and
-// CI run the tests and the code there. package.json has no "os" field for this: npm would then refuse `npm ci`
-// of the clone on Linux as well (EBADPLATFORM, measured), which is the one thing Linux is for.
+// CI run the tests and the code there. The repo's package.json has no "os" field: npm would then refuse `npm ci`
+// of the clone on Linux as well (EBADPLATFORM, measured). scripts/package.ts adds "os": ["darwin"] to the published package only.
 if (process.platform !== 'darwin' && existsSync(path.join(import.meta.dirname, '..', 'lib', 'main.js')) && !existsSync(path.join(import.meta.dirname, '..', 'src', 'main.ts'))) {
   console.error(`Bulbboard runs on macOS only, and this is ${process.platform}. Linux is for CI and contributors, who work from a clone of the repository (see CONTRIBUTING.md).`);
   process.exit(1);
