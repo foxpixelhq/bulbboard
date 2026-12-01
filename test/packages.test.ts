@@ -301,6 +301,8 @@ describe('PackageChecker', () => {
       ['npm succeeded', { code: 1, stdout: fixture('npm-outdated.recorded.json') }, null],
       ['npm failed', { code: 1, stdout: '', stderr: secretEcho }, '401 Unauthorized'],
       ['npm timed out', { code: null, timedOut: true, stderr: secretEcho }, 'did not finish'],
+      // The line is cut at 300 characters right inside the token: what is left of it is hidden too.
+      ['npm failed, its line cut inside the token', { code: 1, stdout: '', stderr: `npm error ${'x'.repeat(284)}tok-1234567890 rejected` }, 'x…'],
     ];
     for (const [what, answer, error] of rows) {
       const seen: Array<{ env: Record<string, string> | undefined; user: string; mode: number; dirMode: number }> = [];
@@ -332,7 +334,7 @@ describe('PackageChecker', () => {
       assert.equal(check?.state, error === null ? 'ok' : 'error', what);
       if (error !== null) assert.match(check?.state === 'error' ? check.error : '', new RegExp(error), what);
       const said = [...lines, JSON.stringify(check), readFileSync(cacheFile, 'utf8')].join('\n');
-      assert.equal(said.includes('tok-1234567890'), false, `${what}: the token is in no message, log line or cache: ${said}`);
+      assert.equal(said.includes('tok-12'), false, `${what}: the token, or a start of it, is in no message, log line or cache: ${said}`);
     }
 
     // A global file that names a set variable gets its own copy the same way; a file that names none is given as it is.

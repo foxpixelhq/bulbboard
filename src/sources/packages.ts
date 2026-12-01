@@ -572,7 +572,9 @@ export class PackageChecker {
         }
       }
       if (result.code === 0 && !result.timedOut) return { state: 'ok', checkedAt, durationMs, packages: [] };
-      return failed(describeFailure('npm outdated', result, timeoutMs));
+      // Hidden before describeFailure cuts the line, so no start of a value is left where the cut falls inside it.
+      const output = { stdout: withoutValues(result.stdout, own.values), stderr: withoutValues(result.stderr, own.values) };
+      return failed(describeFailure('npm outdated', { ...result, ...output }, timeoutMs));
     } finally {
       await own.dispose();
     }
