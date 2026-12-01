@@ -112,30 +112,6 @@ describe("the comparison of Claude Code's configuration", () => {
     assert.deepEqual(await again.check('w1', [wt]), [`${path.join(claude, 'settings.local.json')} was added`]);
     await again.acknowledge();
 
-    // A folder too big to compare always shows, even once acknowledged: it is never taken as seen.
-    const many = path.join(claude, 'commands');
-    mkdirSync(many);
-    for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(many, `c${i}.md`), '');
-    const tooMany = `${many}/ holds more than ${MAX_FILES} files, too many to compare`;
-    assert.ok((await again.check('w1', [wt])).includes(tooMany));
-    await again.acknowledge();
-    assert.ok((await again.check('w1', [wt])).includes(tooMany), 'still shows once acknowledged');
-    rmSync(many, { recursive: true });
-    assert.deepEqual(await again.check('w1', [wt]), [`${many}/ was removed`]);
-    await again.acknowledge();
-    assert.deepEqual(await again.check('w1', [wt]), []);
-    // One too big in another repo Bulbboard knows holds only the workers of that repo, named on Health.
-    const other = path.join(root, 'other');
-    mkdirSync(path.join(other, '.claude', 'agents'), { recursive: true });
-    git(other, 'init', '-q', '-b', 'main');
-    const both = new ConfigWatch(path.join(root, 'data', 'both.json'), { ...inputs, repos: () => [repo, other] });
-    await both.load();
-    await both.check('w1', [wt]);
-    for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(other, '.claude', 'agents', `a${i}.md`), '');
-    const big = `${path.join(other, '.claude', 'agents')}/`;
-    assert.deepEqual((await both.check('w1', [wt])).filter((l) => l.includes('too many')), [], "not this worker's repo");
-    assert.ok((await both.check('w2', [other])).includes(`${big} holds more than ${MAX_FILES} files, too many to compare`));
-
     // One key, one reading: a worktree session and a main-checkout session over files that did not change give no change,
     // whichever of them checked last, and a real change in either place still shows. settings.local.json is
     // gitignored: the main checkout has it and its worktree does not.
@@ -328,6 +304,37 @@ describe("the comparison of Claude Code's configuration", () => {
       await watch.acknowledge();
       assert.deepEqual(await watch.check('w1', [wt]), [], `${name}: seen once acknowledged`);
     }
+  });
+
+  // Apart from the test above: writing and hashing 20,000 files is most of its time, and a busy Mac (three suites at
+  // once) took the two together past the test time limit.
+  it('shows a folder too big to compare at every check, and only to the workers it is theirs', async (t) => {
+    const { root, claude, repo, wt, home, watch } = setup(t);
+    await watch.load();
+    assert.deepEqual(await watch.check('w1', [wt]), []);
+    // A folder too big to compare always shows, even once acknowledged: it is never taken as seen.
+    const many = path.join(claude, 'commands');
+    mkdirSync(many);
+    for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(many, `c${i}.md`), '');
+    const tooMany = `${many}/ holds more than ${MAX_FILES} files, too many to compare`;
+    assert.ok((await watch.check('w1', [wt])).includes(tooMany));
+    await watch.acknowledge();
+    assert.ok((await watch.check('w1', [wt])).includes(tooMany), 'still shows once acknowledged');
+    rmSync(many, { recursive: true });
+    assert.deepEqual(await watch.check('w1', [wt]), [`${many}/ was removed`]);
+    await watch.acknowledge();
+    assert.deepEqual(await watch.check('w1', [wt]), []);
+    // One too big in another repo Bulbboard knows holds only the workers of that repo, named on Health.
+    const other = path.join(root, 'other');
+    mkdirSync(path.join(other, '.claude', 'agents'), { recursive: true });
+    git(other, 'init', '-q', '-b', 'main');
+    const both = new ConfigWatch(path.join(root, 'data', 'both.json'), { home, env: { HOME: home }, managedDir: '/none', repos: () => [repo, other] });
+    await both.load();
+    await both.check('w1', [wt]);
+    for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(other, '.claude', 'agents', `a${i}.md`), '');
+    const big = `${path.join(other, '.claude', 'agents')}/`;
+    assert.deepEqual((await both.check('w1', [wt])).filter((l) => l.includes('too many')), [], "not this worker's repo");
+    assert.ok((await both.check('w2', [other])).includes(`${big} holds more than ${MAX_FILES} files, too many to compare`));
   });
 
   it('passes the changes Claude Code makes by itself, holds every other, and shows on Health what changed', async (t) => {
