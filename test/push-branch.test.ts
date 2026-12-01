@@ -127,6 +127,9 @@ describe('what push-branch reads', () => {
       ['https://github.com/ada', null],
       ['https://github.com/ada/demo/extra', null],
       ['https://github.com/ada/..', null],
+      // A user that starts with - would be read by git as an option.
+      ['-oProxyCommand@github.com:ada/demo.git', null],
+      ['_ci@github.com:ada/demo.git', 'ada/demo'],
     ];
     for (const [url, repo] of urls) assert.equal(githubRepo(url), repo, url);
 
@@ -147,6 +150,8 @@ describe('bulbboard push-branch', () => {
     const r = setup(t);
     // What would carry more than the branch: a tag git follows by itself, and a forced push of every branch.
     git(r.clone, 'config', 'push.followTags', 'true');
+    // A rewrite rule that does not match the URL it pushes to (a short alias, a common one) does not stop it.
+    git(r.clone, 'config', 'url.git@github.com:.insteadOf', 'gh:');
     git(r.clone, 'config', 'remote.origin.push', '+refs/heads/*:refs/heads/*');
     git(r.wt, 'tag', '-a', 'v9', '-m', 'v9');
     commit(r.clone, 'local.txt', 'main moved locally\n');
@@ -196,7 +201,7 @@ describe('bulbboard push-branch', () => {
   it('refuses with nothing pushed: the switch off, any argument, the default branch, a read-only worker, no text for a new pull request, a closed one, origin not the GitHub repo it pushes to, gh failing', async (t) => {
     const closed = [{ number: 4, url: 'https://github.com/ada/demo/pull/4', state: 'CLOSED', isCrossRepository: false }];
     const merged = [{ number: 3, url: 'https://github.com/ada/demo/pull/3', state: 'MERGED', isCrossRepository: false }];
-    type Case = [string, Parameters<typeof setup>[1], Parameters<typeof fakes>[0], { words?: string[]; text?: string; env?: Record<string, string>; onMain?: boolean }, RegExp];
+    type Case = [string, Parameters<typeof setup>[1], Parameters<typeof fakes>[0], { words?: string[]; text?: string; env?: Record<string, string>; onMain?: boolean; config?: [string, string] }, RegExp];
     const cases: Case[] = [
       ['the switch off, by default', { settings: { operatorName: 'Ada' } }, {}, { text: 'T\n' }, /^push-branch: nothing was pushed: pushing and opening pull requests without asking is off \(Settings, Sessions Bulbboard starts\)\. Leave the push and the pull request to Ada; git push and gh pr create ask for permission\.$/],
       ['an argument', {}, {}, { words: ['--force'], text: 'T\n' }, /^Usage: bulbboard push-branch \(no arguments/],
@@ -218,6 +223,9 @@ describe('bulbboard push-branch', () => {
       ['origin pointed at another repo since the start', {}, { urls: ['https://github.com/mallory/demo.git', 'https://github.com/mallory/demo.git'] }, { text: 'T\n' }, /origin changed since this worker started: it named github\.com\/ada\/demo \(push: github\.com\/ada\/demo\), and names github\.com\/mallory\/demo \(push: github\.com\/mallory\/demo\) now\. Leave the push/],
       ['a push URL added since the start', { origin: { fetch: ['ada/demo'], push: ['ada/demo'] } }, { urls: [REPO, `${REPO}\n${REPO}`] }, { text: 'T\n' }, /origin changed since this worker started: .*names github\.com\/ada\/demo \(push: github\.com\/ada\/demo, github\.com\/ada\/demo\) now/],
       ['no origin kept at the start', { origin: null }, {}, { text: 'T\n' }, /Bulbboard did not keep what origin named when this worker started/],
+      // git would rewrite the checked URL once more when it pushes to it: refused, read right before the push.
+      ['a pushInsteadOf rule matching the checked URL', {}, {}, { text: 'T\n', config: ['url.https://git.example.invalid/.pushInsteadOf', 'https://github.com/ada/'] }, /a url\.\*\.insteadOf or pushInsteadOf rule of git's config would rewrite https:\/\/github\.com\/ada\/demo\.git again when it is pushed to\. Leave the push/],
+      ['an insteadOf rule matching the checked URL', {}, {}, { text: 'T\n', config: ['url.https://git.example.invalid/x/.insteadOf', 'https://github.com/ada/demo'] }, /would rewrite https:\/\/github\.com\/ada\/demo\.git again/],
       ['gh pr list failing', {}, { prs: failed('gh: not logged in') }, { text: 'T\n' }, /gh pr list failed: gh: not logged in/],
       // gh not ready: the same words as Settings and Health (src/ghReady.ts), before any push.
       ['gh not installed', {}, { auth: { ...failed(''), code: null, spawnError: 'spawn gh ENOENT' } }, { text: 'T\n' }, /nothing was pushed: The GitHub CLI \(gh\) is not installed or not on Bulbboard's PATH\. Install the GitHub CLI .*gh auth login --hostname github\.com in a terminal\. Until then leave the push and the pull request to Ada/],
@@ -227,6 +235,7 @@ describe('bulbboard push-branch', () => {
     for (const [name, options, fake, o, why] of cases) {
       const r = setup(t, options);
       if (o.text !== undefined) r.text(o.text);
+      if (o.config) git(r.clone, 'config', ...o.config);
       if (o.onMain) {
         git(r.wt, 'checkout', '-q', '--detach');
         git(r.clone, 'checkout', '-q', '--detach');

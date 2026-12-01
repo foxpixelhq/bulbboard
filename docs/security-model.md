@@ -706,8 +706,10 @@ What it does not hold: what the worker commits is what gets pushed, so with the 
 content leaves the machine without your look, as it would after your yes to a push. origin is trusted as it
 was when the worker started: a repo whose origin already pointed somewhere you do not want is pushed there,
 and so is one an earlier worker of the same repo pointed elsewhere (the repo's config is shared by its
-worktrees) before this worker started. A `url.<base>.pushInsteadOf` rule set while the command runs still
-rewrites the URL it pushes to.
+worktrees) before this worker started. git rewrites a URL given on the command line too
+(`url.<base>.insteadOf`, `pushInsteadOf`): right before the push the command refuses when a rule of git's
+config would rewrite a checked URL again, but a rule set in the moment between that read and the push, by a
+command the worker left running, still would.
 The pull request is
 where you look, and the merge is yours: the command never merges, nor runs `gh pr merge`. The repo's
 pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from
