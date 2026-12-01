@@ -106,6 +106,11 @@ export interface ActionContext {
   /** The server parts of approved modules (src/moduleServer.ts); an approval loads one. */
   moduleServer: Pick<ModuleServer, 'load'>;
   pollers: ActionPollers;
+  /**
+   * Checks again whether gh is ready for push-branch (src/ghReady.ts), for Health too: why not and the fix, or null.
+   * Left out where nothing checks it (a test's context): Settings then says nothing of gh.
+   */
+  ghReady?: () => Promise<string | null>;
   /** Latest session list, null before the first read. */
   sessions: () => SessionView[] | null;
   /** The scanned repos, [] before the first scan. */

@@ -20,7 +20,10 @@
 //   when it cannot run.
 // - permissions.allow for one exact command, `bulbboard sync-main` (SYNC_MAIN_RULE): the worker merges the
 //   default branch into its own branch without a prompt, while `git merge` keeps asking. The command checks
-//   the rest when it runs, the Settings switch included (src/syncMain.ts). A read-only worker does not get it.
+//   the rest when it runs, the Settings switch included (src/syncMain.ts). The same for `bulbboard push-branch`
+//   (PUSH_BRANCH_RULE): the worker pushes its own branch and opens or updates its pull request, while `git push`
+//   and `gh pr create` keep asking and `gh pr merge` too: merging stays with the person (src/pushBranch.ts).
+//   A read-only worker gets neither.
 // - A SessionStart hook on `compact` that gives the worker its brief again after a compaction, which can
 //   drop it from the conversation: the brief is the end of the first message, found in the transcript.
 // - For a read-only task (`bulbboard start --read-only`): commit, push, merge and pull request denied, by
@@ -51,6 +54,8 @@ export type BriefKind = 'worker' | 'read-only';
 export const OUTWARD = ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)'] as const;
 /** The one command a worker may run without a prompt: exactly this text, no arguments (src/syncMain.ts). */
 export const SYNC_MAIN_RULE = 'Bash(bulbboard sync-main)';
+/** The other one: exactly this text, no arguments; it pushes the worker's own branch and opens or updates its pull request (src/pushBranch.ts). */
+export const PUSH_BRANCH_RULE = 'Bash(bulbboard push-branch)';
 /** What a read-only worker may not do either, though it stays on the machine. */
 export const READ_ONLY_DENY = [...OUTWARD, 'Bash(git commit:*)'] as const;
 /** The tools the read-only hook looks at: every built-in tool that writes a file. */
@@ -491,7 +496,7 @@ export function workerSettings(kind: BriefKind, hooks: WorkerHooks): Record<stri
   });
   if (kind === 'worker') {
     const protect = { matcher: WRITE_TOOLS, hooks: [{ type: 'command', command: protectHookCommand(hooks.node, hooks.script, hooks.findingsDir), timeout: HOOK_TIMEOUT_S, onFailure: 'block' }] };
-    return { permissions: { ask: [...OUTWARD], allow: [SYNC_MAIN_RULE], deny: [...WORKER_DENY] }, hooks: { SessionStart: [compact], PreToolUse: [protect, outward('ask')] } };
+    return { permissions: { ask: [...OUTWARD], allow: [SYNC_MAIN_RULE, PUSH_BRANCH_RULE], deny: [...WORKER_DENY] }, hooks: { SessionStart: [compact], PreToolUse: [protect, outward('ask')] } };
   }
   return {
     permissions: { deny: [...READ_ONLY_DENY, ...WORKER_DENY] },

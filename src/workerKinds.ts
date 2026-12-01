@@ -33,12 +33,37 @@ interface Entry {
    */
   repoAtStart?: string;
   branchesAtStart?: string[];
+  /**
+   * What origin named at the start, fetch and push, each URL as its github.com `owner/repo` (null for one of another
+   * host): `bulbboard push-branch` pushes only while origin still names the same (src/pushBranch.ts). Absent on
+   * entries kept before this was recorded, and for a start outside a repo.
+   */
+  originAtStart?: OriginRepos;
 }
 
-/** What a worker's start found in its repo: the common git folder ('' outside a repo) and its local branches. */
+/** The URLs of origin, fetch and push, each as its github.com `owner/repo`, or null for one of another host. */
+export interface OriginRepos {
+  fetch: (string | null)[];
+  push: (string | null)[];
+}
+
+/** What a worker's start found in its repo: the common git folder ('' outside a repo), its local branches and origin. */
 export interface StartRepo {
   common: string;
   branches: string[];
+  origin?: OriginRepos;
+}
+
+const REPO_NAME = /^[\w-]+\/[\w.-]+$/;
+const repoList = (v: unknown): (string | null)[] | null =>
+  Array.isArray(v) && v.length <= 20 && v.every((r) => r === null || (typeof r === 'string' && REPO_NAME.test(r))) ? (v as (string | null)[]) : null;
+
+/** origin's repos as kept in the file, or null when they are not that shape. */
+function toOrigin(v: unknown): OriginRepos | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const fetch = repoList((v as Record<string, unknown>).fetch);
+  const push = repoList((v as Record<string, unknown>).push);
+  return fetch && push ? { fetch: [...fetch], push: [...push] } : null;
 }
 
 /** The most entries kept, newest first: a few months of starts, and a small file. */
@@ -53,7 +78,8 @@ function toEntry(v: unknown): Entry | null {
   const pinned = typeof e.branch === 'string' && typeof e.common === 'string' ? { branch: e.branch, common: e.common } : {};
   const branches = Array.isArray(e.branchesAtStart) && e.branchesAtStart.every((b) => typeof b === 'string') ? (e.branchesAtStart as string[]) : null;
   const start = typeof e.repoAtStart === 'string' && branches ? { repoAtStart: e.repoAtStart, branchesAtStart: branches } : {};
-  return { id: e.id, sessionId: e.sessionId as string | null, kind: e.kind as WorkerKind, at: e.at, ...pinned, ...start };
+  const origin = toOrigin(e.originAtStart);
+  return { id: e.id, sessionId: e.sessionId as string | null, kind: e.kind as WorkerKind, at: e.at, ...pinned, ...start, ...(origin ? { originAtStart: origin } : {}) };
 }
 
 export class WorkerKinds {
@@ -88,7 +114,8 @@ export class WorkerKinds {
    */
   async record(id: string, kind: WorkerKind, start?: StartRepo): Promise<void> {
     if (!ID.test(id)) return;
-    const found = start && kind !== 'none' ? { repoAtStart: start.common, branchesAtStart: [...start.branches] } : {};
+    const origin = start?.origin ? { originAtStart: { fetch: [...start.origin.fetch], push: [...start.origin.push] } } : {};
+    const found = start && kind !== 'none' ? { repoAtStart: start.common, branchesAtStart: [...start.branches], ...origin } : {};
     this.#entries = [{ id, sessionId: null, kind, at: this.#now(), ...found }, ...this.#entries.filter((e) => e.id !== id)].slice(0, MAX_KINDS);
     await this.#save();
   }
@@ -136,6 +163,16 @@ export class WorkerKinds {
     const byConversation = this.#entries.find((e) => e.sessionId === session.sessionId);
     if (byConversation) return byConversation.kind;
     return (session.id ? this.#entries.find((e) => e.id === session.id && e.sessionId === null)?.kind : undefined) ?? null;
+  }
+
+  /** What origin named when the running session started, as kindNow finds it, read only (`bulbboard push-branch`); null when not kept. */
+  originNow(session: { id: string | null; sessionId: string }): OriginRepos | null {
+    const origin = this.#entryNow(session)?.originAtStart;
+    return origin ? { fetch: [...origin.fetch], push: [...origin.push] } : null;
+  }
+
+  #entryNow(session: { id: string | null; sessionId: string }): Entry | undefined {
+    return this.#entries.find((e) => e.sessionId === session.sessionId) ?? (session.id ? this.#entries.find((e) => e.id === session.id && e.sessionId === null) : undefined);
   }
 
   /**

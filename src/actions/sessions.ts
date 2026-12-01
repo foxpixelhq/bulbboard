@@ -57,7 +57,7 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
   /** The brief a start with a task goes out with; it names the findings folder when the setting moved it. */
   function workerBrief(readOnly: boolean): string {
     const findings = settings.findingsDir();
-    const options = { findingsDir: findings === expandHome(SETTINGS.findingsDir.default) ? null : findings, heavyRun: lockOpenFlags() !== null, subagents: settings.get('workerSubagents'), cli: ctx.briefing.cli() };
+    const options = { findingsDir: findings === expandHome(SETTINGS.findingsDir.default) ? null : findings, heavyRun: lockOpenFlags() !== null, subagents: settings.get('workerSubagents'), cli: ctx.briefing.cli(), pushBranch: settings.get('pushBranch') === 'on' };
     return (readOnly ? readOnlyBrief : builtInBrief)(settings.operator(), settings.get('preferredLanguage'), options);
   }
   return {

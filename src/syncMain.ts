@@ -57,21 +57,44 @@ export const SYNC_EXIT = { merged: 0, stopped: 1, refused: 2 } as const;
 
 export const SYNC_USAGE = 'Usage: bulbboard sync-main (no arguments; run it in your own worktree)';
 
+/** The words of a refusal: sync-main's, or another command of a worker's own branch that shares its checks (src/pushBranch.ts). */
+export interface DecideWords {
+  /** How every refusal starts. */
+  nothing: string;
+  /** What the command runs on, after "reads its switch and your session only from …". */
+  runs: string;
+  /** The switch is off, with where it is. */
+  off: string;
+  /** What to do instead, to whom (the operator's name). */
+  ask: (operator: string) => string;
+  /** What a read-only task may not do. */
+  readOnly: string;
+}
+
+export const SYNC_WORDS: DecideWords = {
+  nothing: 'sync-main: nothing was merged',
+  runs: "sync-main reads its switch and your session only from Bulbboard's default data folder and ~/.claude, and runs git only on the folder's own repo",
+  off: 'merging main without asking is off (Settings, Sessions Bulbboard starts)',
+  ask: (operator) => `Ask ${operator} before you merge the default branch into your branch; git merge asks for permission.`,
+  readOnly: 'a read-only task may not merge',
+};
+
 /**
  * Whether a merge of the default branch into this worktree's branch may go ahead without asking. Passes
  * only when the switch is on, the session is a worker, and the folder is that worker's linked worktree with
- * HEAD a symbolic ref to its own branch, a known default branch other than it, and a clean tree.
+ * HEAD a symbolic ref to its own branch, a known default branch other than it, and a clean tree. push-branch
+ * asks the same of its own facts, in its own words.
  */
-export function decide(f: SyncFacts, operator: string): SyncDecision {
-  const refuse = (why: string): SyncDecision => ({ ok: false, why: `sync-main: nothing was merged: ${why}` });
-  const ask = `Ask ${operator} before you merge the default branch into your branch; git merge asks for permission.`;
+export function decide(f: SyncFacts, operator: string, words: DecideWords = SYNC_WORDS): SyncDecision {
+  const refuse = (why: string): SyncDecision => ({ ok: false, why: `${words.nothing}: ${why}` });
+  const ask = words.ask(operator);
   if (f.redirected.length > 0) {
     const set = `${f.redirected.join(', ')} ${f.redirected.length === 1 ? 'is' : 'are'} set`;
-    return refuse(`${set}, and sync-main reads its switch and your session only from Bulbboard's default data folder and ~/.claude, and runs git only on the folder's own repo. ${ask}`);
+    return refuse(`${set}, and ${words.runs}. ${ask}`);
   }
-  if (!f.on) return refuse(`merging main without asking is off (Settings, Sessions Bulbboard starts). ${ask}`);
+  if (!f.on) return refuse(`${words.off}. ${ask}`);
   if (f.sessionProblem !== null) return refuse(`Bulbboard cannot tell which session runs it: ${f.sessionProblem}.`);
-  if (f.kind !== 'worker') return refuse('this session is not a worker Bulbboard started (a read-only task may not merge).');
+  if (f.kind !== 'worker') return refuse(`this session is not a worker Bulbboard started (${words.readOnly}).`);
   if (f.gitError !== null) return refuse(`git failed: ${f.gitError}`);
   if (f.top === null || !f.linked) return refuse('this folder is not a linked worktree; run it in your own worktree.');
   if (f.sessionTop === null) return refuse("Bulbboard cannot tell this session's working folder.");
@@ -182,7 +205,7 @@ export async function sessionFacts(
 const PS_PATHS = ['/bin/ps', '/usr/bin/ps'];
 
 /** Every process's parent, from ps; empty when ps fails (then no CLAUDE_PID is an ancestor, and sync-main refuses). */
-async function processParents(run: Runner): Promise<Map<number, number>> {
+export async function processParents(run: Runner): Promise<Map<number, number>> {
   // The system's ps by its path, not the first one on the caller's PATH.
   const bin = PS_PATHS.find((p) => existsSync(p));
   if (!bin) return new Map();

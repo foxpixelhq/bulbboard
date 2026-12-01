@@ -108,6 +108,8 @@ bulbboard heavy-run [--exclusive] -- <command> [args]
                                              slots); --exclusive takes every slot and runs alone (below)
 bulbboard sync-main                        a worker merges the default branch into its own branch without a
                                              permission prompt, when Settings allows it (below)
+bulbboard push-branch                      a worker pushes its own branch and opens or updates its pull request
+                                             without a permission prompt, when Settings allows it (below)
 bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli]
   [--no-guardrails] [--no-app] [--agent claude]   every change setup would make, then made with your yes;
                                              --remove takes them back (install.md); --help (-h) lists the options
@@ -289,6 +291,31 @@ conflict the worktree is left in the merge and the files in conflict are listed:
 them, runs `git add` and finishes with `git commit --no-edit` (`git merge --continue` and `--abort`
 ask). Exit 2: refused, or given an argument; nothing was merged. The merge runs the repo's git hooks as
 any merge does, as the commits a worker makes without a prompt do too.
+
+## Push a worker's branch and open its pull request
+
+`bulbboard push-branch` takes no arguments either. A worker's settings allow this exact command without a
+prompt (`Bash(bulbboard push-branch)`), while `git push`, `gh pr create` and `gh pr merge` keep asking. It
+checks what sync-main checks (above), with its own switch, Settings › Push and open pull requests without
+asking, off by default; that HEAD is the branch Bulbboard recorded as the worker's own (one the repo did not
+have when it started); that `origin` is one github.com repo, every push URL of it the same repo, and the same
+as origin named when the worker started (kept in `worker-kinds.json`); and that no
+pull request of the branch was closed or merged. Then:
+
+- It pushes the branch to the same name on origin, `git push --no-follow-tags --recurse-submodules=no <url>
+  refs/heads/<b>:refs/heads/<b>` to each push URL it checked: never forced, no tags, no submodules.
+- An open pull request of the branch gets the push. When `$CLAUDE_JOB_DIR/tmp/pull-request.md` is there, its
+  first line becomes the title and the rest the body (`gh pr edit`).
+- With none open it opens one into the default branch with that text (`gh pr create`). Without the file, or
+  without a title on its first line, it pushes nothing and says so.
+
+It needs `gh` on the worker's `PATH`, logged in to github.com (`gh auth login --hostname github.com`); without it,
+it refuses before any push and says how to fix it, as Settings and Health do.
+
+Merging stays with you; it never merges. Exit 0: pushed, and the pull request opened or updated. Exit 1: the
+push or gh failed on the way (a push origin rejects is never forced); the line says which, and whether the
+branch was pushed. Exit 2: refused, or given an argument; nothing was pushed. The limits and what they do not
+hold are in [the security model](security-model.md#push-and-pull-request-without-asking-a-setting-off-by-default).
 
 ## What sessions may do
 

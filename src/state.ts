@@ -609,6 +609,8 @@ export interface DashboardState {
   configPassed: HealthTile | null;
   /** Health's tile when the Bulbboard Mac app runs and macOS denied its notifications (src/healthTile.ts); null when not. */
   appNotifications: HealthTile | null;
+  /** Health's tile while Push and open pull requests without asking is on and gh is not ready for it (src/ghReady.ts); null when not. */
+  ghReady: HealthTile | null;
   /** Whether the server's LaunchAgent is installed (Start at login in the settings); null where none can be (the demo, tests). */
   startAtLogin: { on: boolean; file: string } | null;
   /** Why startAtLogin is null on this system, in one line (src/platform/); null where it is there, or in the demo. */
@@ -668,6 +670,7 @@ export interface StateInputs {
   configChange?: HealthTile | null;
   configPassed?: HealthTile | null;
   appNotifications?: HealthTile | null;
+  ghReady?: HealthTile | null;
   /** Starts macOS refused and the check after an update (src/macAccess.ts); left out where nothing reads them. */
   access?: AccessView | null;
   /** Set after tabs.json could not be read at start (src/tabs.ts), until the page dismisses it. */
@@ -893,6 +896,7 @@ export function buildState(inputs: StateInputs): DashboardState {
     configChange: inputs.configChange ?? null,
     configPassed: inputs.configPassed ?? null,
     appNotifications: inputs.appNotifications ?? null,
+    ghReady: inputs.ghReady ?? null,
     startAtLogin: inputs.startAtLogin ?? null,
     noStartAtLogin: inputs.noStartAtLogin ?? null,
     fleet: {

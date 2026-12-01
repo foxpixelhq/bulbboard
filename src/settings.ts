@@ -219,6 +219,18 @@ export const SETTINGS = {
     ],
     apply: 'now',
   },
+  pushBranch: {
+    kind: 'choice',
+    group: 'sessions',
+    label: 'Push and open pull requests without asking',
+    help: 'Lets a worker push its own branch and open or update its pull request; merging stays with you.',
+    default: 'off',
+    options: [
+      { value: 'off', label: 'Off: the worker asks you' },
+      { value: 'on', label: 'On' },
+    ],
+    apply: 'now',
+  },
   handoffAt: {
     kind: 'number',
     group: 'orchestrator',

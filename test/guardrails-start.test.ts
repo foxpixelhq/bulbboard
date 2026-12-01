@@ -35,10 +35,15 @@ describe('repo guardrails in a worker start', () => {
     git('checkout', '-q', '-b', 'feature');
     writeFileSync(path.join(app, 'a.ts'), 'export const a = 2;\n');
     git('commit', '-q', '-am', 'Change a');
+    // origin on github.com, a second push URL on another host: the start keeps both as they are (src/workerKinds.ts).
+    git('remote', 'add', 'origin', 'https://github.com/ada/app.git');
+    git('remote', 'set-url', '--add', '--push', 'origin', 'git@github.com:ada/app.git');
+    git('remote', 'set-url', '--add', '--push', 'origin', 'https://git.example.invalid/ada/app.git');
     const bin = path.join(home, 'bin');
     mkdirSync(bin);
     mkdirSync(appDir, { recursive: true });
-    writeFileSync(path.join(appDir, 'settings.json'), JSON.stringify({ adaptToMac: 'off' }));
+    // Push and open pull requests without asking on: the worker brief names push-branch (src/actions/sessions.ts).
+    writeFileSync(path.join(appDir, 'settings.json'), JSON.stringify({ adaptToMac: 'off', pushBranch: 'on' }));
     writeFileSync(
       path.join(appDir, 'guardrails.json'),
       JSON.stringify([
@@ -121,7 +126,7 @@ else if (args[0] === 'agents') console.log('[]');
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     const sent = promptOf(starts().at(-1)!);
     const heavyRun = lockOpenFlags() !== null;
-    const prefix = `Fix the total.\n\n${builtInBrief('Ada', undefined, { heavyRun, cli: cliOf(starts().at(-1)!) })}\n\n`;
+    const prefix = `Fix the total.\n\n${builtInBrief('Ada', undefined, { heavyRun, cli: cliOf(starts().at(-1)!), pushBranch: true })}\n\n`;
     assert.ok(sent.startsWith(prefix), 'the task, then the brief unchanged');
     assert.equal(sent.includes('bulbboard heavy-run --exclusive -- <command>'), heavyRun, 'heavy-run is named where it works');
     assert.match(sent.slice(prefix.length), /^\[Bulbboard rules \w+: guardrails for app\. Rules for app, proposed by earlier sessions and approved by Ada on the Bulbboard page\. Follow them in this repo;.*\]\n- Add money with the Money helpers \(after: Summed prices as floats\)\n\[End of Bulbboard rules \w+: .*\]$/);
@@ -137,11 +142,15 @@ else if (args[0] === 'agents') console.log('[]');
     assert.doesNotMatch(sent, /Money helpers/);
   });
 
-  it('starts a worker with asks for a push, a merge and a pull request, sync-main allowed, and its brief again after a compaction', async () => {
+  it('starts a worker with asks for a push, a merge and a pull request, sync-main and push-branch allowed, and its brief again after a compaction', async () => {
     const answer = await actWhenScanned('sessions.start', { repo: 'app', name: 'guarded', prompt: 'Fix the total.' });
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     const settings = settingsOf(starts().at(-1)!);
-    assert.deepEqual(settings?.permissions, { ask: [...OUTWARD], allow: ['Bash(bulbboard sync-main)'], deny: ['Skill(plugin-authoring)'] });
+    assert.deepEqual(settings?.permissions, { ask: [...OUTWARD], allow: ['Bash(bulbboard sync-main)', 'Bash(bulbboard push-branch)'], deny: ['Skill(plugin-authoring)'] });
+    // The switch is on in this server's settings, so the brief tells the worker to push with push-branch.
+    const prompt = promptOf(starts().at(-1)!).replace(/\s+/g, ' ');
+    assert.match(prompt, /push your branch and open or update its pull request with `bulbboard push-branch`/);
+    assert.doesNotMatch(prompt, /Do not push, open a pull request or merge unless/);
     assert.deepEqual(OUTWARD, ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)']);
     assert.deepEqual(settings?.hooks?.SessionStart?.map((h: { matcher: string }) => h.matcher), ['compact']);
     assert.match(settings?.hooks?.SessionStart?.[0]?.hooks?.[0]?.command, / anchor --worker \|\| true$/);
@@ -157,6 +166,8 @@ else if (args[0] === 'agents') console.log('[]');
     const branches = execFileSync('git', ['-C', app, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' }).trim().split('\n').sort();
     const entry = (JSON.parse(readFileSync(path.join(appDir, 'worker-kinds.json'), 'utf8')) as Array<Record<string, unknown>>).find((e) => e.repoAtStart !== undefined);
     assert.deepEqual([entry?.repoAtStart, entry?.branchesAtStart], [common, branches]);
+    // What origin named, which push-branch holds the worker to (src/pushBranch.ts).
+    assert.deepEqual(entry?.originAtStart, { fetch: ['ada/app'], push: ['ada/app', null] });
     assert.ok(branches.includes('feature'), branches.join(' '));
     const knownFile = path.join(appDir, 'known-repos.json');
     const want = [common, realpathSync(path.join(roots, 'other', '.git'))].sort();

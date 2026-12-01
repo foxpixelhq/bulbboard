@@ -29,10 +29,13 @@ export function settingActions(ctx: ActionContext): Record<string, Action> {
         if (changed('roots') || changed('scanDepth')) void pollers.repos.refresh();
         if (changed('findingsDir')) void pollers.findings.refresh();
         if (changed('keepAwake')) updateAwake();
+        // Push and open pull requests without asking needs gh logged in to github.com: turned on, it says so when it is not.
+        const gh = changed('pushBranch') && after.pushBranch === 'on' ? await ctx.ghReady?.() : null;
         await prepareWorkspace(paths.orchestrator, brief());
         const restart = settings.report().restartNeeded.length > 0;
+        const saved = restart ? 'Saved. The port changes when Bulbboard restarts.' : 'Saved.';
         // The level the saved values read as: the page shows it, it never works it out itself.
-        return respond({ ok: true, message: restart ? 'Saved. The port changes when Bulbboard restarts.' : 'Saved.', data: { level: settings.report().workPace.level } });
+        return respond({ ok: true, message: gh ? `${saved} ${gh}` : saved, data: { level: settings.report().workPace.level } });
       },
     },
     /** Work pace in the settings: a level sets all its knobs in one update (src/workPace.ts); Custom keeps the values. */

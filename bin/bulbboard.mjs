@@ -82,6 +82,7 @@ const fromLib = existsSync(path.join(root, 'lib', 'main.js')) && !existsSync(pat
  *   selftest: typeof import('../src/selftest.ts'),
  *   setupCli: typeof import('../src/setupCli.ts'),
  *   syncMain: typeof import('../src/syncMain.ts'),
+ *   pushBranch: typeof import('../src/pushBranch.ts'),
  *   timing: typeof import('../src/timing.ts'),
  *   token: typeof import('../src/token.ts'),
  *   version: typeof import('../src/version.ts'),
@@ -317,6 +318,10 @@ const USAGE = `Usage: bulbboard <command>
                                    permission prompt, when Settings allows it (Merge main without
                                    asking): only in its own worktree, on its own branch, with a clean
                                    tree; a conflict is left for it to resolve; no server needed
+  push-branch                      a worker pushes its own branch to origin and opens or updates its
+                                   pull request without a permission prompt, when Settings allows it
+                                   (Push and open pull requests without asking): never the default
+                                   branch, never forced, never a merge; no server needed
   setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--agent claude]
                                    show every change setup would make, then make them with your yes (or --yes);
                                    --remove takes them away again (npm run setup is the same)
@@ -2077,6 +2082,10 @@ if (command === 'serve') {
   // Without a server: a worker merges the default branch into its own branch (src/syncMain.ts).
   const { syncMainCli } = await code('syncMain');
   process.exitCode = await syncMainCli(rest);
+} else if (command === 'push-branch') {
+  // Without a server: a worker pushes its own branch and opens or updates its pull request (src/pushBranch.ts).
+  const { pushBranchCli } = await code('pushBranch');
+  process.exitCode = await pushBranchCli(rest);
 } else if (command === 'app') {
   const { appCli } = await code('macApp');
   process.exitCode = await appCli(rest, root);
