@@ -332,7 +332,8 @@ export const MORE: Mutation[] = [
   ...forModule('src/pushBranch.ts', ['test/push-branch.test.ts'], [
     ['gh-check', 'push-branch does not check gh before the push', '  if (notReady !== null) return refuse(', '  if (false) return refuse('],
     ['scp-dash', 'an scp-form URL that starts with - counts as a github.com repo', 'String.raw`^\\w[\\w.-]*@([\\w.-]+):', 'String.raw`^[\\w.-]+@([\\w.-]+):'],
-    ['rewrite-again', 'a url.*.insteadOf rule that rewrites the checked URL again does not stop the push', '  if (rewritten.length > 0) return refuse(', '  if (false) return refuse('],
+    ['shown-token', 'a token in a URL is printed into the refusal', "u.replace(/^([a-z][\\w+.-]*:\\/\\/)[^@/\\s]*@/i, '$1')", 'u'],
+    ['rewrite-again','a url.*.insteadOf rule that rewrites the checked URL again does not stop the push', '  if (rewritten.length > 0) return refuse(', '  if (false) return refuse('],
     ['switch', "push-branch follows sync-main's switch", "settings.get('pushBranch') === 'on'", "settings.get('syncMain') === 'on'"],
     ['no-tags', 'a tag git follows by itself goes along', "'push', '--no-follow-tags', ", "'push', "],
     ['refspec', 'the push moves every branch, forced', "url, `refs/heads/${branch}:refs/heads/${branch}`]", "url, '+refs/heads/*:refs/heads/*']"],

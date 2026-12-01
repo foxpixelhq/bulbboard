@@ -88,6 +88,9 @@ export async function readOrigin(cwd: string, run: Runner): Promise<{ repos: Ori
   return { repos: { fetch: fetch.map(githubRepo), push: push.map(githubRepo) }, urls: { fetch, push } };
 }
 
+/** URLs as a refusal prints them: without what stands before `@` in an `https://` or `ssh://` URL, which may be a token. */
+export const shown = (urls: readonly string[]) => urls.map((u) => u.replace(/^([a-z][\w+.-]*:\/\/)[^@/\s]*@/i, '$1'));
+
 /** origin's repos as a refusal names them: `owner/repo` on github.com, else "another host". */
 const named = (o: OriginRepos) => {
   const list = (rs: (string | null)[]) => rs.map((r) => (r === null ? 'another host' : `github.com/${r}`)).join(', ') || 'none';
@@ -191,9 +194,9 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   if ('failed' in origin) return refuse(`this repo has no remote named origin (git remote get-url origin: ${origin.failed}).`);
   const { repos, urls } = origin;
   const repoName = repos.fetch[0] ?? null;
-  if (repoName === null || repos.fetch.length !== 1) return refuse(`origin is not one github.com repo (${urls.fetch.join(', ') || 'no URL'}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
+  if (repoName === null || repos.fetch.length !== 1) return refuse(`origin is not one github.com repo (${shown(urls.fetch).join(', ') || 'no URL'}), so gh cannot open a pull request there. ${PUSH_WORDS.ask(operator)}`);
   const elsewhere = urls.push.filter((_, i) => repos.push[i] !== repoName);
-  if (urls.push.length === 0 || elsewhere.length > 0) return refuse(`origin pushes to ${elsewhere.join(', ') || 'no URL'}, another repo than github.com/${repoName}. ${PUSH_WORDS.ask(operator)}`);
+  if (urls.push.length === 0 || elsewhere.length > 0) return refuse(`origin pushes to ${shown(elsewhere).join(', ') || 'no URL'}, another repo than github.com/${repoName}. ${PUSH_WORDS.ask(operator)}`);
   const atStart = (await WorkerKinds.load(path.join(paths.dir, 'worker-kinds.json'))).originNow({ id: jobId, sessionId: env.CLAUDE_CODE_SESSION_ID ?? '' });
   if (atStart === null) return refuse(`Bulbboard did not keep what origin named when this worker started (one started before it did), so it cannot tell origin was not changed since. ${PUSH_WORDS.ask(operator)}`);
   if (JSON.stringify(atStart) !== JSON.stringify(repos)) return refuse(`origin changed since this worker started: it named ${named(atStart)}, and names ${named(repos)} now. ${PUSH_WORDS.ask(operator)}`);
@@ -239,7 +242,7 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   if (rules.code !== 0 && rules.code !== 1) return refuse(`git config --get-regexp failed: ${said(rules)}`);
   const prefixes = rules.stdout.split('\n').map((l) => l.slice(l.indexOf(' ') + 1)).filter((p) => p.trim() !== '');
   const rewritten = pushTo.filter((u) => prefixes.some((p) => u.startsWith(p)));
-  if (rewritten.length > 0) return refuse(`a url.*.insteadOf or pushInsteadOf rule of git's config would rewrite ${rewritten.join(', ')} again when it is pushed to. ${PUSH_WORDS.ask(operator)}`);
+  if (rewritten.length > 0) return refuse(`a url.*.insteadOf or pushInsteadOf rule of git's config would rewrite ${shown(rewritten).join(', ')} again when it is pushed to. ${PUSH_WORDS.ask(operator)}`);
 
   // That branch only, to the same name, to each push URL checked above, by the URL itself and not by the name origin:
   // a change of origin while this runs (a command the worker left running) moves nothing. No `+`, no --force, no tags

@@ -218,6 +218,8 @@ describe('bulbboard push-branch', () => {
       ['a merged pull request', {}, { prs: merged }, { text: 'T\n' }, /pull request #3 of work is merged/],
       ['origin not on GitHub', {}, { urls: ['/srv/git/demo.git', '/srv/git/demo.git'] }, { text: 'T\n' }, /origin is not one github.com repo \(\/srv\/git\/demo\.git\)/],
       ['origin pushing to another repo', {}, { urls: [REPO, 'git@github.com:mallory/demo.git'] }, { text: 'T\n' }, /origin pushes to git@github\.com:mallory\/demo\.git, another repo than github\.com\/ada\/demo/],
+      // A token in a URL is not printed into the worker's transcript.
+      ['a token in a push URL to another repo', {}, { urls: [REPO, 'https://x-access-token:made-up-token@github.com/mallory/demo.git'] }, { text: 'T\n' }, /origin pushes to https:\/\/github\.com\/mallory\/demo\.git, another repo/],
       ['origin on another host than github.com', {}, { urls: ['git@ghe.example.invalid:ada/demo.git', 'git@ghe.example.invalid:ada/demo.git'] }, { text: 'T\n' }, /origin is not one github\.com repo \(git@ghe\.example\.invalid:ada\/demo\.git\)/],
       // origin pointed elsewhere since the start (git remote set-url, not held by the shell hook): refused.
       ['origin pointed at another repo since the start', {}, { urls: ['https://github.com/mallory/demo.git', 'https://github.com/mallory/demo.git'] }, { text: 'T\n' }, /origin changed since this worker started: it named github\.com\/ada\/demo \(push: github\.com\/ada\/demo\), and names github\.com\/mallory\/demo \(push: github\.com\/mallory\/demo\) now\. Leave the push/],
@@ -245,6 +247,7 @@ describe('bulbboard push-branch', () => {
       const answer = await cli(r, f.run, { words: o.words, env: o.env });
       assert.equal(answer.code, PUSH_EXIT.refused, `${name}: ${answer.note}`);
       assert.match(answer.note, why, name);
+      assert.doesNotMatch(answer.note, /made-up-token/, `${name}: no token printed`);
       assert.deepEqual(f.pushes, [], `${name}: no push was run`);
       assert.equal(refAt(r.origin, 'refs/heads/work'), null, `${name}: origin has no branch work`);
       assert.ok(!f.gh.some((a) => a[1] === 'create' || a[1] === 'edit'), `${name}: no pull request opened or changed`);
