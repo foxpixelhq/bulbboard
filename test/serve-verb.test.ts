@@ -24,8 +24,10 @@ function clone(): string {
 }
 
 /** The same as `clone`, but as the npm package ships: lib/main.js, no src/. */
-function installed(): string {
+function installed(os: string[] | null = ['darwin']): string {
   const dir = clone();
+  // As scripts/package.ts publishes it: the package.json of the repo plus "os".
+  if (os) writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, os }));
   rmSync(path.join(dir, 'src'), { recursive: true });
   mkdirSync(path.join(dir, 'lib'));
   writeFileSync(path.join(dir, 'lib', 'main.js'), "console.log('main ran with', process.argv.slice(2).join(' '));\n");
@@ -42,12 +44,14 @@ function run(root: string, args: string[], version?: string, platform?: string) 
 }
 
 describe('the system check at the top of bin/bulbboard.mjs', () => {
-  it('stops the installed package on a system that is not macOS, for every command, and lets a Mac and a clone (CI, contributors) through', () => {
+  it('stops a package whose package.json says "os": ["darwin"] on a system that is not macOS, for every command, and lets a Mac and a clone (CI, contributors; its package.json has no "os") through, on any system', () => {
     const rows: Array<[string, () => string, string[], string, number, RegExp]> = [
       ['package on Linux', installed, ['serve'], 'linux', 1, /runs on macOS only, and this is linux.*Linux is for CI and contributors/s],
       ['package on Linux, another command', installed, ['url'], 'linux', 1, /runs on macOS only/],
       ['package on Windows', installed, ['serve'], 'win32', 1, /runs on macOS only, and this is win32/],
       ['package on a Mac', installed, ['serve'], 'darwin', 0, /^$/],
+      ['package that names linux too', () => installed(['darwin', 'linux']), ['serve'], 'linux', 0, /^$/],
+      ['package folder without "os" in its package.json (lib/, no src/), as the repo has it', () => installed(null), ['serve'], 'linux', 0, /^$/],
       ['clone on Linux', clone, ['serve'], 'linux', 0, /^$/],
       ['clone built once (lib/ beside src/) on Linux', () => {
         const dir = clone();

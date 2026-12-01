@@ -8,13 +8,24 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// macOS for users, Linux for CI and contributors (README.md, CONTRIBUTING.md): the npm package (lib/, no src/) is
-// refused on any other system with a message, not left to fail somewhere inside. A clone is not: contributors and
-// CI run the tests and the code there. The repo's package.json has no "os" field: npm would then refuse `npm ci`
-// of the clone on Linux as well (EBADPLATFORM, measured). scripts/package.ts adds "os": ["darwin"] to the published package only.
-if (process.platform !== 'darwin' && existsSync(path.join(import.meta.dirname, '..', 'lib', 'main.js')) && !existsSync(path.join(import.meta.dirname, '..', 'src', 'main.ts'))) {
-  console.error(`Bulbboard runs on macOS only, and this is ${process.platform}. Linux is for CI and contributors, who work from a clone of the repository (see CONTRIBUTING.md).`);
-  process.exit(1);
+// macOS for users, Linux for CI and contributors (README.md, CONTRIBUTING.md): the published package says which
+// systems it is for ("os" in its package.json, added by scripts/package.ts) and is refused on any other with a
+// message, not left to fail somewhere inside. A clone is not: its package.json has no "os" (npm would then refuse
+// `npm ci` of the clone on Linux as well, EBADPLATFORM, measured), so contributors and CI run the code there.
+{
+  const systems = (() => {
+    try {
+      const os = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'))?.os;
+      return Array.isArray(os) && os.length && os.every((name) => typeof name === 'string') ? os : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (systems && !systems.includes(process.platform)) {
+    const names = systems.map((name) => (name === 'darwin' ? 'macOS' : name)).join(' and ');
+    console.error(`Bulbboard runs on ${names} only, and this is ${process.platform}. Linux is for CI and contributors, who work from a clone of the repository (see CONTRIBUTING.md).`);
+    process.exit(1);
+  }
 }
 
 // The Node floor, before anything of src/ or lib/ is loaded (those need type stripping, or a new enough
