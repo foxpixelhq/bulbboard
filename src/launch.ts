@@ -168,23 +168,23 @@ export function listenerGuard(
 }
 
 /** Whether a process of yours listens on 127.0.0.1 at the port (see listenerProblem). */
-export async function ownListener(port: number, run: Runner, timeoutMs: number, options: ListenerOptions = {}): Promise<boolean> {
-  return (await listenerProblem(port, run, timeoutMs, undefined, undefined, options)) === null;
+export async function ownListener(port: number, run: Runner, timeoutMs: number, options: ListenerOptions = {}, pauseMs?: number): Promise<boolean> {
+  return (await listenerProblem(port, run, timeoutMs, pauseMs, undefined, options)) === null;
 }
 
 /**
  * Whether a Bulbboard that takes this token answers on the port: a listener of yours whose
  * /api/sessions returns a session list. (The Mac app asks the same way, in mac/Bulbboard.swift.)
  * Anything else there, a Bulbboard with another token, or another user's process counts as no.
- * `ownerTimeoutMs` is for the lsof of who listens, which takes seconds on a Mac under heavy load;
- * `timeoutMs` for the request.
+ * `ownerTimeoutMs` is for the lsof of who listens, which takes seconds on a Mac under heavy load, and
+ * `ownerPauseMs` the pause before its one retry (listenerProblem's default without it); `timeoutMs` for the request.
  */
 export async function bulbboardAnswers(
   port: number,
   token: string,
-  options: { run: Runner; timeoutMs: number; ownerTimeoutMs: number },
+  options: { run: Runner; timeoutMs: number; ownerTimeoutMs: number; ownerPauseMs?: number },
 ): Promise<boolean> {
-  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }))) return false;
+  if (!(await ownListener(port, options.run, options.ownerTimeoutMs, { token: () => token }, options.ownerPauseMs))) return false;
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/sessions`, {
       headers: { authorization: `Bearer ${token}` },

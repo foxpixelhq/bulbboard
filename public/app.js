@@ -15,7 +15,8 @@ import { explainOtherBuild } from './version.js';
 import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.js';
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
-import { awakeLine as healthAwakeLine, claudeLine, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, trustAsk, trustErrorText, trustText } from './health.js';
+import { cannotStartShort } from './claude-start.js';
+import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { agentsSection, initAgents } from './agents.js';
@@ -569,8 +570,9 @@ function drawState(state, first) {
   if (first) render();
   syncUpdates(state.updates, { restartLabels: restartLabels(state), lawOff: lawOff(state) });
   statusConnected(state);
-  // A first start opens the setup guide, unless the address already names a view.
-  if (first && state.guide.auto && !/^#\/\w/.test(location.hash)) showView('setup');
+  // A first start opens the setup guide, whatever view the address names: the link `bulbboard open` and the
+  // Mac app give may name one, and the guide and the tour that follows it come first.
+  if (first && state.guide.auto) showView('setup');
   // The setup guide is over and the tour that follows it was not closed yet (the page was loaded again): it starts.
   if (state.guide.tour === 'due' && state.guide.status !== null && ui.view !== 'setup') startTourOnce(true);
   // What the Mac app asked for from its menu bar (public/macapp.js) runs once the page can act on it.
@@ -1284,12 +1286,11 @@ function nowCalls() {
 
 /**
  * "Claude Code cannot be started: spawn claude ENOENT, retrying" while the server cannot start `claude`
- * (it may be updating itself; the server tries again by itself), or null.
+ * (it may be updating itself, or it is not on the server's PATH; the server tries again by itself), or
+ * null. The advice that follows the error (public/claude-start.js) is Health's to show.
  */
 function claudeCannotStart() {
-  const error = ui.state.sources.sessions.error;
-  if (!error?.startsWith('Claude Code cannot be started: ')) return null;
-  return `${error.replace(/\.\s+It may be updating itself.*$/s, '').replace(/\.$/, '')}, retrying`;
+  return cannotStartShort(ui.state.sources.sessions.error);
 }
 
 /** "waiting 3 min", from when the call came. */
@@ -4589,7 +4590,7 @@ function guideSignIn() {
     h(
       'ul',
       { class: 'check-rows' },
-      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', setup?.claudeVersion ?? 'Not found on the PATH Bulbboard runs with. If claude works in your terminal, start Bulbboard from there.'),
+      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', claudeSetupText(setup)),
       checkRow(Boolean(setup?.git), 'git', setup?.git ?? 'Not found. Install it with xcode-select --install.'),
       checkRow(signedIn ?? null, 'Signed in', signedIn ? how || 'Yes' : signedIn === null ? 'Claude Code did not answer in time.' : 'No'),
     ),
@@ -5240,7 +5241,7 @@ function createTerminal(info) {
     ws.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.t === 'o') term.write(message.d);
-      else if (message.t === 'x') term.write(`\r\n\x1b[2m[This terminal ended. Close the tab, or open the session again.]\x1b[0m\r\n`);
+      else if (message.t === 'x') term.write(`\r\n\x1b[2m[${terminalEnded(message.code)}]\x1b[0m\r\n`);
     };
     ws.onopen = () => {
       // The server replays the whole scrollback to a new socket: what the old one drew goes first.

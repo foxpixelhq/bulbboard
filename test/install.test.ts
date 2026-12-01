@@ -1,14 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { PARK_FINDING } from '../src/brand.ts';
 import { COPY_MARK, copySkill } from '../src/skillCopy.ts';
-import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, launchAgentPlist, guardrailLines, planInstall, planRemove, setStartAtLogin } from '../src/install.ts';
-import { installInfo } from '../src/installKind.ts';
+import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, launchAgentPlist, guardrailLines, planInstall, planRemove, setStartAtLogin, wrapperPair } from '../src/install.ts';
+import { installInfo, stableNode } from '../src/installKind.ts';
+import { run } from '../src/run.ts';
+import { claudeForServer } from '../src/serverPath.ts';
 import { removedLater, scratch } from './helpers.ts';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
@@ -81,7 +83,9 @@ describe('planInstall', () => {
     assert.match(memory, /bin\/bulbboard\.mjs' guardrail "<what went wrong>" --rule/);
     const claudeSettings = JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
     assert.deepEqual(claudeSettings.statusLine, { type: 'command', command: `'${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'statusline.mjs')}'`, refreshInterval: 30 });
-    assert.equal(readlinkSync(path.join(home, '.local', 'bin', 'bulbboard')), path.join(projectRoot, 'bin', 'bulbboard.mjs'));
+    const command = path.join(home, '.local', 'bin', 'bulbboard');
+    assert.deepEqual(wrapperPair(readFileSync(command, 'utf8')), { node: FAKE_NODE, script: path.join(projectRoot, 'bin', 'bulbboard.mjs') }, 'a command that runs the recorded node');
+    assert.equal(lstatSync(command).mode & 0o777, 0o755, 'runnable');
     const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
     assert.ok(plist.includes(`exec '${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}' serve`), 'the absolute node and script, not whatever a login shell finds');
     assert.doesNotMatch(plist, /exec node /);
@@ -266,10 +270,17 @@ describe('setStartAtLogin', () => {
 });
 
 
+const unescapeXml = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
 /** The command the LaunchAgent's login shell runs, as the shell reads it. */
 function plistCommand(plist: string): string {
-  const command = /<string>(\[ -x [^]*?)<\/string>/.exec(plist)![1]!;
-  return command.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+  return unescapeXml(/<string>-lc<\/string>\s*<string>([^]*?)<\/string>/.exec(plist)![1]!);
+}
+
+/** The PATH the LaunchAgent gives the server (EnvironmentVariables), or null without one. */
+function plistPath(plist: string): string | null {
+  const found = /<key>EnvironmentVariables<\/key>\s*<dict>\s*<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
+  return found === undefined ? null : unescapeXml(found);
 }
 
 /** A clone with what setup reads from it: the skill and the two bin files. */
@@ -288,7 +299,35 @@ describe('the node the server starts with', () => {
     const { ctx } = context();
     const plist = launchAgentPlist(ctx);
     assert.ok(plistCommand(plist).endsWith(`exec '${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}' serve`));
-    assert.match(plist, /<string>\/bin\/zsh<\/string>\s*<string>-lc<\/string>/, 'still a login shell: claude is found as in a terminal');
+    // A login shell reads .zprofile (Homebrew's shellenv, say) but not .zshrc: claude is found on the PATH setup records, not by the shell.
+    assert.match(plist, /<string>\/bin\/zsh<\/string>\s*<string>-lc<\/string>/, 'a login shell');
+    assert.ok(plistCommand(plist).startsWith(`PATH='${plistPath(plist)}'; export PATH; `), 'which then sets the recorded PATH, after its own files');
+  });
+
+  it('finds claude where only .zshrc puts it on PATH (the official installer), which a login shell alone does not: in the plist, in the server it starts, and in setup’s check', async () => {
+    const home = scratch(null, 'zshrc-only');
+    const bin = path.join(home, '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "claude from .zshrc"\n', { mode: 0o755 });
+    writeFileSync(path.join(home, '.zshrc'), 'export PATH="$HOME/.local/bin:$PATH"\n');
+    const shell = (env: string[], command: string) => spawnSync('/usr/bin/env', ['-i', `HOME=${home}`, ...env, '/bin/zsh', '-lc', command], { cwd: home, encoding: 'utf8', timeout: 20_000 });
+    assert.ok(!shell([], 'command -v claude').stdout.includes(bin), 'a login shell that is not interactive does not read .zshrc');
+
+    // Setup ran in a terminal that did read it; the server's stand-in CLI runs claude as the server would.
+    const root = clone();
+    writeFileSync(path.join(root, 'bin', 'bulbboard.mjs'), "import { execFileSync } from 'node:child_process';\nconsole.log(execFileSync('claude', { encoding: 'utf8' }).trim());\n");
+    const { ctx } = context({ home, projectRoot: root, node: process.execPath, env: { BULBBOARD_HOME: path.join(home, '.config', 'bulbboard'), PATH: `${bin}:/usr/bin:/bin` } });
+    const plist = launchAgentPlist(ctx);
+    const recorded = plistPath(plist)!;
+    const node = stableNode(process.execPath).path; // the one setup saves (opt for Homebrew)
+    assert.equal(recorded, [bin, path.dirname(node), '/usr/bin', '/bin'].filter((d, i, all) => all.indexOf(d) === i).join(':'), "claude's folder first, then node's, then the terminal's PATH");
+    const started = shell([`PATH=${recorded}`], plistCommand(plist));
+    assert.equal(started.stdout.trim(), 'claude from .zshrc', started.stderr);
+
+    assert.deepEqual(await claudeForServer(run, home, recorded), { ok: true, claude: path.join(bin, 'claude') }, 'setup’s check finds it');
+    const without = await claudeForServer(run, home, '/usr/bin:/bin');
+    assert.equal(without.ok, false);
+    assert.ok(!without.ok && without.problem.includes('(/usr/bin:/bin)') && /run bulbboard setup there/.test(without.problem), 'and names the PATH and the fix when it does not');
   });
 
   it('starts that node, from the clone', () => {
@@ -335,7 +374,12 @@ describe('the node the server starts with', () => {
     assert.ok(first.apply);
     assert.ok(first.detail.includes(FAKE_NODE));
     await first.apply();
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { kind: installInfo({ root: projectRoot, execPath: FAKE_NODE }).kind, node: FAKE_NODE, root: projectRoot });
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+      kind: installInfo({ root: projectRoot, execPath: FAKE_NODE }).kind,
+      node: FAKE_NODE,
+      root: projectRoot,
+      path: `${path.dirname(FAKE_NODE)}:/usr/bin:${home}/.local/bin`,
+    });
     assert.equal((await planInstall(ctx, ALL)).find((s) => s.label === 'Runtime')!.apply, undefined, 'nothing to change');
 
     const upgraded = { ...ctx, node: '/Users/ada/.nvm/versions/node/v24.9.0/bin/node' };
@@ -396,7 +440,7 @@ describe('setup after the clone moved', () => {
     assert.ok(memory.includes(`'${FAKE_NODE}' '${path.join(after, 'bin', 'bulbboard.mjs')}' guardrail "<what went wrong>"`), 'the guardrail line');
     assert.ok(!memory.includes(`'${path.join(before, 'bin', 'bulbboard.mjs')}'`));
     assert.equal(JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8')).root, after, 'what the Mac app reads');
-    assert.equal(readlinkSync(path.join(home, '.local', 'bin', 'bulbboard')), path.join(after, 'bin', 'bulbboard.mjs'), 'the command');
+    assert.equal(wrapperPair(readFileSync(path.join(home, '.local', 'bin', 'bulbboard'), 'utf8'))?.script, path.join(after, 'bin', 'bulbboard.mjs'), 'the command');
 
     assert.deepEqual((await planInstall(ctx, ALL)).filter((s) => s.apply).map((s) => s.label), [], 'a second run finds nothing to do');
   });
@@ -455,6 +499,40 @@ describe('setup after the clone moved', () => {
     assert.doesNotMatch(memory, /bulbboard-park-finding/);
     assert.equal(JSON.parse(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).statusLine, undefined);
     assert.match(memory, /# Mine\n- my own rule\n/);
+  });
+});
+
+describe('the bulbboard command in ~/.local/bin', () => {
+  it('runs the node setup recorded, not a node first on PATH that exits 1; the next setup replaces a link of the form before, and --remove takes it back', async () => {
+    const root = clone();
+    const script = path.join(root, 'bin', 'bulbboard.mjs');
+    writeFileSync(script, `#!/usr/bin/env node\n${readFileSync(script, 'utf8')}`);
+    chmodSync(script, 0o755);
+    const { ctx, home } = context({ projectRoot: root, node: process.execPath });
+    const command = path.join(home, '.local', 'bin', 'bulbboard');
+    mkdirSync(path.dirname(command), { recursive: true });
+    symlinkSync(script, command); // what setup wrote before
+    // A version manager's older default node, first on PATH: it refuses to run anything.
+    const old = scratch(null, 'old-node');
+    writeFileSync(path.join(old, 'node'), '#!/bin/sh\necho "this node is too old" >&2\nexit 1\n', { mode: 0o755 });
+    const bulbboard = () => spawnSync(command, ['serve'], { cwd: home, env: { HOME: home, PATH: `${old}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(bulbboard().status, 1, 'the link runs the first node on PATH');
+
+    const step = (await planInstall(ctx, ALL)).find((s) => s.id === 'cli')!;
+    assert.match(step.detail, /is a link to .*bulbboard\.mjs; write it again as a small script that runs .* with .*node, whichever node is first on PATH/);
+    const cliBefore = readFileSync(script, 'utf8');
+    await step.apply!();
+    assert.ok(lstatSync(command).isFile(), 'the link itself is replaced by a file');
+    assert.equal(readFileSync(script, 'utf8'), cliBefore, 'not written through the link into the CLI');
+    assert.deepEqual(readdirSync(path.dirname(command)), ['bulbboard'], 'no temp file left beside it');
+    const ran = bulbboard();
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.match(ran.stdout, /^server started from .* serve$/m, 'the recorded node ran the CLI with the words given');
+    assert.equal((await planInstall(ctx, ALL)).find((s) => s.id === 'cli')!.apply, undefined, 'a second setup leaves it');
+
+    const remove = (await planRemove(ctx)).find((s) => s.id === 'cli')!;
+    await remove.apply!();
+    assert.throws(() => lstatSync(command), 'taken back');
   });
 });
 

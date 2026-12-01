@@ -3,8 +3,8 @@ import { isRecord } from './parsers/errors.ts';
 import { writeAtomically } from './store.ts';
 
 /**
- * The setup guide on the page. It opens by itself only on a first start (no settings file and no
- * guide file when the server started); after that it is reopened from Settings or the Setup chip.
+ * The setup guide on the page. It opens by itself only on a first start (no guide file when the server
+ * started, whatever setup wrote besides); after that it is reopened from Settings or the Setup chip.
  */
 export type GuideStatus = 'finished' | 'skipped' | null;
 

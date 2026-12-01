@@ -109,11 +109,16 @@ export async function removeApp(home: string): Promise<AppResult> {
   return { ok: true, message: `Removed ${bundle}. Quit the app first if it was open: it keeps running until you do.` };
 }
 
+export const APP_USAGE = `Usage: ${CLI} app [--remove]
+
+macOS: builds the Bulbboard app into ~/Applications with swiftc (about 20 s, nothing is downloaded).
+  --remove   take the app away again; its settings stay`;
+
 /** `bulbboard app [--remove]`: resolves with the exit code. */
 export async function runApp(argv: string[], deps: BuildAppOptions): Promise<number> {
   const rest = argv.filter((a) => a !== '--remove');
   if (rest.length) {
-    console.error(`Unknown option ${rest[0]}. Usage: ${CLI} app [--remove]`);
+    console.error(`Unknown option ${rest[0]}.\n\n${APP_USAGE}`);
     return 2;
   }
   const result = argv.includes('--remove') ? await removeApp(deps.home) : await buildApp(deps);
@@ -123,6 +128,10 @@ export async function runApp(argv: string[], deps: BuildAppOptions): Promise<num
 
 /** `bulbboard app [--remove]` for the install at `root`, on this machine. Resolves with the exit code. */
 export async function appCli(argv: string[], root: string): Promise<number> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(APP_USAGE);
+    return 0;
+  }
   const info = installInfo({ root, execPath: process.execPath });
   if (info.stableRoot === null) {
     console.error(`Bulbboard runs from npx, whose cache is deleted without notice, so an app built from it would stop working. Install it for good (npm i -g bulbboard, or brew install foxpixelhq/tap/bulbboard), then run ${CLI} app.`);

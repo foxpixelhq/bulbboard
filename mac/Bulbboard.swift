@@ -108,12 +108,20 @@ func readToken() -> String? {
 /// stable root of the install it ran from (never a Homebrew Cellar path). Setup run again after an nvm
 /// upgrade, after the clone moved or after a clone became a brew install updates it; the app is not rebuilt
 /// for that. `kind` is for people reading the file; the app only needs the other two.
-func recordedRuntime() -> (node: String?, root: String?) {
+func recordedRuntime() -> (node: String?, root: String?, path: String?) {
   let file = appDirectory().appendingPathComponent("runtime.json")
   guard let data = try? Data(contentsOf: file),
     let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-  else { return (nil, nil) }
-  return (json["node"] as? String, json["root"] as? String)
+  else { return (nil, nil, nil) }
+  return (json["node"] as? String, json["root"] as? String, json["path"] as? String)
+}
+
+/// The PATH setup recorded for the server (src/serverPath.ts): the folder of claude first, then the rest of
+/// the terminal's PATH. A login shell does not read .zshrc, where the official Claude Code installer puts
+/// ~/.local/bin, so without it the server would not find claude. Nil when setup recorded none.
+func recordedPath() -> String? {
+  guard let path = recordedRuntime().path, !path.isEmpty else { return nil }
+  return path
 }
 
 func isProject(_ folder: String) -> Bool {
@@ -1114,7 +1122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-    process.arguments = ["-lc", "exec \(node) \(shellQuoted(script)) serve"]
+    // The recorded PATH is set after the login shell's own files, as the LaunchAgent's command sets it (src/platform/loginCommand.ts).
+    let pathExport = recordedPath().map { "PATH=\(shellQuoted($0)); export PATH; " } ?? ""
+    process.arguments = ["-lc", "\(pathExport)exec \(node) \(shellQuoted(script)) serve"]
     // Private, like the token beside it: 700 for a folder made here, 600 for the log, also an older one.
     let log = appDirectory().appendingPathComponent("app-server.log")
     try? FileManager.default.createDirectory(
