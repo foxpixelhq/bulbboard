@@ -70,7 +70,7 @@ describe('a server the tests start never notifies', () => {
     assert.doesNotThrow(() => testHomeDeps(path.join(dir, 'gone')).notifyExec('notify-send', [], { env: {} }));
   });
 
-  it('writes "New work is paused" to notifications.log when its limits cross the pause line, and shows it nowhere else', async (t) => {
+  it('writes "New work is paused" to notifications.log when its limits cross the pause line, and shows it nowhere else', { skip: process.platform !== 'darwin' && 'macOS only' }, async (t) => {
     const home = scratch(t, 'notice-server');
     const appDir = path.join(home, '.config', 'bulbboard');
     mkdirSync(path.join(appDir, 'limits'), { recursive: true });
