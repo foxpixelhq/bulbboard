@@ -82,21 +82,24 @@ describe('CONTRIBUTING.md', () => {
     const text = flat(contributing);
     assert.doesNotMatch(text, /CI runs the tests and the typecheck/);
     const ci = read('.github/workflows/ci.yml');
+    /** The text of one job of ci.yml: from its key to the next job's (or the next section comment). */
+    const job = (id: string): string => new RegExp(`^  ${id}:\\n[^]*?(?=^  [\\w-]+:\\n|^  # ----|(?![^]))`, 'm').exec(ci)?.[0] ?? '';
     const claims: Array<[RegExp, RegExp]> = [
       [/the typecheck/, /npm run typecheck/],
       // The unit tests on both Node versions, in gate mode (CI is set); no page test among them.
       [/the unit tests on Node 24\.3 and 24/, /node: \['24\.3\.0', '24'\][^]*run: npm run test:unit/],
       [/a dry run of the mutation list/, /mutation-check\.ts --dry/],
       [/the demo build/, /build-demo\.ts/],
-      [/a Swift typecheck of the Mac app/, /swiftc -typecheck/],
+      // Only on a Mac, and in the gate only when mac/ changed (select says so).
+      [/a Swift typecheck of the Mac app when `mac\/` changed/, /mac-app:[^]*needs\.select\.outputs\.mac == 'true'[^]*runs-on: macos-latest[^]*swiftc -typecheck/],
       // The pull request gate: the page tests the change reaches, once each, and the Chromium smoke.
-      [/the page tests the change can reach \(`npm run test:diff`\)/, /pages-diff:[^]*merge_group[^]*node scripts\/test-diff\.ts --base "\$BASE" --once --only e2e/],
+      [/the page tests the change can reach \(`npm run test:diff`\)/, /pages-diff:[^]*merge_group[^]*runs-on: ubuntu-latest[^]*node scripts\/test-diff\.ts --base "\$BASE" --once --only e2e/],
       [/the visual specs of the areas the change touches, in Chromium/, /select:[^]*node scripts\/visual-select\.ts --base "\$BASE"[^]*visual-pr:[^]*needs: select[^]*runs-on: macos-26[^]*--project chromium/],
       // The full run: every page test in shards, the visual tests in both browsers in shards.
       [/every page test/, /pages:[^]*run: npm run test:e2e -- --shard=/],
       [/the visual tests in Chromium and WebKit on macOS 26, in three shards/, /visual-shard:[^]*runs-on: macos-26[^]*shard: \[1, 2, 3\][^]*playwright install chromium webkit[^]*npm run test:visual/],
       // The one check the ruleset requires: it needs every job, runs (and fails) when one failed, and names what the tier needs.
-      [/one required check, `CI gate`/, /gate:\s+#[^]*needs: \[unit, pages-diff, select, visual-pr, pages, visual-shard\]\s+if: \$\{\{ !cancelled\(\) && github\.event\.action != 'closed' \}\}[^]*name: CI gate[^]*pull_request\|merge_group\) required="unit pages-diff select visual-pr"[^]*required="unit pages visual"[^]*\[ "\$SELECT_MODE" = none \] && want=skipped[^]*\[ "\$result" = "\$want" \]/],
+      [/one required check, `CI gate`/, /gate:\s+#[^]*needs: \[plan, unit, mac-app, pages-diff, select, visual-pr, pages, visual-shard\]\s+if: \$\{\{ !cancelled\(\) && github\.event\.action != 'closed' \}\}[^]*name: CI gate[^]*PLAN_SKIP" = true[^]*pull_request\|merge_group\) required="unit mac-app pages-diff select visual-pr"[^]*required="unit mac-app pages visual"[^]*\[ "\$SELECT_MODE" = none \] && want=skipped[^]*\[ "\$result" = "\$want" \]/],
       // A failed full run on main opens the issue, with the permission on that job alone.
       [/opens the issue "main is red"/, /main-red:[^]*github\.ref == 'refs\/heads\/main'[^]*permissions:\s+issues: write[^]*--title "main is red"/],
       // A tag builds the release package after the gate.
@@ -106,12 +109,26 @@ describe('CONTRIBUTING.md', () => {
       assert.match(text, said);
       assert.match(ci, done, `ci.yml does not do: ${said}`);
     }
-    // Runs that no longer matter end by themselves: a push, and merging or closing, cancel a pull request's run; a push to main cancels the older.
-    assert.match(text, /A new push to a pull request, and merging or closing it, cancels its running CI, and a new push to `main` cancels the older run on `main`/);
+    // A pull request's gate starts at once: the free plan runs 5 macOS jobs and 20 Ubuntu jobs, so the unit tests and the
+    // page tests of the change run on Ubuntu there (and on a Mac in the full run), and a push to main starts no full run:
+    // the nightly one, a tag and a manual run do.
+    assert.match(job('unit'), /runs-on: \$\{\{ \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && 'ubuntu-latest' \|\| 'macos-latest' \}\}/);
+    assert.match(job('pages-diff'), /runs-on: ubuntu-latest/);
+    // apt's mirrors time out now and then: what the Ubuntu jobs install from them is tried up to 3 times.
+    assert.match(job('pages-diff'), /for try in 1 2 3; do\n\s+npx playwright install --with-deps chromium webkit && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1/);
+    assert.match(job('unit'), /for try in 1 2 3; do\n\s+sudo apt-get update -qq && sudo apt-get install -y -qq zsh && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1/);
+    assert.match(ci, /^  push:\n(?:    #.*\n)*    tags: \['v\*'\]\n(?!    branches)/m, 'a push starts CI for a v* tag only, never for main');
+    assert.doesNotMatch(ci, /branches: \[main\]/);
+    assert.match(ci, /^  schedule:\n(?:    #.*\n)*    - cron: '\d+ \d+ \* \* \*'\n/m, 'the nightly run');
+    assert.match(job('plan'), /if: \$\{\{ github\.event_name == 'schedule' \|\| startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}[^]*--workflow ci\.yml --commit "\$SHA" --status success/, 'the nightly run and a tag\'s are skipped when a full run already passed on the commit');
+    // Every job of the full run waits for plan without being skipped by it on the other events.
+    for (const id of ['unit', 'mac-app', 'pages', 'visual-shard']) assert.match(job(id), /!cancelled\(\)[^]*needs\.plan\.outputs\.skip != 'true'/, id);
+    // Runs that no longer matter end by themselves: a push, and merging or closing, cancel a pull request's run; a newer nightly or manual run cancels the older.
+    assert.match(text, /A new push to a pull request, and merging or closing it, cancels its running CI, and a newer nightly or manual run cancels the older of its own kind/);
     assert.match(ci, /types: \[opened, synchronize, reopened, closed\][^]*concurrency:\s+group: ci-\$\{\{ github\.event_name \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\s+cancel-in-progress: true/);
     // Every job skips the event that only cancels (a closed pull request), the gate included.
     const jobs = ci.split(/^  (?=[\w-]+:\n)/m).filter((j) => /^[\w-]+:\n/.test(j) && !j.startsWith('concurrency'));
-    for (const job of jobs.filter((j) => /^(?:unit|pages-diff|select|visual-pr|gate):/.test(j))) assert.match(job, /github\.event\.action != 'closed'/, job.split('\n')[0]);
+    for (const one of jobs.filter((j) => /^(?:unit|mac-app|pages-diff|select|visual-pr|gate):/.test(j))) assert.match(one, /github\.event\.action != 'closed'/, one.split('\n')[0]);
     assert.match(read('.github/workflows/package.yml'), /types: \[opened, synchronize, reopened, closed\][^]*if: \$\{\{ github\.event\.action != 'closed' \}\}[^]*cancel-in-progress: true/);
     // Read-only by default; the one write permission is the issue job's.
     assert.match(ci, /^permissions:\n  contents: read\n/m);
@@ -163,9 +180,9 @@ describe('what the docs say about CI and the release gate', () => {
       assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again|off in the private|private repositor|Written, never run/, file);
     }
     assert.match(flat(read('docs/security-model.md')), /CI then runs on the pushed commit/);
-    assert.match(read('scripts/release.ts'), /'  3\. wait until CI passes for that commit on GitHub'/);
-    assert.match(flat(read('docs/testing.md')), /CI runs the tests on macOS only\. On Linux it runs the package job/);
-    // The Linux part of that sentence is true: package.yml has an ubuntu leg.
+    assert.match(read('scripts/release.ts'), /'  3\. gh workflow run ci\.yml --ref main {4}\(a push to main starts no full run\) and wait until it passes for that commit on GitHub; the tag run reuses it'/);
+    assert.match(flat(read('docs/testing.md')), /CI runs the pull request gate's unit tests and page tests on Ubuntu[^]*and the package job/);
+    // The package part of that sentence is true: package.yml has an ubuntu leg.
     assert.match(read('.github/workflows/package.yml'), /os: \[macos-26, ubuntu-latest\]/);
   });
 });
