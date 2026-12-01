@@ -2,7 +2,7 @@
 // are Claude Code's own. The guard's flow, Health and the record are in test/config-watch.test.ts.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_COPY, copyOf, gitCopy, ownFileChange, ownFolderChange } from '../src/configCopy.ts';
+import { MAX_COPY, copyDiff, copyOf, gitCopy, ownFileChange, ownFolderChange } from '../src/configCopy.ts';
 
 const config = '/home/ada/.claude';
 const installed = `${config}/plugins/installed_plugins.json`;
@@ -26,6 +26,10 @@ describe('a copy of a watched file', () => {
       assert.equal(text.includes(secret), false, `${what}: hidden`);
       assert.ok(text.includes(kept), `${what}: ${text}`);
     }
+    // The copy keeps a secret's whole hash, so any change of it counts; what is shown is cut to 12 characters.
+    assert.match(json({ env: { A: 'tok-1' } }), /"A":"‹hidden [0-9a-f]{64}›"/);
+    const secret = (c: string) => ({ json: { env: { A: `‹hidden ${c.repeat(64)}›` } } });
+    assert.deepEqual(copyDiff(secret('a'), secret('b')), [`- env.A = "‹hidden ${'a'.repeat(12)}›"`, `+ env.A = "‹hidden ${'b'.repeat(12)}›"`]);
     assert.equal(copyOf('/x/s.json', Buffer.from('{ not json')), null, 'a .json that is not JSON');
     assert.equal(copyOf('/x/CLAUDE.md', Buffer.alloc(MAX_COPY + 1, 'a')), null, 'too large');
     assert.deepEqual(copyOf('/x/CLAUDE.md', Buffer.from('a\nb')), { lines: ['a', 'b'] });

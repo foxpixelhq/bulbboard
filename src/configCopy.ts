@@ -29,7 +29,14 @@ export const OFFICIAL_MARKETPLACE = 'claude-plugins-official';
 const SECRET_KEY = /token|secret|passw|credential|cookie|bearer|authorization|api[-_]?key$/i;
 const SECRET_PARENT = new Set(['env', 'headers']);
 
-const hidden = (value: string) => `‹hidden ${createHash('sha256').update(value).digest('hex').slice(0, 12)}›`;
+/**
+ * A secret as the copy keeps it: its whole SHA-256, so two secrets compare as different whenever they are (a prefix
+ * could match by chance). Health and server.log show it shortened (shortHidden).
+ */
+const hidden = (value: string) => `‹hidden ${createHash('sha256').update(value).digest('hex')}›`;
+
+/** A line as Health and server.log show it: each hidden secret's hash cut to 12 characters. */
+const shortHidden = (line: string) => line.replace(/‹hidden ([0-9a-f]{12})[0-9a-f]{52}›/g, '‹hidden $1›');
 
 /** A URL with its user and query hidden; any other string as it is. */
 function hideInUrl(value: string): string {
@@ -137,7 +144,7 @@ export function copyDiff(before: Copy, after: Copy): string[] {
   const marked = [...gone.map((l) => ({ l, mark: '-' })), ...added.map((l) => ({ l, mark: '+' }))];
   // JSON lines read best side by side by path; a text's gone lines, then its new ones.
   if ('json' in before && 'json' in after) marked.sort((x, y) => (x.l < y.l ? -1 : x.l > y.l ? 1 : x.mark === '-' ? -1 : 1));
-  return marked.map(({ l, mark }) => `${mark} ${l}`);
+  return marked.map(({ l, mark }) => shortHidden(`${mark} ${l}`));
 }
 
 /** The entries of a folder, by path below it: what the guard hashed of each (its content's hash, a link, unreadable). */

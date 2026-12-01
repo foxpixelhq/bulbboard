@@ -837,7 +837,8 @@ back to the worker with the reason; you are not asked.
   change next to it still shows. A `git config` that does not answer in time is asked again once with a longer limit;
   if it still does not, the start waits on Health with that cause. Claude Code's own skill sync books
   (`.last-complete-round`, and `lastUpdated` in `skills/synced/<id>/manifest.json`) are left out of the skills folder's
-  hash. With each hash the record keeps a copy of the file (JSON with every secret replaced by a short hash of it:
+  hash. With each hash the record keeps a copy of the file (JSON with every secret replaced by its SHA-256, compared whole and
+  shown cut to 12 characters:
   values under `env` and `headers`, a key that names a token, password, credential or cookie, a URL's user and
   query, and in an `args` list the value of a flag that names one (`--api-key x`, `--token=x`) and a `Bearer x`; at most 256 KB; for the git config only the keys counted) or the paths and hashes of a folder's files,
   made from the same bytes as the hash (src/configCopy.ts). A change Claude Code makes by itself passes without a
