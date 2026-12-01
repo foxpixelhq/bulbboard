@@ -205,6 +205,10 @@ describe('bulbboard push-branch', () => {
     const cases: Case[] = [
       ['the switch off, by default', { settings: { operatorName: 'Ada' } }, {}, { text: 'T\n' }, /^push-branch: nothing was pushed: pushing and opening pull requests without asking is off \(Settings, Sessions Bulbboard starts\)\. Leave the push and the pull request to Ada; git push and gh pr create ask for permission\.$/],
       ['an argument', {}, {}, { words: ['--force'], text: 'T\n' }, /^Usage: bulbboard push-branch \(no arguments/],
+      // Tags never go with it, however they are named: a tag push is left to git push, which asks.
+      ['--tags', {}, {}, { words: ['--tags'], text: 'T\n' }, /^Usage: bulbboard push-branch \(no arguments/],
+      ['--follow-tags', {}, {}, { words: ['--follow-tags'], text: 'T\n' }, /^Usage: bulbboard push-branch \(no arguments/],
+      ['a tag refspec', {}, {}, { words: ['refs/tags/v1:refs/tags/v1'], text: 'T\n' }, /^Usage: bulbboard push-branch \(no arguments/],
       ['HEAD on main', {}, {}, { onMain: true, text: 'T\n' }, /nothing was pushed: HEAD is main, not a branch of your own/],
       ['a read-only worker', { kind: 'read-only' }, {}, { text: 'T\n' }, /not a worker Bulbboard started \(a read-only task may not push\)/],
       ['git pointed elsewhere', {}, {}, { text: 'T\n', env: { GIT_DIR: '/tmp/x/.git' } }, /GIT_DIR is set, and push-branch reads its switch/],
@@ -251,6 +255,7 @@ describe('bulbboard push-branch', () => {
       assert.doesNotMatch(answer.note, /made-up-token/, `${name}: no token printed`);
       assert.deepEqual(f.pushes, [], `${name}: no push was run`);
       assert.equal(refAt(r.origin, 'refs/heads/work'), null, `${name}: origin has no branch work`);
+      assert.equal(refAt(r.origin, 'refs/tags/v1'), null, `${name}: origin has no tag`);
       assert.ok(!f.gh.some((a) => a[1] === 'create' || a[1] === 'edit'), `${name}: no pull request opened or changed`);
     }
   });

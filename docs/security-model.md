@@ -663,7 +663,9 @@ on 2.1.314 to 2.1.322 `env git push` was probably not held.
 With Settings › Push and open pull requests without asking on, a worker pushes its own branch and opens or
 updates its pull request without a prompt, through one command, `bulbboard push-branch` (src/pushBranch.ts).
 Merging stays with you. Nothing else changes: `git push`, `git merge`, `gh pr create` and `gh pr merge` the
-worker types still ask, in every form the hook reads, and a read-only worker may run none of them. The
+worker types still ask, in every form the hook reads, and a read-only worker may run none of them. A tag is
+never pushed without asking, setting on or off: push-branch pushes no tag and takes no argument, so `git push
+--tags`, `--follow-tags` or a refspec that names a tag is a `git push` the worker types, which asks. The
 worker's settings allow the exact text `Bash(bulbboard push-branch)`, with no arguments, beside
 `Bash(bulbboard sync-main)`; Claude Code matches it as it matches that one (docs/claude-dependencies.md), so
 `bulbboard push-branch --force`, `VAR=x bulbboard push-branch` and `bulbboard push-branch && git push` are not

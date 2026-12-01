@@ -524,6 +524,14 @@ describe('the outward check of a worker\'s shell commands', () => {
       [call('bulbboard push-branch'), null, null],
       [call('bulbboard push-branch && gh pr merge 7'), 'ask', 'deny'],
       [call('bulbboard push-branch; git push --force origin main'), 'ask', 'deny'],
+      // A tag is never pushed without asking, whatever the setting: every form of it is a git push.
+      [call('git push --tags'), 'ask', 'deny'],
+      [call('git push --follow-tags origin work'), 'ask', 'deny'],
+      [call('git push origin v1.0'), 'ask', 'deny'],
+      [call('git push origin refs/tags/v1.0:refs/tags/v1.0'), 'ask', 'deny'],
+      [call('bulbboard push-branch && git push origin --tags'), 'ask', 'deny'],
+      // push-branch with an argument is not the exact allowed command, and the hook does not allow anything.
+      [call('bulbboard push-branch --tags'), null, null],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { command: 'git -C . push' } }, 'ask', 'deny'],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { ws: { url: 'wss://x' } } }, null, null],
       [call(undefined), 'ask', 'deny'],
