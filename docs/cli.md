@@ -302,8 +302,8 @@ have when it started); that `origin` is one github.com repo, every push URL of i
 as origin named when the worker started (kept in `worker-kinds.json`); and that no
 pull request of the branch was closed or merged. Then:
 
-- It pushes the branch to the same name on origin, `git push --no-follow-tags --recurse-submodules=no origin
-  refs/heads/<b>:refs/heads/<b>`: never forced, no tags, no submodules.
+- It pushes the branch to the same name on origin, `git push --no-follow-tags --recurse-submodules=no <url>
+  refs/heads/<b>:refs/heads/<b>` to each push URL it checked: never forced, no tags, no submodules.
 - An open pull request of the branch gets the push. When `$CLAUDE_JOB_DIR/tmp/pull-request.md` is there, its
   first line becomes the title and the rest the body (`gh pr edit`).
 - With none open it opens one into the default branch with that text (`gh pr create`). Without the file, or

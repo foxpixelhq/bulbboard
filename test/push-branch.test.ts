@@ -89,7 +89,12 @@ function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create
       const urls = (o.urls ?? [REPO, REPO])[args.includes('--push') ? 1 : 0]!.split('\n');
       return ok(`${(args.includes('--all') ? urls : urls.slice(0, 1)).join('\n')}\n`);
     }
-    if (command === 'git' && args[0] === 'push') pushes.push(args);
+    if (command === 'git' && args[0] === 'push') {
+      pushes.push(args);
+      // The github.com URL push-branch pushes to stands for the local bare origin the clone has in its config.
+      const local = (await realRun('git', ['config', '--get', 'remote.origin.url'], { cwd: options.cwd, timeoutMs: 10_000, env: GIT_ENV })).stdout.trim();
+      return realRun(command, args.map((a, i) => (i === 3 ? local : a)), { ...options, env: { ...GIT_ENV, ...options.env } });
+    }
     return realRun(command, args, { ...options, env: { ...GIT_ENV, ...options.env } });
   };
   return { run, gh, pushes };
@@ -151,7 +156,8 @@ describe('bulbboard push-branch', () => {
     assert.equal(refAt(r.origin, 'refs/heads/work'), git(r.wt, 'rev-parse', 'HEAD'), 'origin has the branch at its commit');
     assert.equal(refAt(r.origin, 'refs/heads/main'), mainBefore, 'main of origin did not move');
     assert.equal(refAt(r.origin, 'refs/tags/v9'), null, 'no tag went along');
-    assert.deepEqual(f.pushes, [['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', 'refs/heads/work:refs/heads/work']]);
+    // To the URL it checked, not to the name origin, which a command left running could point elsewhere meanwhile.
+    assert.deepEqual(f.pushes, [['push', '--no-follow-tags', '--recurse-submodules=no', REPO, 'refs/heads/work:refs/heads/work']]);
     assert.deepEqual(f.gh, [
       ['pr', 'list', '--repo=github.com/ada/demo', '--head=work', '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository'],
       ['pr', 'create', '--repo=github.com/ada/demo', '--base=main', '--head=work', '--title=[Tasks] Make it', '--body=## What changes\nAll of it.'],

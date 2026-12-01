@@ -687,10 +687,11 @@ allowed by it. The command checks everything else itself, each time it runs, and
   with `--repo`, so `GH_REPO` or another remote, such as an `upstream`, cannot move the pull request elsewhere.
 - **The person's no stands.** When a pull request of this branch was closed or merged and none is open, it
   opens no new one. A fork's pull request of the same branch name is not this branch's.
-- **The push**: `git push --no-follow-tags --recurse-submodules=no origin refs/heads/<b>:refs/heads/<b>`, that
-  branch to the same name only: never `--force` or a `+` refspec, no tags (even with `push.followTags` set), no
-  submodules, and the refspec on the command line wins over any `remote.origin.push` in the config. A push
-  origin rejects (a branch someone else moved) stops with git's words; nothing is retried or forced. The repo's
+- **The push**: `git push --no-follow-tags --recurse-submodules=no <url> refs/heads/<b>:refs/heads/<b>` to each
+  push URL checked above, by the URL and not by the name `origin`, so a command the worker left running that
+  points origin elsewhere meanwhile moves nothing. That branch to the same name only: never `--force` or a `+`
+  refspec, no tags (even with `push.followTags` set), no submodules, and no `remote.origin.push` of the config.
+  A push origin rejects (a branch someone else moved) stops with git's words; nothing is retried or forced. The repo's
   pre-push hook runs, as on any push. A worker may not write the repo's hooks or its config file with a file
   tool or a shell redirect ([Branches and Claude Code's configuration](#branches-and-claude-codes-configuration)),
   but git's own commands that set config (`git remote`, `git config` of a key that runs nothing) are not held:
@@ -703,7 +704,10 @@ allowed by it. The command checks everything else itself, each time it runs, and
 
 What it does not hold: what the worker commits is what gets pushed, so with the setting on, a commit's
 content leaves the machine without your look, as it would after your yes to a push. origin is trusted as it
-was when the worker started: a repo whose origin already pointed somewhere you do not want is pushed there.
+was when the worker started: a repo whose origin already pointed somewhere you do not want is pushed there,
+and so is one an earlier worker of the same repo pointed elsewhere (the repo's config is shared by its
+worktrees) before this worker started. A `url.<base>.pushInsteadOf` rule set while the command runs still
+rewrites the URL it pushes to.
 The pull request is
 where you look, and the merge is yours: the command never merges, nor runs `gh pr merge`. The repo's
 pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from

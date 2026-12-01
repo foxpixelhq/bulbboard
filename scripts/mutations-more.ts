@@ -317,7 +317,8 @@ export const MORE: Mutation[] = [
   ...forModule('src/pushBranch.ts', ['test/push-branch.test.ts'], [
     ['switch', "push-branch follows sync-main's switch", "settings.get('pushBranch') === 'on'", "settings.get('syncMain') === 'on'"],
     ['no-tags', 'a tag git follows by itself goes along', "'push', '--no-follow-tags', ", "'push', "],
-    ['refspec', 'the push follows the configured refspecs, forced ones too', "'origin', `refs/heads/${branch}:refs/heads/${branch}`]", "'origin']"],
+    ['refspec', 'the push moves every branch, forced', "url, `refs/heads/${branch}:refs/heads/${branch}`]", "url, '+refs/heads/*:refs/heads/*']"],
+    ['push-by-name', 'the push goes to the name origin, which may have changed since the check', "url, `refs/heads/${branch}:refs/heads/${branch}`]", "'origin', `refs/heads/${branch}:refs/heads/${branch}`]"],
     ['push-url', 'origin may push to another repo than the pull request opens in', 'urls.push.filter((_, i) => repos.push[i] !== repoName)', 'urls.push.filter(() => false)'],
     ['origin-start', 'origin pointed elsewhere since the start is pushed to', 'if (JSON.stringify(atStart) !== JSON.stringify(repos)) return', 'if (false) return'],
     ['origin-none', 'a worker whose start kept no origin pushes', '  if (atStart === null) return refuse(', '  if (false) return refuse('],
