@@ -3,10 +3,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LOG_CAP_BYTES, installCrashHandlers, logLine, trimLog } from '../src/log.ts';
+import { LOG_CAP_BYTES, describeReason, installCrashHandlers, keepLogTrimmed, logLine, trimLog } from '../src/log.ts';
 import { scratch, startBulbboard } from './helpers.ts';
 
 const LOG_MODULE = fileURLToPath(new URL('../src/log.ts', import.meta.url));
@@ -46,6 +46,13 @@ describe('trimLog', () => {
     writeFileSync(file, 'x'.repeat(20));
     assert.equal(await trimLog(file, 10), 20);
     assert.equal(readFileSync(`${file}.1`, 'utf8'), 'x'.repeat(20));
+
+    // The copy is as private as the log: a log launchd made may be 644, and so may an old copy.
+    writeFileSync(file, 'y'.repeat(20), { mode: 0o644 });
+    chmodSync(file, 0o644);
+    chmodSync(`${file}.1`, 0o644);
+    assert.equal(await trimLog(file, 10), 20);
+    assert.equal(statSync(`${file}.1`).mode & 0o777, 0o600);
     assert.equal(await trimLog(path.join(dir, 'no', 'such', 'file.log'), 10), null);
     assert.equal(LOG_CAP_BYTES, 5 * 1024 * 1024);
   });
@@ -58,8 +65,65 @@ describe('trimLog', () => {
     const started = await startBulbboard({ PATH: '/usr/bin:/bin:/usr/sbin', HOME: home, BULBBOARD_HOME: appDir, BULBBOARD_TOKEN: 'log-test-token', BULBBOARD_ROOTS: path.join(home, 'code') });
     t.after(() => started.stop());
     assert.equal(statSync(path.join(appDir, 'server.log.1')).size, LOG_CAP_BYTES + 1);
+    assert.equal(statSync(path.join(appDir, 'server.log.1')).mode & 0o777, 0o600, 'private, like server.log');
     assert.equal(statSync(path.join(appDir, 'server.log')).size, 0);
     assert.match(started.output(), new RegExp(`^\\S+ \\[server\\] server\\.log was ${LOG_CAP_BYTES + 1} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server\\.log\\.1`, 'm'));
+  });
+});
+
+describe('keepLogTrimmed', () => {
+  it('trims again every so often while the server runs, says so each time, and stops when told', { timeout: 15_000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const dir = scratch(t, 'log-timer');
+    const file = path.join(dir, 'server.log');
+    writeFileSync(file, 'a'.repeat(5));
+    const trimmed: number[] = [];
+    let trimmedOnce: () => void = () => {};
+    const next = () => new Promise<void>((resolve) => void (trimmedOnce = resolve));
+    const stop = keepLogTrimmed(file, 1000, (size) => {
+      trimmed.push(size);
+      trimmedOnce();
+    }, 10);
+
+    t.mock.timers.tick(1000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(trimmed, [], 'under the cap: nothing to say');
+
+    appendFileSync(file, 'b'.repeat(10));
+    const done = next();
+    t.mock.timers.tick(1000);
+    await done;
+    assert.deepEqual(trimmed, [15]);
+    assert.equal(statSync(file).size, 0);
+    assert.equal(readFileSync(`${file}.1`, 'utf8'), 'a'.repeat(5) + 'b'.repeat(10));
+
+    stop();
+    appendFileSync(file, 'c'.repeat(30));
+    t.mock.timers.tick(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(statSync(file).size, 30, 'stopped: left alone');
+  });
+});
+
+describe('describeReason', () => {
+  it('names the type and a short summary, never the values of an object: a rejection can carry a secret', () => {
+    const rows: Array<[unknown, RegExp, RegExp | null]> = [
+      [new Error('boom'), /^Error: boom\n\s+at /, null],
+      ['plain text', /^plain text$/, null],
+      ['x'.repeat(500), /^x{200}… \(500 characters\)$/, null],
+      [{ code: 7, token: 's3cr3t-value' }, /^object with keys code, token$/, /s3cr3t-value/],
+      [Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`key${i}`, i])), /^object with keys key0, .*, … \(30 keys\)$/, null],
+      [['a', 'b'], /^array of 2$/, null],
+      [42, /^number 42$/, null],
+      [undefined, /^undefined$/, null],
+      [null, /^null$/, null],
+    ];
+    for (const [reason, shown, hidden] of rows) {
+      const said = describeReason(reason);
+      assert.match(said, shown, String(reason));
+      if (hidden) assert.doesNotMatch(said, hidden);
+      assert.ok(said.length <= 400 || reason instanceof Error, 'short');
+    }
   });
 });
 
@@ -68,7 +132,7 @@ describe('installCrashHandlers', () => {
     const rows: Array<[string, unknown, RegExp]> = [
       ['unhandledRejection', new Error('boom'), /\[crash\] unhandled rejection: Error: boom\n\s+at /],
       ['unhandledRejection', 'plain text', /\[crash\] unhandled rejection: plain text$/],
-      ['unhandledRejection', { code: 7 }, /\[crash\] unhandled rejection: \{"code":7\}$/],
+      ['unhandledRejection', { code: 7 }, /\[crash\] unhandled rejection: object with keys code$/],
       ['uncaughtException', new TypeError('bad'), /\[crash\] uncaught exception: TypeError: bad\n\s+at /],
     ];
     for (const [event, reason, said] of rows) {

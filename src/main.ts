@@ -119,7 +119,7 @@ import { INBOX_PATH, type NotificationsSeen, seenAfter } from './appChannel.ts';
 import { AppWatch } from './macApp.ts';
 import { childEnv } from './sessionEnv.ts';
 import { clearWait, readWaits } from './waits.ts';
-import { LOG_CAP_BYTES, installCrashHandlers, log, trimLog } from './log.ts';
+import { LOG_CAP_BYTES, LOG_CHECK_MS, installCrashHandlers, keepLogTrimmed, log, trimLog } from './log.ts';
 
 // A rejection or an exception nothing caught ends the server with its reason and a time in server.log.
 installCrashHandlers();
@@ -140,6 +140,8 @@ const paths = appPathsIn(dataDir.dir);
 // Before anything else is said: a server.log over its cap is kept aside as server.log.1 and starts again (src/log.ts).
 const trimmedLog = await trimLog(path.join(paths.dir, 'server.log'));
 if (trimmedLog !== null) log('server', `server.log was ${trimmedLog} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server.log.1, and this is a new one.`);
+// A server that runs for weeks looks again (the timer does not keep the process alive).
+keepLogTrimmed(path.join(paths.dir, 'server.log'), LOG_CHECK_MS, (size) => log('server', `server.log was ${size} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server.log.1, and this is a new one.`));
 /** The law-research sandbox on the installed Claude Code: proved once by itself on each new version, before its first round. */
 const lawSandbox = new SandboxProof({ file: paths.lawProof, version: () => installedClaudeVersion(run), check: () => runLawCheck({ run }) });
 /** Opening the page, notifications and start at login on this operating system (src/platform/). */
@@ -159,7 +161,7 @@ const guideAuto = (): boolean => firstStart && guide.status === null;
 const settings = await SettingsStore.load(paths.settings);
 let token = await loadToken(paths.token);
 // The token and the logs rely on these modes; a folder made earlier, or a log launchd made, may be looser.
-await keepPrivate(paths.dir, ['token', 'server.log', 'app-server.log']);
+await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log']);
 const port = settings.get('port');
 for (const problem of settings.report().problems) console.warn(problem);
 

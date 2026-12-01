@@ -1,7 +1,7 @@
 // What the server says about itself in server.log: a line with a time and the part that spoke, a cap on the
 // file's size, and the reason a crash leaves behind. The log is stdout and stderr of the process, which the
 // login item (launchd, systemd) appends to a file; the 80-odd console calls in the code write to it as they are.
-import { copyFile, stat, truncate } from 'node:fs/promises';
+import { chmod, copyFile, stat, truncate } from 'node:fs/promises';
 
 /** One line for server.log: the time (UTC), the part that spoke and what it says. */
 export function logLine(scope: string, message: string, now: Date = new Date()): string {
@@ -27,6 +27,8 @@ export async function trimLog(file: string, cap: number = LOG_CAP_BYTES): Promis
     const { size } = await stat(file);
     if (size <= cap) return null;
     await copyFile(file, `${file}.1`);
+    // As private as the log (src/store.ts keepPrivate): a log the login item made may be 644, and so may a copy kept before.
+    await chmod(`${file}.1`, 0o600);
     await truncate(file, 0);
     return size;
   } catch {
@@ -34,10 +36,33 @@ export async function trimLog(file: string, cap: number = LOG_CAP_BYTES): Promis
   }
 }
 
-/** Why something was thrown or rejected: the stack of an Error, else its text. */
+/** How often a running server looks at the size of its log again. */
+export const LOG_CHECK_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * trimLog on a timer, for a server that runs for weeks: `onTrim` is told the size each time the log was trimmed.
+ * The timer never keeps the process alive. Returns what stops it.
+ */
+export function keepLogTrimmed(file: string, everyMs: number, onTrim: (size: number) => void, cap: number = LOG_CAP_BYTES): () => void {
+  const timer = setInterval(() => void trimLog(file, cap).then((size) => size !== null && onTrim(size)), everyMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/**
+ * Why something was thrown or rejected: the stack of an Error. Anything else is named by its type and a short summary,
+ * never by its values: a rejection can carry a token, and the log is kept for two generations.
+ */
 export function describeReason(reason: unknown): string {
   if (reason instanceof Error) return reason.stack ?? `${reason.name}: ${reason.message}`;
-  return typeof reason === 'string' ? reason : (JSON.stringify(reason) ?? String(reason));
+  if (typeof reason === 'string') return reason.length > 200 ? `${reason.slice(0, 200)}… (${reason.length} characters)` : reason;
+  if (reason === null || reason === undefined) return String(reason);
+  if (Array.isArray(reason)) return `array of ${reason.length}`;
+  if (typeof reason === 'object') {
+    const keys = Object.keys(reason);
+    return `object with keys ${keys.length > 8 ? `${keys.slice(0, 8).join(', ')}, … (${keys.length} keys)` : keys.join(', ')}`;
+  }
+  return typeof reason === 'number' || typeof reason === 'boolean' || typeof reason === 'bigint' ? `${typeof reason} ${String(reason)}` : typeof reason;
 }
 
 /**
