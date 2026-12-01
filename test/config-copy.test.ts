@@ -44,12 +44,16 @@ describe('a copy of a watched file', () => {
     const skills = `${config}/skills/`;
     const [h1, h2, h3] = ['1'.repeat(32), '2'.repeat(32), '3'.repeat(32)];
     const folders: Array<[what: string, key: string, before: Record<string, string[]>, after: Record<string, string[]>, own: boolean]> = [
-      ['the skill sync', skills, { 'synced/x/SKILL.md': [h1] }, { 'synced/x/SKILL.md': [h2], 'synced/y/SKILL.md': [h3] }, true],
-      ['a synced skill removed', skills, { 'synced/x/SKILL.md': [h1] }, {}, true],
-      ['a skill next to it', skills, { 'synced/x/SKILL.md': [h1] }, { 'synced/x/SKILL.md': [h2], 'mine/SKILL.md': [h3] }, false],
+      ['the sync updates a skill it had', skills, { 'synced/b/x/SKILL.md': [h1], 'synced/b/manifest.json': [h1] }, { 'synced/b/x/SKILL.md': [h2], 'synced/b/x/ref.md': [h3], 'synced/b/manifest.json': [h2] }, true],
+      ['a synced skill removed', skills, { 'synced/b/x/SKILL.md': [h1] }, {}, true],
+      ['a new synced skill', skills, { 'synced/b/x/SKILL.md': [h1] }, { 'synced/b/x/SKILL.md': [h1], 'synced/b/y/SKILL.md': [h2] }, false],
+      ['a new folder of the sync', skills, { 'synced/b/x/SKILL.md': [h1] }, { 'synced/b/x/SKILL.md': [h1], 'synced/c/manifest.json': [h2] }, false],
+      ['a file right under synced/', skills, { 'synced/b/x/SKILL.md': [h1], 'synced/a.md': [h1] }, { 'synced/b/x/SKILL.md': [h1], 'synced/a.md': [h2] }, false],
+      ['a folder right under synced/ that became a file', skills, { 'synced/a/x': [h1] }, { 'synced/a': [h2] }, false],
+      ['a skill next to it', skills, { 'synced/b/x/SKILL.md': [h1] }, { 'synced/b/x/SKILL.md': [h2], 'mine/SKILL.md': [h3] }, false],
       ['the synced folder itself', skills, { synced: ['-> /a'] }, { synced: ['-> /b'] }, false],
-      ['a link under synced/', skills, {}, { 'synced/x': ['-> /elsewhere'], 'synced/x/SKILL.md': [h1] }, false],
-      ['an unreadable entry under synced/', skills, {}, { 'synced/x/SKILL.md': ['unreadable EACCES'] }, false],
+      ['a link under synced/', skills, { 'synced/b/x/SKILL.md': [h1] }, { 'synced/b/x/SKILL.md': ['-> /elsewhere', h1] }, false],
+      ['an unreadable entry under synced/', skills, { 'synced/b/x/SKILL.md': [h1] }, { 'synced/b/x/SKILL.md': ['unreadable EACCES'] }, false],
       ['another folder', `${config}/agents/`, { 'synced/a.md': [h1] }, { 'synced/a.md': [h2] }, false],
     ];
     for (const [what, key, before, after, own] of folders) assert.equal(ownFolderChange(key, config, before, after), own, what);

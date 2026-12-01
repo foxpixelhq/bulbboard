@@ -10,7 +10,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 ### Changed
 
 - The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
-  `modelSettings`), the account's skill sync (`skills/synced/`) and an update of a plugin from the official
+  `modelSettings`), the account's skill sync updating a skill it had (`skills/synced/`; a new synced skill
+  still waits for you) and an update of a plugin from the official
   marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
   new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
   a quiet Health tile, with their time and what changed, counted nowhere.

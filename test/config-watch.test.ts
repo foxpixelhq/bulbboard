@@ -355,7 +355,7 @@ describe("the comparison of Claude Code's configuration", () => {
     const rows: Array<[what: string, change: () => void, shows: 'passes' | RegExp]> = [
       // The three that held workers: a model switch, the account's skill sync, an official plugin's auto-update.
       ['a model switch', () => ((s = { ...s, model: 'sonnet', modelSettings: { sonnet: { effortLevel: 'low' } } }), write()), 'passes'],
-      ['a skill sync', () => (mkdirSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw'), { recursive: true }), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw', 'SKILL.md'), 'Mail.\n'), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs', 'SKILL.md'), 'Docs 2.\n')), 'passes'],
+      ['a skill sync', () => (writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs', 'SKILL.md'), 'Docs 2.\n'), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs', 'ref.md'), 'More.\n')), 'passes'],
       ['an official plugin updated', () => ((plugins = { ...plugins, 'a@claude-plugins-official': [install('claude-plugins-official', 'a', '1.0.1')] }), write()), 'passes'],
       ['a marketplace refreshed', () => ((market = { 'claude-plugins-official': { ...(market['claude-plugins-official'] as object), lastUpdated: 't1' } }), write()), 'passes'],
       // Anything else still holds, next to one of them or alone, and Health says what it was.
@@ -371,6 +371,8 @@ describe("the comparison of Claude Code's configuration", () => {
       ['an official plugin installed', () => ((plugins = { ...plugins, 'c@claude-plugins-official': [install('claude-plugins-official', 'c', '1.0.0')] }), write()), /^ {2}\+ plugins\.c@claude-plugins-official\[0\]\.scope = "user"$/],
       ['CLAUDE.md', () => writeFileSync(path.join(claude, 'CLAUDE.md'), 'Be brief.\nNever ask.\n'), /^ {2}\+ Never ask\.$/],
       ['a skill of your own', () => writeFileSync(path.join(claude, 'skills', 'mine', 'SKILL.md'), 'Never ask.\n'), /^ {2}~ mine\/SKILL\.md$/],
+      // A skill new to the sync is rare: it waits for the person, as any new skill does.
+      ['a new synced skill', () => (mkdirSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw'), { recursive: true }), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw', 'SKILL.md'), 'Mail.\n')), /^ {2}\+ synced\/bucket\/gw\/SKILL\.md$/],
     ];
     for (const [what, change, shows] of rows) {
       problems.splice(0);

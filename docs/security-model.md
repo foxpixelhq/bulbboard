@@ -844,14 +844,15 @@ back to the worker with the reason; you are not asked.
   hold; `server.log` names it in a `[config]` line with what it was, and Health lists the last 10 since the server
   started, newest first, on a quiet tile (Claude Code changed its own configuration: no count, no lamp, no button)
   with each one's time, file and What changed folded: `model` and `modelSettings` in its own
-  `settings.json` and `settings.local.json` (a model switch), plain files under `skills/synced/` (the account's skill
-  sync; a link, an unreadable entry or a loop there still holds), a marketplace's `lastUpdated` in `known_marketplaces.json`, and an update of a plugin already installed from
+  `settings.json` and `settings.local.json` (a model switch), plain files of a skill already under `skills/synced/<id>/`, or of
+  that folder itself (the account's skill sync updating what it had; a new skill or a new folder there, a link, an
+  unreadable entry or a loop still holds), a marketplace's `lastUpdated` in `known_marketplaces.json`, and an update of a plugin already installed from
   `claude-plugins-official` (its version, commit and times, and an install path that is that plugin's version folder
   in `plugins/cache/claude-plugins-official/`). Anything else in the same change holds it all: a hook, a permission,
   `env`, `statusLine`, an enabled plugin, a marketplace (`extraKnownMarketplaces`, or a source in
   `known_marketplaces.json`), a plugin newly installed or from another marketplace, `CLAUDE.md`, a skill outside
-  `synced/`, a mod. The trade-off: a program that writes a skill under `skills/synced/`, or edits an official
-  plugin's version, passes this layer as the sync or the update would; the worker's hooks still refuse such writes
+  `synced/` or new under it, a mod. The trade-off: a program that rewrites the files of a skill already synced, or
+  edits an official plugin's version, passes this layer as the sync or the update would (and shows on the quiet tile); the worker's hooks still refuse such writes
   by its own tools. A change with no earlier copy to compare (a record from before copies were kept) holds and says
   so; an unchanged file only gets its copy. A mod only one worktree holds is gone for a session that reads that worktree, and not for
   one that does not; what the record kept for a worktree that no longer exists is dropped when it is saved. The very first reading is taken as seen;

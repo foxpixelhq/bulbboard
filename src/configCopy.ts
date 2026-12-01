@@ -9,7 +9,7 @@
 // writes them), the `lastUpdated` of a marketplace in plugins/known_marketplaces.json, an update of a plugin already
 // installed from Anthropic's official marketplace in plugins/installed_plugins.json (its version, commit, times, and
 // an install path in that marketplace's own cache folder for that plugin), and the plain files the account's skill sync
-// writes under skills/synced/. Anything else, next to them or alone, still holds.
+// writes under skills/synced/ for a skill it already had. Anything else, next to them or alone, still holds.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -204,13 +204,30 @@ export function ownFileChange(key: string, config: string, before: Copy, after: 
 }
 
 /**
+ * The synced skill a path below the skills folder belongs to: `synced/<id>/<skill>` for a file of a skill,
+ * `synced/<id>` for a file of the sync's own folder (its manifest); null for anything else.
+ */
+function syncedUnit(p: string): string | null {
+  const parts = p.split('/');
+  if (parts[0] !== 'synced' || parts.length < 3) return null;
+  return parts.slice(0, parts.length > 3 ? 3 : 2).join('/');
+}
+
+/**
  * Whether every path that changed below the folder `key` (as configPrint names it, with a trailing /) is the account's
- * skill sync's: under synced/, and gone or a plain file (its content's hash alone). The sync writes plain files; a link
- * (which could load a folder from anywhere), an entry that cannot be read or a loop there still holds.
+ * skill sync's: under synced/, of a synced skill (or the sync's own folder) that was there before, and gone or a plain
+ * file (its content's hash alone). So a skill updated by the sync passes, while a new skill or a new folder under synced/
+ * holds until the person has seen it, as any other rare change does; and a link (which could load a folder from
+ * anywhere), an entry that cannot be read or a loop there holds too.
  */
 export function ownFolderChange(key: string, config: string, before: Entries, after: Entries): boolean {
   if (key !== `${path.join(config, 'skills')}/`) return false;
   const changed = entriesDiff(before, after).map((line) => line.slice(2));
   const plain = (what: string[] | undefined) => what === undefined || (what.length === 1 && /^[0-9a-f]{32}$/.test(what[0]!));
-  return changed.length > 0 && changed.every((p) => p.startsWith('synced/') && plain(after[p]));
+  const known = (p: string) => {
+    if (after[p] === undefined) return true;
+    const unit = syncedUnit(p);
+    return unit !== null && Object.keys(before).some((b) => b.startsWith(`${unit}/`));
+  };
+  return changed.length > 0 && changed.every((p) => p.startsWith('synced/') && plain(after[p]) && known(p));
 }
