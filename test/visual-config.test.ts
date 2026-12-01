@@ -129,6 +129,14 @@ describe('the shards of CI (.github/workflows/ci.yml)', () => {
     const runs = [...pages.matchAll(/^\s+- run: npm run test:e2e -- (.*)$/gm)].map((m) => m[1]!);
     assert.equal(runs.length, 1, 'one run of the page tests in a shard');
     assert.match(runs[0]!, /^--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/);
+    // The full run is waited for by a tag: its limits hold on a slow runner (the old 20 minutes cancelled visual shards, and
+    // Playwright's 15 minutes the page tests), Playwright's own limit sits under the job's, and the gate's limits stay short.
+    const minutes = (text: string, key: RegExp) => Number(key.exec(text)?.[1]);
+    const pageJob = minutes(pages, /^    timeout-minutes: (\d+)$/m);
+    assert.ok(pageJob >= 40 && minutes(pages, /E2E_TIMEOUT_MINUTES: (\d+)/) < pageJob && minutes(pages, /E2E_TIMEOUT_MINUTES: (\d+)/) >= 30, `page shards: ${pageJob}`);
+    assert.ok(minutes(job('visual-shard'), /^    timeout-minutes: (\d+)$/m) >= 45, 'visual shards: 45 minutes or more');
+    assert.match(job('unit'), /timeout-minutes: \$\{\{ \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && 15 \|\| 30 \}\}/, 'unit tests: 15 in the gate, 30 in the full run');
+    assert.deepEqual(['pages-diff', 'visual-pr'].map((id) => minutes(job(id), /^    timeout-minutes: (\d+)$/m)), [30, 20], 'the gate keeps its limits');
     const wrong = notOnce('test/e2e/playwright.config.ts', runs, shardsOf(pages), tmp);
     assert.deepEqual(wrong.slice(0, 5), [], `every page test runs once: ${wrong.length} wrong`);
   });

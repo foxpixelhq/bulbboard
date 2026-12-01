@@ -40,8 +40,9 @@ jobs:
     # Bulbboard is for macOS (launchd, osascript); its tests run where it runs.
     runs-on: macos-latest
     # About 5 minutes on a normal runner, a few times that on a slow one; a test that hangs ends the job here
-    # instead of after six hours.
-    timeout-minutes: 15
+    # instead of after six hours. The gate has to be quick (a slow runner fails it, and the person waits); the full
+    # run holds up on a runner 3 times slower than that, because a tag waits for it.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 15 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -174,14 +175,18 @@ jobs:
     # the matrix lists. On the oldest Node, as in the gate.
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
     runs-on: macos-latest
-    timeout-minutes: 25
+    # A shard takes about 4 minutes on a normal runner and about 8 on a slow one (a whole run of the page tests
+    # went past Playwright's 15 minutes there). The limits hold on a runner 3 times slower than the slow one is
+    # likely to be: a tag waits for this run, and a limit is no reason to fail it.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     name: page tests shard ${{ matrix.shard }}/${{ strategy.job-total }}
     env:
-      E2E_TIMEOUT_MINUTES: 20
+      # Playwright's own limit of the run (test/e2e/playwright.config.ts), under the job's, so a hang says which test.
+      E2E_TIMEOUT_MINUTES: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -206,7 +211,9 @@ jobs:
     # number to the matrix and it is used; nothing else changes). Every test is in exactly one shard.
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
     runs-on: macos-26
-    timeout-minutes: 25
+    # A shard took 14 minutes on a slow runner (two others were cancelled at the old 20 minutes). 45 holds on a runner
+    # 3 times slower than that one: a tag waits for this run.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
