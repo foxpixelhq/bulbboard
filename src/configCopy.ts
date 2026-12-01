@@ -5,8 +5,8 @@
 // a password or a credential, a URL's user and query), or its lines (CLAUDE.md, the git config keys the guard counts).
 // It lives in config-seen.json in Bulbboard's data folder (mode 0600) and is only ever shown on the page.
 //
-// Claude Code's own changes, the only ones that pass without the person (docs/security-model.md): the `model` and `modelSettings` keys of its own settings.json (switching the model
-// writes them), the `lastUpdated` of a marketplace in plugins/known_marketplaces.json, an update of a plugin already
+// Claude Code's own changes, the only ones that pass without the person (docs/security-model.md): `model` and each model's `effortLevel` in `modelSettings` of its
+// own settings.json (switching the model writes them), the `lastUpdated` of a marketplace in plugins/known_marketplaces.json, an update of a plugin already
 // installed from Anthropic's official marketplace in plugins/installed_plugins.json (its version, commit, times, and
 // an install path in that marketplace's own cache folder for that plugin), and the plain files the account's skill sync
 // writes under skills/synced/ for a skill it already had. Anything else, next to them or alone, still holds.
@@ -166,9 +166,18 @@ export const capped = (lines: readonly string[]): string[] => (lines.length > MA
 function withoutOwn(key: string, config: string, json: unknown): unknown {
   if (json === null || typeof json !== 'object' || Array.isArray(json)) return json;
   const copy = structuredClone(json) as Record<string, unknown>;
-  if (key === path.join(config, 'settings.json') || key === path.join(config, 'settings.local.json')) {
+  if (key === path.join(config, 'settings.json')) {
+    // A model switch: `model`, and each model's `effortLevel` in `modelSettings`; any other key there stays.
     delete copy.model;
-    delete copy.modelSettings;
+    const per = copy.modelSettings;
+    if (per !== null && typeof per === 'object' && !Array.isArray(per)) {
+      for (const [model, settings] of Object.entries(per)) {
+        if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) continue;
+        delete (settings as Record<string, unknown>).effortLevel;
+        if (Object.keys(settings).length === 0) delete (per as Record<string, unknown>)[model];
+      }
+      if (Object.keys(per).length === 0) delete copy.modelSettings;
+    }
   } else if (key === path.join(config, 'plugins', 'known_marketplaces.json')) {
     for (const market of Object.values(copy)) if (market !== null && typeof market === 'object' && !Array.isArray(market)) delete (market as Record<string, unknown>).lastUpdated;
   } else if (key === path.join(config, 'plugins', 'installed_plugins.json')) {

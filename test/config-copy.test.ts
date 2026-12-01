@@ -33,8 +33,11 @@ describe('a copy of a watched file', () => {
 
   it("tells Claude Code's own changes from any other", () => {
     const rows: Array<[what: string, key: string, before: unknown, after: unknown, own: boolean]> = [
-      ['a model switch', `${config}/settings.json`, { model: 'a', hooks: {} }, { model: 'b', modelSettings: { b: 1 }, hooks: {} }, true],
+      ['a model switch', `${config}/settings.json`, { model: 'a', hooks: {} }, { model: 'b', modelSettings: { b: { effortLevel: 'low' } }, hooks: {} }, true],
       ['a model switch in a repo', '/repo/.claude/settings.json', { model: 'a' }, { model: 'b' }, false],
+      ['a model switch in settings.local.json', `${config}/settings.local.json`, { model: 'a' }, { model: 'b' }, false],
+      ['another key in modelSettings', `${config}/settings.json`, { modelSettings: { a: { effortLevel: 'high' } } }, { modelSettings: { a: { effortLevel: 'low', extra: 1 } } }, false],
+      ['a modelSettings that is not per model', `${config}/settings.json`, { model: 'a' }, { model: 'a', modelSettings: { x: 1 } }, false],
       ['an official update in its cache', installed, plugin(`${cache}/1.0.0`, '1.0.0').json, plugin(`${cache}/1.0.1`).json, true],
       ['an install path out of its cache', installed, plugin(`${cache}/1.0.0`, '1.0.0').json, plugin(`${cache}/../b/1.0.1`).json, false],
       ['an install path below a version', installed, plugin(`${cache}/1.0.0`, '1.0.0').json, plugin(`${cache}/1.0.1/x`).json, false],

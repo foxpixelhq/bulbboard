@@ -843,8 +843,8 @@ back to the worker with the reason; you are not asked.
   made from the same bytes as the hash (src/configCopy.ts). A change Claude Code makes by itself passes without a
   hold; `server.log` names it in a `[config]` line with what it was, and Health lists the last 10 since the server
   started, newest first, on a quiet tile (Claude Code changed its own configuration: no count, no lamp, no button)
-  with each one's time, file and What changed folded: `model` and `modelSettings` in its own
-  `settings.json` and `settings.local.json` (a model switch), plain files of a skill already under `skills/synced/<id>/`, or of
+  with each one's time, file and What changed folded: `model` and each model's `effortLevel` in
+  `modelSettings` of its own `settings.json` (a model switch; any other key there holds), plain files of a skill already under `skills/synced/<id>/`, or of
   that folder itself (the account's skill sync updating what it had; a new skill or a new folder there, a link, an
   unreadable entry or a loop still holds), a marketplace's `lastUpdated` in `known_marketplaces.json`, and an update of a plugin already installed from
   `claude-plugins-official` (its version, commit and times, and an install path that is that plugin's version folder
