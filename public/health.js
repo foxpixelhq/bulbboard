@@ -83,6 +83,19 @@ export function terminalEnded(code) {
 }
 
 /**
+ * The Claude Code line of setup: its version, or why there is none with the fix. One text for Health's tile and
+ * the setup guide's Sign in step. The server looked claude up on its own PATH (src/agentChoice.ts agentCards):
+ * the LaunchAgent's, not a terminal's, which only setup run in a terminal where claude works puts right.
+ * @param {*} setup state.setup
+ */
+export function claudeSetupText(setup) {
+  if (setup?.claudeVersion != null) return setup.claudeVersion;
+  const command = setup?.setupCommand ?? 'bulbboard setup';
+  const notOnPath = setup?.agents?.some((/** @type {{ id: string, onPath: boolean }} */ a) => a.id === setup.agent && !a.onPath);
+  return notOnPath ? `Not on the server's PATH: run ${command} in a terminal where it works.` : 'Does not answer: install it and sign in.';
+}
+
+/**
  * What setup has and has not done, one sentence each; also counted on the Health tab.
  * @param {*} state
  * @param {(agent: string) => string} product the agent's program as the page names it
@@ -91,14 +104,8 @@ export function setupItems(state, product) {
   const { setup, limits } = state;
   if (!setup) return [];
   const command = setup.setupCommand ?? 'bulbboard setup';
-  // The server looked claude up on its own PATH (src/agentChoice.ts agentCards): the LaunchAgent's, not a terminal's.
-  const notOnPath = setup.agents?.some((/** @type {{ id: string, onPath: boolean }} */ a) => a.id === setup.agent && !a.onPath);
   return [
-    {
-      ok: setup.claudeVersion !== null,
-      label: product(setup.agent),
-      text: setup.claudeVersion ?? (notOnPath ? `Not on the server's PATH: run ${command} in a terminal where it works.` : 'Does not answer: install it and sign in.'),
-    },
+    { ok: setup.claudeVersion !== null, label: product(setup.agent), text: claudeSetupText(setup) },
     {
       ok: setup.statusLine === 'bulbboard',
       label: 'Plan usage',

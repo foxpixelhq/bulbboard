@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -78,6 +78,10 @@ describe('why Claude Code does not start, on the page', () => {
     const line = (state: Any) => (setupItems(state, product) as Any[])[0];
     assert.deepEqual(line(offPath(demoState(NOW))), { ok: false, label: 'claude', text: "Not on the server's PATH: run bulbboard setup in a terminal where it works." });
     assert.equal(line({ ...demoState(NOW), setup: { ...demoState(NOW).setup, claudeVersion: null } }).text, 'Does not answer: install it and sign in.', 'on the PATH, but no answer');
+    // The setup guide's Sign in step shows claudeSetupText too (public/app.js): one text for both.
+    for (const state of [demoState(NOW), offPath(demoState(NOW)), { ...demoState(NOW), setup: { ...demoState(NOW).setup, claudeVersion: null } }] as Any[]) {
+      assert.equal(line(state).text, claudeSetupText(state.setup), 'Health and the guide say the same');
+    }
     for (const [code, shown] of [[127, /^This terminal ended with exit code 127\. If it ended at once, Health and the server log/], [0, /^This terminal ended\. Close the tab/], [null, /^This terminal ended\. Close the tab/]] as const) {
       assert.match(terminalEnded(code), shown, String(code));
     }

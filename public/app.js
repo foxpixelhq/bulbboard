@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeLine, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { agentsSection, initAgents } from './agents.js';
@@ -4590,7 +4590,7 @@ function guideSignIn() {
     h(
       'ul',
       { class: 'check-rows' },
-      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', setup?.claudeVersion ?? 'Not found on the PATH Bulbboard runs with. If claude works in your terminal, start Bulbboard from there.'),
+      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', claudeSetupText(setup)),
       checkRow(Boolean(setup?.git), 'git', setup?.git ?? 'Not found. Install it with xcode-select --install.'),
       checkRow(signedIn ?? null, 'Signed in', signedIn ? how || 'Yes' : signedIn === null ? 'Claude Code did not answer in time.' : 'No'),
     ),

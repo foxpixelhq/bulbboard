@@ -147,6 +147,15 @@ test.describe('the guide’s first steps on the demo', () => {
     await guide.assertSays(/Signed in\s*needs you\s*No/);
     await expect(app.page.locator('#guide-body').getByRole('button', { name: 'Sign in in a terminal' }), 'the terminal sign-in is still offered').toBeVisible();
     await guide.assertOnlySelects();
+
+    // claude not on the server's PATH: the same advice as Health's Claude Code tile (public/health.js claudeSetupText).
+    app.demo.useState(withSetup((s) => {
+      s.claudeVersion = null;
+      s.agents = s.agents.map((a) => (a.id === s.agent ? { ...a, onPath: false } : a));
+    }));
+    await guide.open();
+    await guide.openStep('Sign in');
+    await guide.assertSays(/Claude Code\s*needs you\s*Not on the server's PATH: run bulbboard setup in a terminal where it works\./);
   });
 
 

@@ -25,7 +25,7 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 - The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
   in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
   the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot. `bulbboard selftest` runs the same
-  check, and Health says when the server cannot find `claude`.
+  check, and Health and the setup guide's Sign in step say when the server cannot find `claude`, with the same fix.
 - A terminal that cannot start says why: `claude` missing from the server's PATH is said before anything starts,
   with the fix; a terminal that ends with an error at once is written to the server log, and the tab shows
   its exit code.
