@@ -10,8 +10,10 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 ### Added
 
 - `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
-- `server.log` no longer grows without end: a start with a log over 5 MB keeps it as `server.log.1` and begins a
-  new one. A rejection or an exception nothing caught ends the server with its reason and a time in the log.
+- `server.log` no longer grows without end: a start with a log over 5 MB, and a server that runs on, checking every
+  6 hours, keeps it as `server.log.1` (private, like the log) and begins a new one. A rejection or an exception
+  nothing caught ends the server with its reason and a time in the log; a rejection that is not an Error is
+  named by its type and a short summary, not by its values.
 - Setup notices a `~/.claude/findings` folder that another tool filled, says how many files it holds, and asks
   whether to adopt it or to use a folder of Bulbboard's own (`--yes` takes the own folder and says so;
   `--adopt-findings` adopts). A finding with the status `ticketed`, as other tools write it, is read and counts
@@ -55,9 +57,13 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 - Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
   (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
 - The background `npm outdated` asks the registry your own npm uses outside any repo (found once per start, a private
-  one included), not the `registry` that the `.npmrc` of a scanned repo names, and runs no install scripts and no git program of the repo's choosing. Before, a repo's `.npmrc`
-  could name a registry and a token read from your environment (`${NAME}`) and so send that variable to a host of
-  its choice. Scoped registries (`@scope:registry`) and proxy settings in such a `.npmrc` are not covered yet.
+  one included; the log says when it could not be read), not the `registry` that the `.npmrc` of a scanned repo
+  names, and runs no install scripts and no git program of the repo's choosing. It runs with a small environment
+  of its own (PATH, HOME and its settings), so a repo's `.npmrc` cannot send a variable of the server's, such as a
+  token from your shell profile, to a host of its choice, through a scoped registry or any other way. A private
+  registry whose token your own `~/.npmrc` takes from an environment variable (`${NPM_TOKEN}`) shows an npm error
+  in Repos instead of results; a literal token in `~/.npmrc` works. Proxy settings in a scanned repo's `.npmrc`
+  are not covered yet.
 
 ## [1.0.0] - 2026-11-30
 

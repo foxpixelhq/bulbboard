@@ -129,8 +129,11 @@ describe('PackageChecker', () => {
     const repoDir = path.join(dir, 'repo');
     mkdirSync(path.join(repoDir, 'node_modules', 'left-pad'), { recursive: true });
     writeFileSync(path.join(repoDir, 'node_modules', 'left-pad', 'package.json'), JSON.stringify({ name: 'left-pad', version: '1.0.0' }));
-    writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { 'left-pad': '^1.0.0' } }));
-    writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
+    // A dependency of a scope the repo's .npmrc gives a registry of its own: the default registry setting does not reach it.
+    mkdirSync(path.join(repoDir, 'node_modules', '@scope', 'pkg'), { recursive: true });
+    writeFileSync(path.join(repoDir, 'node_modules', '@scope', 'pkg', 'package.json'), JSON.stringify({ name: '@scope/pkg', version: '1.0.0' }));
+    writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { 'left-pad': '^1.0.0', '@scope/pkg': '^1.0.0' } }));
+    writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n@scope:registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
     process.env.BULBBOARD_TEST_SECRET = 'hunter2';
     t.after(() => void delete process.env.BULBBOARD_TEST_SECRET);
     // The person's own npm config, outside any repo: a (private) default registry and its token.
@@ -143,26 +146,65 @@ describe('PackageChecker', () => {
     real.ensureFresh([repo(repoDir)]);
     await real.idle();
     assert.equal(real.status(repoDir).check?.state, 'ok', JSON.stringify(real.status(repoDir).check));
-    assert.deepEqual(seenByRepo, [], 'the registry the .npmrc named was never asked, so it never saw the secret');
-    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.endsWith('Bearer person-token')), true, `the person’s own registry was asked, with the person’s own token: ${seenByOurs.join(' | ')}`);
+    // The registry the repo's .npmrc named is asked only for the scope it was given for, and never gets the server's secret:
+    // the environment npm runs in does not hold it, so `${BULBBOARD_TEST_SECRET}` stays the text it is.
+    assert.equal(seenByRepo.every((r) => r.startsWith('/@scope%2fpkg ')), true, `asked for its scope only: ${seenByRepo.join(' | ')}`);
+    assert.equal(seenByRepo.some((r) => r.includes('hunter2')), false, `the registry the .npmrc named never saw the secret: ${seenByRepo.join(' | ')}`);
+    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.startsWith('/left-pad') && r.endsWith('Bearer person-token')), true, `the person’s own registry was asked for the rest, with the person’s own token: ${seenByOurs.join(' | ')}`);
   });
 
-  it('takes the registry from the person’s own npm config, outside any repo, once per checker, and the public one when that says nothing usable', async () => {
+  it('takes the registry from the person’s own npm config, outside any repo, once per checker, and the public one when that says nothing usable, with one line in the log saying why', async (t) => {
     const asked: Array<{ args: string[]; cwd: string | undefined }> = [];
     const answer = (extra: Partial<RunResult>): Runner => async (_command, args, options) => {
       asked.push({ args, cwd: options.cwd });
       return result(extra);
     };
-    const rows: Array<[string, Partial<RunResult>, string]> = [
-      ['a private registry', { stdout: 'https://npm.example.test/registry/\n' }, 'https://npm.example.test/registry/'],
-      ['the default', { stdout: 'https://registry.npmjs.org/\n' }, 'https://registry.npmjs.org/'],
-      ['npm failed', { code: 1, stdout: 'https://npm.example.test/' }, 'https://registry.npmjs.org/'],
-      ['not a URL', { stdout: 'undefined\n' }, 'https://registry.npmjs.org/'],
-      ['a file URL', { stdout: 'file:///etc/passwd\n' }, 'https://registry.npmjs.org/'],
-      ['npm did not start', { code: null, spawnError: 'spawn npm ENOENT' }, 'https://registry.npmjs.org/'],
+    const lines: string[] = [];
+    t.mock.method(console, 'log', (...a: unknown[]) => void lines.push(a.join(' ')));
+    const rows: Array<[string, Partial<RunResult>, string, RegExp | null]> = [
+      ['a private registry', { stdout: 'https://npm.example.test/registry/\n' }, 'https://npm.example.test/registry/', null],
+      ['the default', { stdout: 'https://registry.npmjs.org/\n' }, 'https://registry.npmjs.org/', null],
+      ['npm failed', { code: 1, stdout: '', stderr: 'npm error Failed to replace env in config: ${NPM_TOKEN}\n' }, 'https://registry.npmjs.org/', /exited with code 1.*Failed to replace env in config: \$\{NPM_TOKEN\}/],
+      ['npm timed out', { code: null, timedOut: true }, 'https://registry.npmjs.org/', /timed out/],
+      ['not a URL', { stdout: 'undefined\n' }, 'https://registry.npmjs.org/', /answered "undefined"/],
+      ['a file URL', { stdout: 'file:///etc/passwd\n' }, 'https://registry.npmjs.org/', /answered "file:\/\/\/etc\/passwd"/],
+      ['npm did not start', { code: null, spawnError: 'spawn npm ENOENT' }, 'https://registry.npmjs.org/', /spawn npm ENOENT/],
     ];
-    for (const [what, extra, expected] of rows) assert.equal(await ownNpmRegistry(answer(extra), '/Users/ada'), expected, what);
+    for (const [what, extra, expected, said] of rows) {
+      lines.length = 0;
+      assert.equal(await ownNpmRegistry(answer(extra), '/Users/ada'), expected, what);
+      if (said) {
+        assert.equal(lines.length, 1, `${what}: one line`);
+        assert.match(lines[0]!, /^\S+Z \[packages\] .*the registry of your own npm could not be read/, what);
+        assert.match(lines[0]!, said, what);
+        assert.match(lines[0]!, /uses https:\/\/registry\.npmjs\.org\/ instead/, what);
+      } else {
+        assert.deepEqual(lines, [], `${what}: nothing to say`);
+      }
+    }
     assert.deepEqual(asked[0], { args: ['config', 'get', 'registry'], cwd: '/Users/ada' }, 'asked from the home folder, not a repo');
+
+    // A lookup that throws is told the same way, and the checks go on with the public registry.
+    lines.length = 0;
+    const used: Array<string | undefined> = [];
+    const broken = new PackageChecker({
+      run: async (_command, _args, options) => {
+        used.push(options.env?.npm_config_registry);
+        return result({ code: 0, stdout: '{}' });
+      },
+      cacheFile: path.join(scratch(null, 'registry-throws'), 'packages.json'),
+      concurrency: 1,
+      timeoutMs: 1000,
+      maxAgeMs: 60_000,
+      registry: async () => {
+        throw new Error('lookup blew up');
+      },
+    });
+    broken.ensureFresh([repo('/code/a')]);
+    await broken.idle();
+    assert.deepEqual(used, ['https://registry.npmjs.org/']);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /\[packages\] .*lookup blew up.*uses https:\/\/registry\.npmjs\.org\/ instead/);
 
     // One answer for every repo of one start: the config is read once.
     let reads = 0;

@@ -3,6 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { RunOptions, RunResult, Runner } from '../src/run.ts';
 import { PackageChecker } from '../src/sources/packages.ts';
@@ -25,9 +26,9 @@ const repo = (p: string, extra: Partial<Repo> = {}): Repo => ({
 });
 
 function checker(respond: (cwd: string) => RunResult, extra: { now?: () => number; ignore?: (p: string) => boolean; concurrency?: number } = {}) {
-  const calls: Array<{ cwd: string | undefined; env: RunOptions['env'] }> = [];
+  const calls: Array<{ cwd: string | undefined; env: RunOptions['env']; replaceEnv: boolean | undefined }> = [];
   const run: Runner = async (_command, _args, options) => {
-    calls.push({ cwd: options.cwd, env: options.env });
+    calls.push({ cwd: options.cwd, env: options.env, replaceEnv: options.replaceEnv });
     await new Promise((resolve) => setTimeout(resolve, 5));
     return respond(options.cwd!);
   };
@@ -107,7 +108,11 @@ describe('PackageChecker queue', () => {
     const packages = make();
     packages.ensureFresh([repo('/code/a')]);
     await packages.idle();
+    // The whole environment of npm, not what is added to the server's: PATH and HOME, and the settings that win over any .npmrc.
+    assert.equal(calls[0]?.replaceEnv, true);
     assert.deepEqual(calls[0]?.env, {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? homedir(),
       npm_config_update_notifier: 'false',
       npm_config_fund: 'false',
       npm_config_git: '/usr/bin/git',

@@ -1,5 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
+import { log } from '../log.ts';
 import { isRecord } from '../parsers/errors.ts';
 import { type OutdatedPackage, parseNpmOutdated } from '../parsers/outdated.ts';
 import { type Runner, describeFailure } from '../run.ts';
@@ -48,7 +50,17 @@ export async function ownNpmRegistry(runner: Runner, home: string, timeoutMs = 2
   const result = await runner('npm', ['config', 'get', 'registry'], { cwd: home, timeoutMs, env: { npm_config_update_notifier: 'false' } });
   const url = result.stdout.trim();
   const answered = result.spawnError === null && !result.timedOut && result.code === 0;
-  return answered && /^https?:\/\/\S+$/.test(url) ? url : NPM_REGISTRY;
+  if (answered && /^https?:\/\/\S+$/.test(url)) return url;
+  // Said once: the checker keeps this answer until the server restarts, and a private registry's owner would otherwise see only errors.
+  const why = result.spawnError !== null
+    ? result.spawnError
+    : result.timedOut
+      ? `npm config get registry timed out after ${timeoutMs} ms`
+      : result.code !== 0
+        ? `npm config get registry exited with code ${result.code}: ${(result.stderr || result.stdout).trim().split('\n')[0]?.slice(0, 200) ?? ''}`
+        : `npm config get registry answered "${url.slice(0, 100)}", which is not an http(s) URL`;
+  log('packages', `the registry of your own npm could not be read (${why}); npm outdated uses ${NPM_REGISTRY} instead until Bulbboard restarts.`);
+  return NPM_REGISTRY;
 }
 
 export const NOT_INSTALLED_REASON =
@@ -162,7 +174,10 @@ export class PackageChecker {
   /** The registry of every check of this checker: found on the first, kept after. */
   #registryOf(): Promise<string> {
     const { registry } = this.#options;
-    this.#registry ??= (typeof registry === 'function' ? registry() : Promise.resolve(registry ?? NPM_REGISTRY)).catch(() => NPM_REGISTRY);
+    this.#registry ??= (typeof registry === 'function' ? registry() : Promise.resolve(registry ?? NPM_REGISTRY)).catch((error: unknown) => {
+      log('packages', `the registry of your own npm could not be read (${(error as Error)?.message ?? String(error)}); npm outdated uses ${NPM_REGISTRY} instead until Bulbboard restarts.`);
+      return NPM_REGISTRY;
+    });
     return this.#registry;
   }
 
@@ -179,13 +194,18 @@ export class PackageChecker {
     const result = await this.#options.run('npm', ['outdated', '--json'], {
       cwd: repoPath,
       timeoutMs,
+      // Only these: whatever else the server's environment holds (tokens from a shell profile, say) is not there for a
+      // repo's .npmrc to name with `${NAME}`, whichever registry or scope it points npm at.
       env: {
+        PATH: process.env.PATH ?? '',
+        HOME: process.env.HOME ?? homedir(),
         npm_config_update_notifier: 'false',
         npm_config_fund: 'false',
         npm_config_git: NPM_GIT,
         npm_config_registry: registry,
         npm_config_ignore_scripts: 'true',
       },
+      replaceEnv: true,
     });
     const durationMs = result.durationMs;
     // Exit code 1 means "something is outdated", not failure. npm also prints its own errors as JSON.

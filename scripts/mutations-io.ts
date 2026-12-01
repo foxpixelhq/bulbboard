@@ -21,11 +21,12 @@ export const IO: Mutation[] = [
     ['status-object', 'a finding that is not an object is rewritten', "  if (!isRecord(raw)) return 'That finding is not a JSON object.';\n", ''],
     ['status-updated', 'a status change does not record when', "  clean.updatedAt = new Date().toISOString();\n", ""],
   ]),
-  ...forModule('src/run.ts', ['test/repos.test.ts', 'test/packages.test.ts', 'test/release.test.ts', 'test/icloud.test.ts', 'test/updates-git.test.ts'], [
+  ...forModule('src/run.ts', ['test/run.test.ts', 'test/repos.test.ts', 'test/packages.test.ts', 'test/release.test.ts', 'test/icloud.test.ts', 'test/updates-git.test.ts'], [
     ['output-cap', 'a command may print without limit', 'if (stdout.length < MAX_OUTPUT) stdout += chunk;', 'stdout += chunk;'],
     ['detached', 'a timeout leaves the command\'s own children running', 'detached: true,', 'detached: false,'],
     ['timeout-kill', 'a timed-out command is not stopped', "      killGroup('SIGTERM');\n      setTimeout(() => killGroup('SIGKILL'), 2000).unref();\n    }, options.timeoutMs);\n\n", "      setTimeout(() => killGroup('SIGKILL'), 2000).unref();\n    }, options.timeoutMs);\n\n"],
-    ['env', 'API keys reach the commands Bulbboard runs', 'env: childEnv(process.env, options.env),', 'env: { ...process.env, ...options.env },'],
+    ['env', 'API keys reach the commands Bulbboard runs', ': childEnv(process.env, options.env),', ': { ...process.env, ...options.env },'],
+    ['replace-env', 'a command that is given its whole environment still gets the server’s', 'env: options.replaceEnv ? { ...options.env } :', 'env:'],
     ['live', 'a finished command stays on the list to stop at shutdown', '      if (pid) live.delete(pid);\n      resolve({ code, stdout', '      resolve({ code, stdout'],
     ['failure-spawn', 'a command that could not start is described by its exit code', '  if (result.spawnError) return `${label} could not start: ${result.spawnError}`;\n', ''],
     ['failure-timeout', 'a command that timed out is described by its exit code', "  if (result.timedOut) return `${label} did not finish within ${Math.round(timeoutMs / 1000)} s`;\n", ''],
@@ -74,6 +75,7 @@ export const IO: Mutation[] = [
     ['npm-env', 'npm may check for updates and fund messages', "        npm_config_update_notifier: 'false',\n", ''],
     ['npm-registry', 'a repo’s .npmrc picks the registry npm outdated asks', '        npm_config_registry: registry,\n', ''],
     ['npm-ignore-scripts', 'npm outdated may run install scripts', "        npm_config_ignore_scripts: 'true',\n", ''],
+    ['npm-replace-env', 'npm outdated inherits the whole environment of the server', '      replaceEnv: true,\n', ''],
     ['npm-git', 'a repo’s .npmrc picks the git program of npm outdated', '        npm_config_git: NPM_GIT,\n', ''],
     ['cloud-git', 'evicted git files do not skip the check', 'repo.cloud.npm || repo.cloud.git', 'repo.cloud.npm'],
     ['not-installed', 'a repo without node_modules is checked', "  if (!repo.hasNodeModules) return 'not-installed';\n", ''],
