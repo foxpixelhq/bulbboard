@@ -170,6 +170,9 @@ checks it against the Claude Code you have.
   works when you want it.
 - **Some checks run your own tools**, which go online as they always do: `npm outdated` in your repos
   (outdated packages, from the registry your own npm uses, not the `registry` a project's `.npmrc` names) and `claude mcp list` (MCP health).
+  A token your own `~/.npmrc` takes from a variable (`${NPM_TOKEN}`) is written out in a private copy readable by you
+  alone, removed after each check; a project's `.npmrc` that names the same variable gets nothing. Its proxy and TLS
+  settings (`proxy`, `https-proxy`, `strict-ssl`, `ca`, `cafile`) are your own as well, not the project's.
 - **Your sessions are Claude Code's.** Every session is a normal `claude` session on your plan and counts
   toward your limits. Claude Code is Anthropic's product and has its own settings for data and telemetry.
 
