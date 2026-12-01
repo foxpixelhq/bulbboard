@@ -25,6 +25,8 @@ const TOKEN = 'test-token-0123456789';
  */
 const REAL_LIMIT_MS = 30_000;
 const probe = { run, timeoutMs: REAL_LIMIT_MS, ownerTimeoutMs: REAL_LIMIT_MS };
+/** The tests with a fake lsof are about macOS's answers: they pin the OS, so a Linux machine asks no ss and reads no /proc (docs/testing.md, On Linux). */
+const MAC = { os: 'darwin' } as const;
 
 /** A running Bulbboard as far as the port goes: the real server, nothing behind it. */
 const bulbboard = createServer({
@@ -183,14 +185,14 @@ describe('listenerProblem', () => {
   it('says why the token is not sent: nothing of yours there, or lsof could not tell', async () => {
     const hidden: Runner = async () => result({ code: 1 });
     assert.equal(
-      await listenerProblem(4747, hidden, 2_000),
+      await listenerProblem(4747, hidden, 2_000, undefined, undefined, MAC),
       'Nothing of yours listens on 127.0.0.1:4747 (is Bulbboard running?), so the token was not sent there.',
     );
     const seenAsRoot: Runner = async () => result({ stdout: `p4242\nu${(process.getuid?.() ?? 0) + 1}\nf14\n` });
-    assert.match((await listenerProblem(4747, seenAsRoot, 2_000)) ?? '', /^Nothing of yours listens/);
+    assert.match((await listenerProblem(4747, seenAsRoot, 2_000, undefined, undefined, MAC)) ?? '', /^Nothing of yours listens/);
     const missing: Runner = async () => result({ code: null, spawnError: 'spawn /usr/sbin/lsof ENOENT' });
     assert.equal(
-      await listenerProblem(4747, missing, 2_000),
+      await listenerProblem(4747, missing, 2_000, undefined, undefined, MAC),
       'Could not check who listens on port 4747 (lsof could not start: spawn /usr/sbin/lsof ENOENT), so the token was not sent.',
     );
   });
@@ -209,14 +211,14 @@ describe('listenerProblem', () => {
 
   it('asks lsof once more after a short pause when it did not finish, and takes a yes from the second answer', async () => {
     const { runner, at } = lsofAnswers(slow(), yours());
-    assert.equal(await listenerProblem(4747, runner, 2_000, 50), null);
+    assert.equal(await listenerProblem(4747, runner, 2_000, 50, undefined, MAC), null);
     assert.equal(at.length, 2);
     assert.ok(at[1]! - at[0]! >= 45, `paused ${at[1]! - at[0]!} ms between the two`);
   });
 
   it('says the Mac is under load when lsof did not finish twice, and the token is not sent', async () => {
     const { runner, at } = lsofAnswers(slow(), slow());
-    const problem = (await listenerProblem(4747, runner, 2_000, 0)) ?? '';
+    const problem = (await listenerProblem(4747, runner, 2_000, 0, undefined, MAC)) ?? '';
     assert.equal(at.length, 2, 'one retry, no more');
     assert.match(problem, /^Could not check who listens on port 4747: lsof did not finish within 2 s, twice\. /);
     assert.match(problem, / The Mac is likely under heavy load \(load average \d+\.\d on \d+ cores\); try again when it eases\. /);
@@ -225,16 +227,16 @@ describe('listenerProblem', () => {
 
   it('does not ask again when lsof could not start, or answered no', async () => {
     const missing = lsofAnswers(result({ code: null, spawnError: 'spawn /usr/sbin/lsof ENOENT' }), yours());
-    assert.match((await listenerProblem(4747, missing.runner, 2_000, 0)) ?? '', /^Could not check who listens on port 4747 \(lsof could not start/);
+    assert.match((await listenerProblem(4747, missing.runner, 2_000, 0, undefined, MAC)) ?? '', /^Could not check who listens on port 4747 \(lsof could not start/);
     assert.equal(missing.at.length, 1);
     const nobody = lsofAnswers(result({ code: 1 }), yours());
-    assert.match((await listenerProblem(4747, nobody.runner, 2_000, 0)) ?? '', /^Nothing of yours listens/);
+    assert.match((await listenerProblem(4747, nobody.runner, 2_000, 0, undefined, MAC)) ?? '', /^Nothing of yours listens/);
     assert.equal(nobody.at.length, 1);
   });
 
   it('says no when the second lsof does not finish either or names someone else', async () => {
     const other = lsofAnswers(slow(), result({ stdout: `p4242\nu${(process.getuid?.() ?? 0) + 1}\nf14\n` }));
-    assert.match((await listenerProblem(4747, other.runner, 2_000, 0)) ?? '', /^Nothing of yours listens/);
+    assert.match((await listenerProblem(4747, other.runner, 2_000, 0, undefined, MAC)) ?? '', /^Nothing of yours listens/);
   });
 });
 
@@ -276,10 +278,10 @@ describe('where lsof lives', () => {
       commands.push(command);
       return result({ stdout: `p4242\nu${process.getuid?.()}\nf14\n` });
     };
-    assert.equal(await listenerProblem(4747, runner, 2_000, 0, '/opt/tools/lsof'), null);
+    assert.equal(await listenerProblem(4747, runner, 2_000, 0, '/opt/tools/lsof', MAC), null);
     assert.deepEqual(commands, ['/opt/tools/lsof']);
 
-    const none = (await listenerProblem(4747, runner, 2_000, 0, null)) ?? '';
+    const none = (await listenerProblem(4747, runner, 2_000, 0, null, MAC)) ?? '';
     assert.equal(commands.length, 1, 'nothing was run');
     assert.match(none, /^Could not check who listens on port 4747: lsof was not found/);
     assert.match(none, /\/usr\/sbin\/lsof/);
@@ -455,7 +457,7 @@ describe('openPage', () => {
     assert.deepEqual(offenders, [], 'open the page with openPage (src/launch.ts), which keeps the token out of argv');
   });
 
-  it('is how npm start --open opens the page: open gets the redirect file, no command line holds the token', async () => {
+  it('is how npm start --open opens the page: open gets the redirect file, no command line holds the token', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
     const home = scratchHome();
     const commands = path.join(home, 'commands.jsonl');
     // A Bulbboard already holds the port, so this start opens that one's page and exits.

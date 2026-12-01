@@ -75,7 +75,7 @@ function bareUpdater(root: string, app?: ConstructorParameters<typeof Updater>[0
   });
 }
 
-const watchOf = (w: ReturnType<typeof world>) => new AppWatch({ home: w.home, root: w.root, stableRoot: w.root, env: w.env, run: w.run });
+const watchOf = (w: ReturnType<typeof world>) => new AppWatch({ home: w.home, root: w.root, stableRoot: w.root, env: w.env, run: w.run, os: 'darwin' });
 const appOf = (watch: AppWatch) => ({ stale: () => watch.stale, build: () => watch.view(), rebuild: () => watch.rebuild() });
 
 describe('appStale in the update view', () => {
@@ -192,7 +192,7 @@ describe('buildApp and removeApp', () => {
   });
 });
 
-describe('mac/build-app.sh', { skip: process.platform !== 'darwin' && 'the script is for macOS' }, () => {
+describe('the Mac app build script, mac/build-app.sh', { skip: process.platform !== 'darwin' && 'the script is for macOS' }, () => {
   const projectRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 
   /** The tools the script calls that compile, draw and sign, as stand-ins that only make the file they are asked for. */

@@ -158,6 +158,8 @@ export interface AppWatchOptions {
   stableRoot: string;
   env: NodeJS.ProcessEnv;
   run: Runner;
+  /** The system the build asks about; process.platform when absent (tests pass 'darwin'). */
+  os?: NodeJS.Platform;
   /** Between looks at ~/Applications/Bulbboard.app and the source (two small reads). */
   everyMs?: number;
 }
@@ -174,7 +176,7 @@ export class AppWatch {
   #timer: NodeJS.Timeout | null = null;
 
   constructor(options: AppWatchOptions) {
-    this.#o = { everyMs: 60_000, ...options };
+    this.#o = { everyMs: 60_000, os: process.platform, ...options };
   }
 
   async start(): Promise<void> {
@@ -204,7 +206,7 @@ export class AppWatch {
   rebuild(): AppResult {
     if (this.#job) return { ok: false, message: 'The app is being built already.' };
     this.#result = null;
-    this.#job = buildApp({ home: this.#o.home, root: this.#o.root, stableRoot: this.#o.stableRoot, env: this.#o.env, run: this.#o.run })
+    this.#job = buildApp({ home: this.#o.home, root: this.#o.root, stableRoot: this.#o.stableRoot, env: this.#o.env, run: this.#o.run, os: this.#o.os })
       .then(async (built) => {
         this.#result = built;
         await this.refresh();
