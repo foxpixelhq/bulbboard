@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { HiddenRepos } from '../src/hidden.ts';
-import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmRegistry } from '../src/sources/packages.ts';
+import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, resolveNpmConfig } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
@@ -136,13 +136,27 @@ describe('PackageChecker', () => {
     writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n@scope:registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
     process.env.BULBBOARD_TEST_SECRET = 'hunter2';
     t.after(() => void delete process.env.BULBBOARD_TEST_SECRET);
-    // The person's own npm config, outside any repo: a (private) default registry and its token.
+    // The person's own npm config, outside any repo: a (private) default registry and its token, taken from the same
+    // variable of the server's environment the repo's .npmrc names (`//host/:_authToken=${NPM_TOKEN}`, as is common).
     const home = path.join(dir, 'home');
     mkdirSync(home);
-    writeFileSync(path.join(home, '.npmrc'), `registry=${ours}\n//${ours.slice('http://'.length)}:_authToken=person-token\n`);
-    // Its own user config, whatever the machine's environment says about where that is (the test runs set it).
-    const atHome: Runner = withoutCompileCache((command, args, options) => realRun(command, args, { ...options, env: { ...options.env, HOME: home, npm_config_userconfig: path.join(home, '.npmrc') } }));
-    const real = new PackageChecker({ run: atHome, cacheFile: path.join(dir, 'packages.json'), concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000, registry: () => ownNpmRegistry(atHome, home) });
+    writeFileSync(path.join(home, '.npmrc'), `registry=${ours}\n//${ours.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
+    writeFileSync(path.join(dir, 'globalnpmrc'), '');
+    // Its own config files, whatever the machine's environment says about where they are (the test runs set it); a check's own win.
+    const atHome: Runner = withoutCompileCache((command, args, options) =>
+      realRun(command, args, { ...options, env: { npm_config_userconfig: path.join(home, '.npmrc'), npm_config_globalconfig: path.join(dir, 'globalnpmrc'), ...options.env, HOME: home } }),
+    );
+    const lines: string[] = [];
+    t.mock.method(console, 'log', (...a: unknown[]) => void lines.push(a.join(' ')));
+    const real = new PackageChecker({
+      run: atHome,
+      cacheFile: path.join(dir, 'packages.json'),
+      concurrency: 1,
+      timeoutMs: 60_000,
+      maxAgeMs: 60_000,
+      registry: () => ownNpmRegistry(atHome, home),
+      configFiles: () => ownNpmConfigFiles(atHome, home),
+    });
     real.ensureFresh([repo(repoDir)]);
     await real.idle();
     assert.equal(real.status(repoDir).check?.state, 'ok', JSON.stringify(real.status(repoDir).check));
@@ -150,7 +164,9 @@ describe('PackageChecker', () => {
     // the environment npm runs in does not hold it, so `${BULBBOARD_TEST_SECRET}` stays the text it is.
     assert.equal(seenByRepo.every((r) => r.startsWith('/@scope%2fpkg ')), true, `asked for its scope only: ${seenByRepo.join(' | ')}`);
     assert.equal(seenByRepo.some((r) => r.includes('hunter2')), false, `the registry the .npmrc named never saw the secret: ${seenByRepo.join(' | ')}`);
-    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.startsWith('/left-pad') && r.endsWith('Bearer person-token')), true, `the person’s own registry was asked for the rest, with the person’s own token: ${seenByOurs.join(' | ')}`);
+    // The person's own registry gets the person's own token, written out of the variable their ~/.npmrc names.
+    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.startsWith('/left-pad') && r.endsWith('Bearer hunter2')), true, `the person’s own registry was asked for the rest, with the person’s own token: ${seenByOurs.join(' | ')}`);
+    assert.equal([...lines, readFileSync(path.join(dir, 'packages.json'), 'utf8')].some((l) => l.includes('hunter2')), false, 'the token is in no log line and not in the cache');
   });
 
   it('takes the registry from the person’s own npm config, outside any repo, once per checker, and the public one when that says nothing usable, with one line in the log saying why', async (t) => {
@@ -183,6 +199,22 @@ describe('PackageChecker', () => {
       }
     }
     assert.deepEqual(asked[0], { args: ['config', 'get', 'registry'], cwd: '/Users/ada' }, 'asked from the home folder, not a repo');
+
+    // Its config files the same way: what npm names, ~/.npmrc alone (and one line) when it names none.
+    const fileRows: Array<[string, Partial<RunResult>, object, RegExp | null]> = [
+      ['both', { stdout: 'userconfig=/Users/ada/.npmrc\nglobalconfig=/opt/homebrew/etc/npmrc\n' }, { userconfig: '/Users/ada/.npmrc', globalconfig: '/opt/homebrew/etc/npmrc' }, null],
+      ['a relative path', { stdout: 'userconfig=.npmrc\nglobalconfig=/etc/npmrc\n' }, { globalconfig: '/etc/npmrc' }, null],
+      ['npm failed', { code: 1, stdout: '' }, { userconfig: '/Users/ada/.npmrc' }, /exited with code 1/],
+      ['npm did not start', { code: null, spawnError: 'spawn npm ENOENT' }, { userconfig: '/Users/ada/.npmrc' }, /spawn npm ENOENT/],
+    ];
+    for (const [what, extra, expected, said] of fileRows) {
+      lines.length = 0;
+      asked.length = 0;
+      assert.deepEqual(await ownNpmConfigFiles(answer(extra), '/Users/ada'), expected, what);
+      assert.deepEqual(asked, [{ args: ['config', 'get', 'userconfig', 'globalconfig'], cwd: '/Users/ada' }], what);
+      if (said) assert.match(lines.join('\n'), said, what);
+      else assert.deepEqual(lines, [], `${what}: nothing to say`);
+    }
 
     // A lookup that throws is told the same way, and the checks go on with the public registry.
     lines.length = 0;
@@ -224,6 +256,138 @@ describe('PackageChecker', () => {
     checker.request('/code/a');
     await checker.idle();
     assert.equal(reads, 1);
+  });
+
+  it('gives npm the person’s own config files, a ${NAME} the server’s environment sets written out in a private copy (0600) removed after the check, whether npm succeeded, failed or timed out, its value in no message', async (t) => {
+    const dir = scratch(t, 'npm-own-config');
+    const userconfig = path.join(dir, 'user.npmrc');
+    const globalconfig = path.join(dir, 'global.npmrc');
+    writeFileSync(userconfig, 'registry=https://npm.example.test/\n//npm.example.test/:_authToken=${BULBBOARD_TEST_TOKEN}\n');
+    writeFileSync(globalconfig, 'color=false\n');
+    process.env.BULBBOARD_TEST_TOKEN = 'tok-1234567890';
+    t.after(() => void delete process.env.BULBBOARD_TEST_TOKEN);
+    const lines: string[] = [];
+    t.mock.method(console, 'log', (...a: unknown[]) => void lines.push(a.join(' ')));
+    const secretEcho = 'npm error 401 Unauthorized - GET https://npm.example.test/left-pad - token tok-1234567890 rejected';
+    const rows: Array<[string, Partial<RunResult>, string | null]> = [
+      ['npm succeeded', { code: 1, stdout: fixture('npm-outdated.recorded.json') }, null],
+      ['npm failed', { code: 1, stdout: '', stderr: secretEcho }, '401 Unauthorized'],
+      ['npm timed out', { code: null, timedOut: true, stderr: secretEcho }, 'did not finish'],
+    ];
+    for (const [what, answer, error] of rows) {
+      const seen: Array<{ env: Record<string, string> | undefined; user: string; mode: number; dirMode: number }> = [];
+      const cacheFile = path.join(dir, `${what}.json`);
+      const checker = new PackageChecker({
+        run: async (_command, _args, options) => {
+          const copy = options.env!.npm_config_userconfig!;
+          seen.push({ env: options.env, user: readFileSync(copy, 'utf8'), mode: statSync(copy).mode & 0o777, dirMode: statSync(path.dirname(copy)).mode & 0o777 });
+          return result(answer);
+        },
+        cacheFile,
+        concurrency: 1,
+        timeoutMs: 1000,
+        maxAgeMs: 60_000,
+        configFiles: async () => ({ userconfig, globalconfig }),
+      });
+      checker.ensureFresh([repo('/code/a')]);
+      await checker.idle();
+      const [run] = seen;
+      assert.equal(seen.length, 1, what);
+      // npm reads a copy of the person's file with the token written out, the rest kept as it is; the global file, which names no variable, as it is.
+      assert.notEqual(run!.env!.npm_config_userconfig, userconfig, what);
+      assert.equal(run!.user, 'registry=https://npm.example.test/\n"//npm.example.test/:_authToken"="tok-1234567890"\n', what);
+      assert.equal(run!.env!.npm_config_globalconfig, globalconfig, what);
+      assert.equal(run!.env!.BULBBOARD_TEST_TOKEN, undefined, `${what}: the variable itself is not in npm's environment`);
+      assert.deepEqual([run!.mode, run!.dirMode], [0o600, 0o700], `${what}: readable by the person alone`);
+      assert.equal(existsSync(path.dirname(run!.env!.npm_config_userconfig!)), false, `${what}: the copy is gone after the check`);
+      const check = checker.status('/code/a').check;
+      assert.equal(check?.state, error === null ? 'ok' : 'error', what);
+      if (error !== null) assert.match(check?.state === 'error' ? check.error : '', new RegExp(error), what);
+      const said = [...lines, JSON.stringify(check), readFileSync(cacheFile, 'utf8')].join('\n');
+      assert.equal(said.includes('tok-1234567890'), false, `${what}: the token is in no message, log line or cache: ${said}`);
+    }
+
+    // A global file that names a set variable gets its own copy the same way; a file that names none is given as it is.
+    writeFileSync(globalconfig, 'email=${BULBBOARD_TEST_TOKEN}\n');
+    writeFileSync(userconfig, 'color=false\n');
+    const given: Array<Record<string, string> | undefined> = [];
+    const both = new PackageChecker({
+      run: async (_command, _args, options) => {
+        given.push({ ...options.env, global: readFileSync(options.env!.npm_config_globalconfig!, 'utf8') });
+        return result({ code: 0, stdout: '{}' });
+      },
+      cacheFile: path.join(dir, 'both.json'),
+      concurrency: 1,
+      timeoutMs: 1000,
+      maxAgeMs: 60_000,
+      configFiles: async () => ({ userconfig, globalconfig }),
+    });
+    both.ensureFresh([repo('/code/b')]);
+    await both.idle();
+    assert.equal(given[0]!.npm_config_userconfig, userconfig);
+    assert.notEqual(given[0]!.npm_config_globalconfig, globalconfig);
+    assert.equal(given[0]!.global, '"email"="tok-1234567890"\n');
+    assert.equal(existsSync(given[0]!.npm_config_globalconfig!), false);
+
+    // No private folder to write the copy in: npm gets the person's own files as they are, and the log says why, without the value.
+    const tmp = process.env.TMPDIR;
+    process.env.TMPDIR = path.join(dir, 'missing');
+    t.after(() => void (tmp === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = tmp)));
+    lines.length = 0;
+    given.length = 0;
+    both.request('/code/b');
+    await both.idle();
+    assert.deepEqual([given[0]!.npm_config_userconfig, given[0]!.npm_config_globalconfig], [userconfig, globalconfig]);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /\[packages\] a private copy of your npm config could not be written \(ENOENT\)/);
+    assert.equal(lines[0]!.includes('tok-1234567890'), false);
+  });
+
+  it('writes out each ${NAME} of the person’s own npm config as their npm reads it in the server’s environment, and leaves npm nothing to look up again in its own', { timeout: 120_000 }, async (t) => {
+    // Real npm is the reference: `npm config get` on the original file with the variables, and on the copy in a small
+    // environment without them (as npm outdated runs), give the same values.
+    const vars = { T_A: 'tok-123', T_HASH: 'a#b;c', T_NESTED: 'x${HOME}y', T_KEY: 'fromkey', T_QUOTE: 'say "hi" \\ there' };
+    const rows: Array<[string, string, string]> = [
+      // [key npm is asked for, the line in the person's file, what npm makes of it]
+      ['plain', 'plain=${T_A}', 'tok-123'],
+      ['unset', 'unset=${T_UNSET}', '${T_UNSET}'],
+      ['optional', 'optional=${T_UNSET?}', ''],
+      ['escaped', 'escaped=\\${T_A}', '${T_A}'],
+      // ini halves the backslashes first, then npm keeps one of the two left and puts the value after it.
+      ['backslashed', 'backslashed=\\\\\\\\${T_A}', '\\tok-123'],
+      ['quoted', 'quoted = "q-${T_A}"', 'q-tok-123'],
+      ['hashy', 'hashy=${T_HASH}', 'a#b;c'],
+      ['nested', 'nested=${T_NESTED}', 'x${HOME}y'],
+      ['fromkey', '${T_KEY}=keyed', 'keyed'],
+      ['twice', 'twice = ${T_A}-${T_UNSET} ; a comment', 'tok-123-${T_UNSET}'],
+      ['jsony', 'jsony=${T_QUOTE}', 'say "hi" \\ there'],
+      ['literal', 'literal=as-is', 'as-is'],
+    ];
+    const dir = scratch(t, 'npm-config-resolve');
+    const original = path.join(dir, 'original.npmrc');
+    const text = `; ${'${T_A}'} in a comment\n${rows.map(([, line]) => line).join('\n')}\n`;
+    writeFileSync(original, text);
+    writeFileSync(path.join(dir, 'global'), '');
+    const resolved = resolveNpmConfig(text, vars);
+    assert.notEqual(resolved.text, null);
+    const copy = path.join(dir, 'copy.npmrc');
+    writeFileSync(copy, resolved.text!);
+    assert.deepEqual(resolved.values.toSorted(), [vars.T_A, vars.T_A, vars.T_A, vars.T_A, vars.T_HASH, vars.T_KEY, vars.T_NESTED, vars.T_QUOTE].toSorted());
+    // Lines that name no set variable stay as they were, comments included.
+    assert.equal(resolved.text!.split('\n')[0], '; ${T_A} in a comment');
+    assert.match(resolved.text!, /^unset=\$\{T_UNSET\}$/m);
+    assert.match(resolved.text!, /^literal=as-is$/m);
+    assert.deepEqual(resolveNpmConfig('literal=as-is\nunset=${T_UNSET}\n', vars), { text: null, values: [] });
+
+    const npmGet = withoutCompileCache(realRun);
+    const small = { PATH: process.env.PATH ?? '', HOME: dir, npm_config_globalconfig: path.join(dir, 'global'), npm_config_update_notifier: 'false' };
+    const keys = ['config', 'get', ...rows.map(([key]) => key)];
+    const before = await npmGet('npm', keys, { cwd: dir, timeoutMs: 60_000, env: { ...small, ...vars, npm_config_userconfig: original }, replaceEnv: true });
+    const after = await npmGet('npm', keys, { cwd: dir, timeoutMs: 60_000, env: { ...small, npm_config_userconfig: copy }, replaceEnv: true });
+    assert.equal(before.code, 0, before.stderr);
+    assert.equal(after.code, 0, after.stderr);
+    assert.equal(before.stdout, rows.map(([key, , value]) => `${key}=${value}\n`).join(''), 'npm reads the original so');
+    assert.equal(after.stdout, before.stdout, 'and the copy the same');
   });
 
   it('skips clones without node_modules and re-checks them after an install', async () => {

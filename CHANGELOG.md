@@ -7,6 +7,15 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A private registry whose token your own `~/.npmrc` (or global npmrc) takes from an environment variable
+  (`//npm.example.com/:_authToken=${NPM_TOKEN}`) works in Repos again, where 1.0.1 showed an npm error. Bulbboard
+  writes each `${NAME}` of your own npm config that its environment sets into a private copy (readable by you alone,
+  removed after each check, also when npm fails or times out) and gives npm that copy, still in its small environment:
+  a scanned repo's `.npmrc` that names `${NPM_TOKEN}` still gets nothing, whatever registry or scope it points at. A
+  value written out is never logged and is hidden in npm's error messages.
+
 ## [1.0.1] - 2026-12-01
 
 The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source
