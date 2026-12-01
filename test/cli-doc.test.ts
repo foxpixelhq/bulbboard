@@ -67,6 +67,12 @@ export function undescribed(usage: string, doc: string): string[] {
   return missing;
 }
 
+/** The `--flags` of the usage text that the pages name nowhere (a flag is described in cli.md or in a page it points to). */
+export function undocumentedFlags(usage: string, pages: string): string[] {
+  const flags = new Set(usage.match(/--[a-z][a-z-]*/g) ?? []);
+  return [...flags].filter((flag) => !new RegExp(`${escape(flag)}(?![a-z-])`).test(pages));
+}
+
 const usage = (() => {
   const r = spawnSync(process.execPath, [path.join(REPO, 'bin', 'bulbboard.mjs'), 'help'], { encoding: 'utf8', timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
@@ -92,7 +98,15 @@ describe('docs/cli.md describes every command of bulbboard help', () => {
     assert.deepEqual(undescribed(usage, doc), []);
   });
 
+  it('names every --flag of the usage text, here or in the review, council and install pages', () => {
+    const pages = ['cli', 'review', 'council', 'install'].map((f) => readFileSync(path.join(REPO, 'docs', `${f}.md`), 'utf8')).join('\n');
+    assert.deepEqual(undocumentedFlags(usage, pages), []);
+  });
+
   describe('breaks on purpose', () => {
+    it('a flag no page names, and a longer flag does not stand in for a shorter one', () => {
+      assert.deepEqual(undocumentedFlags('  anchor [--hook] [--protect]\n', 'bulbboard anchor --hook --protect-all'), ['--protect']);
+    });
     it('a verb the doc has no line for', () => {
       assert.deepEqual(undescribed(`${usage}\n  frobnicate <x>     made up\n`, doc), ['frobnicate']);
     });
