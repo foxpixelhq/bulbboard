@@ -84,11 +84,16 @@ describe('CONTRIBUTING.md', () => {
     const ci = read('.github/workflows/ci.yml');
     const claims: Array<[RegExp, RegExp]> = [
       [/the typecheck/, /npm run typecheck/],
-      [/`npm test` in gate mode on Node 24\.3 and 24/, /node: \['24\.3\.0', '24'\][^]*run: npm test/],
+      // The unit tests on both Node versions, the page tests (npm test) on the oldest only.
+      [/the tests in gate mode on Node 24\.3 and 24, the page tests on 24\.3 alone/, /node: '24\.3\.0'\s+pages: true\s+- node: '24'\s+pages: false[^]*run: npm test\s+if: \$\{\{ matrix\.pages \}\}\s+[^]*run: npm run test:unit\s+if: \$\{\{ !matrix\.pages \}\}/],
+      // The two names the branch ruleset requires of the Node jobs.
+      [/Node 24\.3 and 24/, /name: test \(Node \$\{\{ matrix\.node \}\}\)/],
       [/a dry run of the mutation list/, /mutation-check\.ts --dry/],
       [/the demo build/, /build-demo\.ts/],
       [/a Swift typecheck of the Mac app/, /swiftc -typecheck/],
-      [/the visual tests in Chromium and WebKit on macOS 26/, /runs-on: macos-26[^]*playwright install chromium webkit[^]*npm run test:visual/],
+      [/the visual tests in Chromium and WebKit on macOS 26, in three shards/, /runs-on: macos-26[^]*shard: \[1, 2, 3\][^]*playwright install chromium webkit[^]*npm run test:visual/],
+      // The one check the ruleset requires for all the shards: it needs them, and runs (and fails) when one failed.
+      [/the visual tests in Chromium and WebKit/, /visual:\s+#[^]*needs: visual-shard\s+if: \$\{\{ !cancelled\(\) \}\}[^]*name: visual \(Chromium, WebKit\)[^]*test "\$SHARDS" = success/],
     ];
     for (const [said, done] of claims) {
       assert.match(text, said);

@@ -76,9 +76,9 @@ own paths, repo names, account names and anything else personal before you commi
 - If you changed what Bulbboard reads from Claude Code, update
   [docs/claude-dependencies.md](docs/claude-dependencies.md).
 
-CI (`.github/workflows/ci.yml`) runs on every pull request: the typecheck, `npm test` in gate mode on Node 24.3 and 24,
-a dry run of the mutation list, the demo build, a Swift typecheck of the Mac app, and the visual tests in
-Chromium and WebKit on macOS 26. The [DCO app](https://github.com/apps/dco) checks that every commit is signed off.
+CI (`.github/workflows/ci.yml`) runs on every pull request: the typecheck, the tests in gate mode on Node 24.3 and 24,
+the page tests on 24.3 alone (the unit tests run on both), a dry run of the mutation list, the demo build, a Swift
+typecheck of the Mac app, and the visual tests in Chromium and WebKit on macOS 26, in three shards that run at once. The [DCO app](https://github.com/apps/dco) checks that every commit is signed off.
 
 ## Sign your commits (DCO)
 

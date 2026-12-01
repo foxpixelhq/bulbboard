@@ -19,8 +19,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Node that engines in package.json allows, and the newest 24.
-        node: ['24.3.0', '24']
+        # The oldest Node that engines in package.json allows, and the newest 24. The page tests (Playwright,
+        # the longest part of npm test) run once, on the oldest, where a Node API the real server uses that is
+        # newer than engines allows would show first; the unit tests, which start the real server too
+        # (test/helpers.ts), and the other steps run on both.
+        include:
+          - node: '24.3.0'
+            pages: true
+          - node: '24'
+            pages: false
+    # The names the branch ruleset requires: test (Node 24.3.0) and test (Node 24).
     name: test (Node ${{ matrix.node }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -33,12 +41,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # The browsers of the Playwright version in package-lock.json, for the Playwright page tests (test/e2e)
-      # npm test runs last: Chromium for every spec, WebKit for the ones in WEBKIT_SPECS.
+      # The browsers of the Playwright version in package-lock.json, for the Playwright page tests (test/e2e):
+      # Chromium for every spec, WebKit for the tagged ones. Only the job that runs the page tests needs them.
       - run: npx playwright install chromium webkit
+        if: ${{ matrix.pages }}
       # npm test runs the page tests after the unit tests (scripts/test.ts). CI is set here, so it runs in gate
       # mode: a skipped test fails the run, and so does a run without Playwright's Chromium (scripts/e2e-run.ts).
       - run: npm test
+        if: ${{ matrix.pages }}
+      # The same gate mode, the unit tests alone: none of them drives a browser (scripts/browser-tests.ts).
+      - run: npm run test:unit
+        if: ${{ !matrix.pages }}
       # Every mutation of the strength check (scripts/mutations*.ts, docs/test-strength.md) still applies to the code; runs no test.
       - run: node scripts/mutation-check.ts --dry
       # The demo site is built from the same state types; a broken build fails here, not on deploy.
@@ -46,15 +59,22 @@ jobs:
       # The Mac app (npm run app) is compiled only on a Mac that builds it; this catches a broken one here.
       - run: swiftc -typecheck -target "$(uname -m)-apple-macos13.0" mac/Bulbboard.swift
 
-  visual:
+  visual-shard:
     # The page in every state, width and theme, in Chromium and in WebKit (the Mac app draws the page in
     # a WKWebView): layout rules, axe, screenshots against test/visual/__screenshots__, the CPU budget.
     # docs/testing.md says how to run it and how to update the screenshots.
     # The screenshots in the repo were taken on macOS 26 (26.5): the same major version draws the same
     # fonts, which macos-latest may not after its next move.
+    #
+    # One runner per shard, all at once: Playwright's --shard, as many shards as the matrix lists (add a
+    # number to the matrix and it is used; nothing else changes). Every test is in exactly one shard.
     runs-on: macos-26
-    timeout-minutes: 30
-    name: visual (Chromium, WebKit)
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: visual shard ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -64,13 +84,42 @@ jobs:
       - run: npm ci
       # The browsers of the Playwright version in package-lock.json.
       - run: npx playwright install chromium webkit
-      - run: npm run test:visual
-      # Expected, actual and diff images of every screenshot that changed, and the report with traces.
+      # Every spec in both browsers, this shard's part. --no-deps: the performance projects are not run here.
+      - run: npm run test:visual -- --no-deps --project chromium --project webkit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # The CPU budget (the performance projects) measures the page alone, so it runs after the other tests of
+      # this runner, which are over, one engine and one test at a time, even when the tests before it failed.
+      # Playwright can split a project and its dependencies only as one piece, so the dependencies are named
+      # by this order instead (playwright.config.ts has them for a run on one computer). Each project is one
+      # test file, so a shard may have none to run (--pass-with-no-tests). Own results folders: a run empties
+      # its own.
+      - run: npm run test:visual -- --no-deps --project chromium-performance --project webkit-performance --workers=1 --pass-with-no-tests --output=test-results/visual-performance --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        if: ${{ !cancelled() }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/visual-report-performance
+      # Expected, actual and diff images of every screenshot that changed, and the reports with traces.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
-          name: visual-diffs
+          name: visual-diffs-${{ matrix.shard }}
           path: |
             test-results/visual
             test-results/visual-report
+            test-results/visual-performance
+            test-results/visual-report-performance
           retention-days: 14
+
+  visual:
+    # The check the branch ruleset requires, one name for all the shards: it passes when every shard passed.
+    # It runs even when a shard failed (not only when none did): a job whose needs failed is skipped otherwise,
+    # and GitHub counts a skipped required check as met.
+    needs: visual-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: visual (Chromium, WebKit)
+    steps:
+      - env:
+          SHARDS: ${{ needs.visual-shard.result }}
+        run: |
+          echo "visual shards: $SHARDS"
+          test "$SHARDS" = success

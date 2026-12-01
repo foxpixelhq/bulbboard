@@ -341,6 +341,17 @@ logged the person out. So outside CI WebKit runs only for the one spec `PW_WEBKI
 refused), and then one browser at a time. `PW_WEBKIT=performance.spec.ts` runs WebKit's CPU budget. CI
 runs every spec in both engines, as before.
 
+**CI runs the suite in shards.** The `visual` check that branch protection requires is one job on its own
+that needs the `visual-shard` jobs (`visual shard 1/3`, `2/3`, `3/3`) and fails unless every one passed. Each
+shard is a runner of its own (`macos-26`) that runs Playwright's `--shard=<n>/3` of the tests, both engines, then
+the performance projects' share as a second run on the same runner: `--no-deps` in both, because Playwright
+splits a project and its dependencies only as one piece, so the order that `dependencies` gives on one computer
+(the CPU budget runs after every other test, one engine and one test at a time) is the order of the two runs
+(`--workers=1` for the second). A shard may have no performance test (`--pass-with-no-tests`).
+test/visual-config.test.ts lists every shard and fails when a test is in none or in two. To run one shard by
+hand, give `npm run test:visual` the two runs of `.github/workflows/ci.yml`, with `PW_WEBKIT` as above for WebKit
+on your Mac. More shards: add a number to `shard` in the workflow; nothing else changes.
+
 **No system permissions.** The tests need neither Screen Recording nor Accessibility nor any other
 permission in System Settings, and nothing in them asks for one: every screenshot is taken by the
 browser of its own page (`page.screenshot`), headless. At launch the browsers ask macOS whether screen
@@ -362,6 +373,11 @@ measurement window of the CPU budget.
 every test ran. A skipped or todo test fails it, a run of no tests fails it, a test that leaves files in the
 temp folder fails it, so does one that leaves a process running with a file of that folder in its command
 line (any run ends such a process and names it), and without Playwright's Chromium the page tests fail instead of skipping.
+
+CI runs it in two Node jobs, `test (Node 24.3.0)` and `test (Node 24)`: both run the unit tests (`npm run test:unit`
+on 24, the same run `npm test` starts with), only the one on 24.3.0 runs the page tests too (`npm test`, and it
+installs Playwright's browsers). The page tests run once because they are the longest part, and on the oldest Node
+because that is where a Node API newer than `engines` allows would show first; the unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts).
 
 The one exception is a skip that belongs to the OS, on the list in `test/allowed-skips.json`:
 
@@ -425,8 +441,8 @@ npx playwright install --with-deps chromium webkit    # once, for npm run test:v
 ## When a screenshot differs
 
 A failed comparison leaves the expected, actual and diff images in `test-results/visual/<test>/`,
-with a trace of the test (`npx playwright show-trace`); in CI, the `visual-diffs` artifact of the
-`visual` job, with the HTML report. Look at the diff. When the page changed on purpose, update the
+with a trace of the test (`npx playwright show-trace`); in CI, the `visual-diffs-<shard>` artifact of the
+`visual shard` job that failed, with the HTML reports. Look at the diff. When the page changed on purpose, update the
 screenshots it changed, and only those:
 
 ```sh
@@ -437,7 +453,7 @@ git add test/visual/__screenshots__
 Never update screenshots to make a failure go away without looking at the diff. The screenshots in the
 repo are macOS's (`darwin`), one set per engine; a run on another OS writes its own set and compares
 against nothing. They were taken on macOS 26, and CI runs on `macos-26` to match; a different minor
-version may still draw text a pixel apart, which the `visual-diffs` artifact shows.
+version may still draw text a pixel apart, which the `visual-diffs-<shard>` artifacts show.
 
 ## Exceptions
 

@@ -3,11 +3,17 @@
 // PW_WEBKIT names, one browser at a time. And a run waits for a calm Mac before any browser starts, since
 // under a load of 36-50 the suite failed without a change in the page.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import config, { projects, webkitSpec } from '../playwright.config.ts';
+import { scratch } from './helpers.ts';
 import { LOOK_EVERY_MS, waitForCalm } from './visual/calm.ts';
 import { tabToEveryControl } from './visual/keyboard.ts';
+
+const ROOT = path.join(import.meta.dirname, '..');
 
 /** The config as `npx playwright test` reads it on a Mac (no CI) with `env`: its workers and project names. */
 function configWith(env: Record<string, string>): { workers: unknown; projects: string[] } {
@@ -65,6 +71,41 @@ describe('WebKit in the visual tests', () => {
       return done.join(', ') === want ? [] : [`${before}: ${done.join(', ')}`];
     });
     assert.deepEqual(wrong, []);
+  });
+});
+
+describe('the visual shards of CI (.github/workflows/ci.yml)', () => {
+  /** The listing (`playwright test --list`) of a run with `args` in gate mode, as one line per test: "[project] › file:line:col › title". */
+  const listed = (args: string[], tmp: string): string[] => {
+    const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
+    // Its own temp folder: Playwright leaves a transform cache in it, and a gate run fails on a file left in its own.
+    const out = execFileSync(process.execPath, [cli, 'test', '--config', 'playwright.config.ts', '--list', ...args], { cwd: ROOT, env: { ...process.env, CI: '1', TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
+    return out.split('\n').filter((line) => line.startsWith('  ['));
+  };
+  const count = (lines: string[]) => lines.reduce((m, line) => m.set(line, (m.get(line) ?? 0) + 1), new Map<string, number>());
+
+  it('runs every project and every test in exactly one shard, the performance projects as a run after the rest', (t) => {
+    const tmp = scratch(t, 'visual-shards');
+    const ci = readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const shards = (/^\s+shard: \[([\d, ]+)\]\s*$/m.exec(ci)?.[1] ?? '').split(',').map(Number);
+    assert.ok(shards.length >= 2 && shards.every((n, i) => n === i + 1), `the shard matrix of ci.yml is 1..N: ${shards}`);
+    const runs = [...ci.matchAll(/^\s+- run: npm run test:visual -- (.*)$/gm)].map((m) => m[1]!);
+    assert.equal(runs.length, 2, 'two runs in a shard: the tests, then the performance projects');
+    const [tests, performance] = runs as [string, string];
+    const projectsOf = (run: string) => [...run.matchAll(/--project (\S+)/g)].map((m) => m[1]!);
+    // Dependencies named by the order of the runs, not by Playwright: it cannot split a project and its dependencies.
+    for (const run of runs) assert.match(run, /--no-deps /, run);
+    assert.deepEqual([...projectsOf(tests), ...projectsOf(performance)].sort(), projects('all').map((p) => p.name).sort(), 'every project of the config is in one of the two runs');
+    assert.deepEqual(projectsOf(performance), ['chromium-performance', 'webkit-performance'], 'the performance projects are the second run');
+    assert.match(ci, /- run: npm run test:visual -- --no-deps --project chromium-performance[^]*--workers=1[^]*\n\s+if: \$\{\{ !cancelled\(\) \}\}/, 'the second run is alone on the runner, and runs after a failure of the first');
+
+    const everything = listed([], tmp);
+    assert.ok(everything.length > 100 && everything.some((l) => l.includes('[webkit-performance]')), 'the whole listing has the tests');
+    const inShards = shards.flatMap((n) => runs.flatMap((run) => listed([...run.replaceAll('${{ matrix.shard }}', String(n)).replaceAll('${{ strategy.job-total }}', String(shards.length)).split(' ')], tmp)));
+    const want = count(everything);
+    const got = count(inShards);
+    const wrong = [...new Set([...want.keys(), ...got.keys()])].filter((line) => want.get(line) !== got.get(line)).map((line) => `${line.trim()}: ${got.get(line) ?? 0} times`);
+    assert.deepEqual(wrong.slice(0, 5), [], `every test runs once: ${wrong.length} wrong`);
   });
 });
 
