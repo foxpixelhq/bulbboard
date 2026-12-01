@@ -449,6 +449,17 @@ export async function waitFor(check: () => boolean, what: string, limitMs = 30_0
   }
 }
 
+/**
+ * Writes `data` to a child's stdin and closes it, for a command that may exit before it reads (a shell that cannot
+ * find its program): the write then fails with EPIPE, which says nothing about the test. Any other error still throws.
+ */
+export function endStdin(child: ChildProcess, data: string): void {
+  child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+  child.stdin?.end(data);
+}
+
 /** Whether a process `pid` still runs. */
 export function running(pid: number): boolean {
   try {

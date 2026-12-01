@@ -36,7 +36,7 @@ import {
   transcriptOf,
   workerSettings,
 } from '../src/workerSettings.ts';
-import { result } from './helpers.ts';
+import { endStdin, result } from './helpers.ts';
 
 const CLI = fileURLToPath(new URL('../bin/bulbboard.mjs', import.meta.url));
 /** What a post-compaction SessionStart hook gets when a subagent compacts (Claude Code 2.1.323+, the hooks docs' common input). */
@@ -312,7 +312,7 @@ describe('the write check of a read-only task', () => {
       let stderr = '';
       child.stderr.on('data', (c) => (stderr += c));
       child.on('close', (code) => resolve({ code, stderr }));
-      child.stdin.end(JSON.stringify(write(path.join(job, 'tmp', 'a.md'))));
+      endStdin(child, JSON.stringify(write(path.join(job, 'tmp', 'a.md'))));
     });
     assert.equal(answer.code, 2, 'exit 2: Claude Code blocks the tool');
     assert.match(answer.stderr, /could not check this write, so it is refused/);
@@ -466,7 +466,7 @@ describe("a worker's writes to Bulbboard's own files", () => {
       let stderr = '';
       child.stderr.on('data', (c) => (stderr += c));
       child.on('close', (code) => resolve({ code, stderr }));
-      child.stdin.end(JSON.stringify(write(path.join(dir, 'repo', 'a.ts'))));
+      endStdin(child, JSON.stringify(write(path.join(dir, 'repo', 'a.ts'))));
     });
     assert.deepEqual([failed.code, /could not check this write, so it is refused/.test(failed.stderr)], [2, true], 'exit 2: Claude Code blocks the tool');
   });
@@ -602,7 +602,7 @@ describe('the outward check of a worker\'s shell commands', () => {
         let stdout = '';
         child.stdout.on('data', (c) => (stdout += c));
         child.on('close', (code) => resolve({ code, stdout }));
-        child.stdin.end(JSON.stringify(call('git status')));
+        endStdin(child, JSON.stringify(call('git status')));
       });
       assert.equal(out.code, 0);
       assert.equal(answer(out.stdout)?.permissionDecision, kind, 'even for a command that would pass');
