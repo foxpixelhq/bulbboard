@@ -10,6 +10,7 @@ import { settingActions } from '../src/actions/settings.ts';
 import { planInstall, planRemove, setStartAtLogin } from '../src/install.ts';
 import { platformFor, whichIn } from '../src/platform/index.ts';
 import { linuxPlatform, systemdUnit } from '../src/platform/linux.ts';
+import { loginShellFor } from '../src/serverPath.ts';
 import { type FakeOptions, fakeMachine } from './platform-helpers.ts';
 
 const FILE = '/home/ada/.config/bulbboard/open.html';
@@ -176,10 +177,19 @@ describe('linux: start at login', () => {
     );
   });
 
-  it('runs a POSIX login shell only, and escapes what systemd would expand', () => {
+  it('runs a POSIX login shell only, the one setup checks for claude in, and escapes what systemd would expand', () => {
     const { platform, target } = linux(SYSTEMD);
-    const fish = platform.startAtLogin!.text({ ...target, env: { ...target.env, SHELL: '/usr/bin/fish' } });
-    assert.match(fish, /^ExecStart=\/bin\/sh -lc "/m, 'fish does not take this command: /bin/sh instead');
+    for (const [shell, runs] of [
+      ['/usr/bin/fish', '/bin/sh'], // fish does not take this command
+      ['/bin/bash', '/bin/bash'],
+      ['zsh', '/bin/sh'], // not absolute
+      [undefined, '/bin/sh'],
+    ] as const) {
+      const env = { ...target.env, SHELL: shell };
+      const unit = platform.startAtLogin!.text({ ...target, env });
+      assert.equal(/^ExecStart=(\S+) -lc "/m.exec(unit)?.[1], runs, `SHELL=${shell}`);
+      assert.equal(loginShellFor('linux', env), runs, `setup's check for claude runs the unit's shell (SHELL=${shell})`);
+    }
     const odd = systemdUnit({ ...target, projectRoot: '/home/ada/100% "$HOME" \\x', env: { BULBBOARD_HOME: '/home/ada/50%/sb' } });
     assert.ok(odd.includes(`-f '/home/ada/100%% \\"$$HOME\\" \\\\x/bin/bulbboard.mjs'`), odd);
     assert.ok(odd.includes('StandardOutput=append:/home/ada/50%%/sb/server.log'), odd);

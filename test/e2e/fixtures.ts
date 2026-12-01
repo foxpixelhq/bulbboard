@@ -131,13 +131,19 @@ export function serverEnv(home: string): Record<string, string> {
   };
 }
 
-/** Makes `home`: the folders, settings that keep the server to itself, and a `claude` that lists no session. */
-function prepareHome(home: string, env: Record<string, string>, files: Record<string, string> = {}): void {
+/**
+ * Makes `home`: the folders, settings that keep the server to itself, a setup guide and tour already seen, and a
+ * `claude` that lists no session. A file of `files` that is null is left out (`'.config/bulbboard/guide.json': null`
+ * is a first start).
+ */
+function prepareHome(home: string, env: Record<string, string>, files: Record<string, string | null> = {}): void {
   for (const dir of ['bin', 'code', 'tmp']) mkdirSync(path.join(home, dir), { recursive: true });
   mkdirSync(env.BULBBOARD_HOME!, { recursive: true });
   // No update check, no Mac-size tuning that reads this machine, and no notifications: a test server never reaches the
   // person's Notification Center (the server also refuses by itself, as startBulbboard marks it a test home).
   writeFileSync(path.join(env.BULBBOARD_HOME!, 'settings.json'), JSON.stringify({ checkForUpdates: 'off', adaptToMac: 'off', notifications: 'off' }));
+  // Without guide.json a start is a first start, and the page opens the setup guide over whatever a test opens.
+  writeFileSync(path.join(env.BULBBOARD_HOME!, 'guide.json'), JSON.stringify({ status: 'finished', tour: 'seen' }));
   // `claude agents` lists what `agents.json` holds (none, unless a test wrote it); `claude stop <id>` and `claude rm <id>` are logged
   // (stopped.log, removed.log) and take the session off that list, as the real ones do; `claude --bg --resume <conversation>`
   // is logged (resumed.log) and lists the conversation again as a new session.
@@ -171,6 +177,10 @@ if (process.argv[2] === '--bg' && process.argv[3] === '--resume') {
   // Files a test needs in the home before the server starts (a store it reads at start), by path below HOME. One under
   // bin/ is a program the server runs instead of the system's (bin is first on its PATH), so it can be run.
   for (const [relative, text] of Object.entries(files)) {
+    if (text === null) {
+      rmSync(path.join(home, relative), { force: true });
+      continue;
+    }
     mkdirSync(path.dirname(path.join(home, relative)), { recursive: true });
     writeFileSync(path.join(home, relative), text, { mode: relative.startsWith('bin/') ? 0o755 : 0o644 });
   }
@@ -178,13 +188,21 @@ if (process.argv[2] === '--bg' && process.argv[3] === '--resume') {
   chmodSync(path.join(home, 'bin', 'claude'), 0o755);
 }
 
+/** What a test does in the server's home before the server starts (`bulbboard setup`), with the server's environment. */
+export type BeforeStart = (home: string, env: Record<string, string>) => void;
+
 /** Starts a real Bulbboard in a new temp home, hands it to `use`, and stops it and removes the home after. */
-async function runServer(use: (server: RealServer) => Promise<void>, homeFiles: (home: string) => Record<string, string> = () => ({})): Promise<void> {
+async function runServer(
+  use: (server: RealServer) => Promise<void>,
+  homeFiles: (home: string) => Record<string, string | null> = () => ({}),
+  beforeStart: BeforeStart | null = null,
+): Promise<void> {
   const home = tempDir('home');
   const env = serverEnv(home);
   prepareHome(home, env, homeFiles(home));
   let running: RunningBulbboard | null = null;
   try {
+    beforeStart?.(home, env);
     running = await startBulbboard(env);
     const live = running;
     const tokenFile = path.join(env.BULBBOARD_HOME!, 'token');
@@ -370,10 +388,17 @@ export const serverTest = guarded.extend<{ app: App }>({
  * The page on a real Bulbboard of this test alone: for a test that changes what every other test relies on,
  * such as rotating the token (another rotation then waits five minutes).
  */
-export const ownServerTest = guarded.extend<{ app: App; server: RealServer; homeFiles: { of: (home: string) => Record<string, string> } }>({
-  /** The files the server's home holds when it starts, by path below the home (`test.use({ homeFiles: { of } })`): a store it reads at start. */
+export const ownServerTest = guarded.extend<{
+  app: App;
+  server: RealServer;
+  homeFiles: { of: (home: string) => Record<string, string | null> };
+  beforeStart: { run: BeforeStart | null };
+}>({
+  /** The files the server's home holds when it starts, by path below the home (`test.use({ homeFiles: { of } })`): a store it reads at start; null leaves one out. */
   homeFiles: [{ of: () => ({}) }, { option: true }],
-  server: async ({ homeFiles }, use) => runServer(use, homeFiles.of),
+  /** Run in the home after its files are written and before the server starts (`test.use({ beforeStart: { run } })`). */
+  beforeStart: [{ run: null }, { option: true }],
+  server: async ({ homeFiles, beforeStart }, use) => runServer(use, homeFiles.of, beforeStart.run),
   app: async ({ page, server, guard }, use) => use(serverApp(page, server, guard)),
 });
 

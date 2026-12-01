@@ -8,6 +8,7 @@ import { NAME, UNIT } from '../brand.ts';
 import { regionOfLocale } from '../language.ts';
 import { appPaths } from '../paths.ts';
 import { describeFailure } from '../run.ts';
+import { loginShellFor } from '../serverPath.ts';
 import { loginCommand } from './loginCommand.ts';
 import type { KeepAwakeHold, LoginTarget, Notice, Platform, PlatformDeps, Sent, StartAtLogin } from './types.ts';
 import { noKeepAwake, noOpener } from './unsupported.ts';
@@ -73,17 +74,15 @@ const systemdWord = (text: string): string =>
 /** A path after `append:`, where systemd expands specifiers. */
 const systemdPath = (file: string): string => file.replaceAll('%', '%%');
 
-/** Login shells that take the POSIX command loginCommand writes; any other (fish) gets /bin/sh. */
-const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
-
 /**
- * The user unit: the person's login shell, as on macOS, so it finds claude the way a terminal does, and
- * the absolute node that ran setup. Restart=on-failure brings it back after a crash and after the exit 1
- * of a second start that found the port taken; RestartPreventExitStatus=78 leaves a moved node alone.
+ * The user unit: the person's login shell (loginShellFor, the one setup's check for claude runs in), the
+ * PATH setup recorded and the absolute node that ran setup (loginCommand). Restart=on-failure brings it
+ * back after a crash and after the exit 1 of a second start that found the port taken;
+ * RestartPreventExitStatus=78 leaves a moved node alone.
  */
 export function systemdUnit(target: LoginTarget, dataDir: string = appPaths(target.env).dir): string {
   const log = systemdPath(path.join(dataDir, 'server.log'));
-  const shell = target.env.SHELL && path.isAbsolute(target.env.SHELL) && POSIX_SHELLS.has(path.basename(target.env.SHELL)) ? target.env.SHELL : '/bin/sh';
+  const shell = loginShellFor('linux', target.env);
   return [
     `# Written by ${NAME} (npm run setup, or Start at login in its settings). Run setup again after`,
     '# moving the clone or changing node.',

@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { MIN_CLAUDE_VERSION } from '../src/claudeVersion.ts';
 import { scratch, NODE_MODULES } from './helpers.ts';
@@ -116,6 +116,24 @@ describe('bulbboard selftest', () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /public\/index\.html is missing/);
   });
+
+  it('looks for claude on the PATH setup recorded, as the login item will: found, not found with the fix, or not checked before setup', () => {
+    const root = install();
+    const claudeDir = fakeClaude('2.1.399 (Claude Code)').split(':')[0]!;
+    const cases: Array<[string, string | null, number, RegExp]> = [
+      ['found', `${claudeDir}:/usr/bin:/bin`, 0, new RegExp(`^ok {2}claude for the server: ${claudeDir}/claude$`, 'm')],
+      ['not found', '/usr/bin:/bin', 1, /^FAIL claude is not on the PATH of Bulbboard's server \(\/usr\/bin:\/bin\).*run bulbboard setup there/m],
+      ['before setup', null, 0, /^ok {2}claude for the server: not checked, setup has not recorded its PATH here yet$/m],
+    ];
+    for (const [what, recorded, status, said] of cases) {
+      const home = scratch(null, 'selftest-home');
+      mkdirSync(path.join(home, 'bb'));
+      if (recorded !== null) writeFileSync(path.join(home, 'bb', 'runtime.json'), JSON.stringify({ kind: 'clone', node: process.execPath, root, path: recorded }));
+      const r = run(root, ['selftest'], { HOME: home, BULBBOARD_HOME: path.join(home, 'bb') });
+      assert.equal(r.status, status, `${what}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout + r.stderr, said, what);
+    }
+  });
 });
 
 describe('bulbboard setup', () => {
@@ -131,9 +149,47 @@ describe('bulbboard setup', () => {
     assert.equal(verb.stdout, old.stdout);
   });
 
-  it('an unknown option is refused with exit 2, before anything is read', () => {
-    const r = run(install(), ['setup', '--bogus']);
-    assert.equal(r.status, 2);
-    assert.match(r.stderr, /Unknown option --bogus/);
+  it('an unknown option, and a setup no terminal can answer, are refused with exit 2 and nothing written; --help and -h answer 0, for app too', () => {
+    const root = install();
+    const cases: Array<[string[], number, RegExp]> = [
+      [['setup', '--bogus'], 2, /Unknown option --bogus\.[^]*Usage: bulbboard setup/],
+      [['setup'], 2, /there is no terminal here to answer, so nothing was changed\. Rerun it with --yes/],
+      [['setup', '--remove'], 2, /there is no terminal here to answer/],
+      [['setup', '--help'], 0, /^Usage: bulbboard setup \[--dry-run\] \[--yes\][^]*--yes {13}make them without asking/],
+      [['setup', '-h'], 0, /^Usage: bulbboard setup /],
+      [['app', '--help'], 0, /^Usage: bulbboard app \[--remove\]/],
+      [['app', '-h'], 0, /^Usage: bulbboard app /],
+    ];
+    for (const [args, status, said] of cases) {
+      const home = scratch(null, 'verbs-home');
+      // stdin closed, as in a script or a session's Bash tool: no terminal to confirm anything.
+      const r = spawnSync(process.execPath, [path.join(root, 'bin', 'bulbboard.mjs'), ...args], {
+        cwd: root, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'],
+        env: { PATH: fakeClaude('2.1.399 (Claude Code)'), HOME: home, BULBBOARD_HOME: path.join(home, 'bb') },
+      });
+      assert.equal(r.status, status, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout + r.stderr, said, args.join(' '));
+      assert.deepEqual(readdirSync(home), [], `${args.join(' ')} wrote nothing`);
+    }
+  });
+
+  it('stops with the fix, and with nothing written, when claude is not found on the PATH it would record for the server', () => {
+    // claude found only through a relative PATH entry: setup's terminal runs it, the login item never could.
+    const cwd = realpathSync(scratch(null, 'relative-path'));
+    mkdirSync(path.join(cwd, 'bin'));
+    writeFileSync(path.join(cwd, 'bin', 'claude'), "#!/bin/sh\necho '2.1.399 (Claude Code)'\n", { mode: 0o755 });
+    const home = scratch(null, 'setup-home');
+    // Every step that writes into the home (status line, skills, command, guardrails, runtime.json); no login item or app.
+    for (const extra of [[], ['--dry-run']]) {
+      const r = spawnSync(process.execPath, [BIN, 'setup', '--yes', '--no-login', '--no-app', ...extra], {
+        cwd, encoding: 'utf8', timeout: 60_000,
+        env: { PATH: `bin:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, BULBBOARD_HOME: path.join(home, 'bb') },
+      });
+      const label = `setup ${extra.join(' ')}`;
+      assert.equal(r.status, 1, `${label}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /Setup stopped, nothing was changed: claude is not on the PATH of Bulbboard's server \([^)]*\)[^]*run bulbboard setup there/, label);
+      assert.doesNotMatch(r.stdout, /done:|Done\.|bulbboard open/, `${label}: no step ran`);
+      assert.deepEqual(readdirSync(home), [], `${label}: nothing half done in the home`);
+    }
   });
 });

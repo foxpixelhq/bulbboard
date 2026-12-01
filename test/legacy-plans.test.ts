@@ -24,7 +24,8 @@ describe('plans.json from an earlier version', () => {
 
   for (const [what, content] of LEFT_BEHIND) {
     it(`stays on disk as it was, and nothing reads it or fails: ${what}`, { timeout: 60_000 }, async () => {
-      const home = scratch(null, 'legacy-plans');
+      // Not named after plans: the server's warnings name its PATH, which holds this folder.
+      const home = scratch(null, 'legacy-left-behind');
       const bin = path.join(home, 'bin');
       const config = path.join(home, '.config', 'bulbboard');
       mkdirSync(bin);
