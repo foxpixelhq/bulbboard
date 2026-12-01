@@ -26,9 +26,9 @@ export interface Guardrail {
   retiredAt: number | null;
   /** How many times a session proposed a rule like this one again: a sign the rule does not work yet. */
   recurred: number;
-  /** A repo guardrail the orchestrator or the person made global (`guardrails promote`). Always false for a guardrail without a repo. */
+  /** A repo guardrail the person made global on the page (`guardrails.promote`). Always false for a guardrail without a repo. */
   promoted: boolean;
-  /** Who promoted it, for the page: the person, or the orchestrator, whose promotion takes the approval back. */
+  /** Who promoted it, for the page: the person (a file from before promotion was theirs alone may name the orchestrator). */
   promotedBy?: string | null;
   /** A session asked for this repo guardrail to be global; it stays repo-only until it is promoted. */
   proposedGlobal: boolean;
@@ -268,8 +268,8 @@ export class GuardrailStore {
     return guardrail;
   }
 
-  /** Makes a repo guardrail global: it is written to the file every session imports. */
-  async promote(id: string, by: string, byPerson: boolean): Promise<Guardrail | { error: string }> {
+  /** Makes a repo guardrail global: it is written to the file every session imports. The person's own tap, on the page. */
+  async promote(id: string, by: string): Promise<Guardrail | { error: string }> {
     const guardrail = ID.test(id) ? this.#guardrails.find((l) => l.id === id) : undefined;
     if (!guardrail) return { error: 'No guardrail has that id.' };
     if (isGlobal(guardrail)) return { error: 'That guardrail is already global.' };
@@ -280,9 +280,9 @@ export class GuardrailStore {
     guardrail.promoted = true;
     guardrail.promotedBy = by;
     guardrail.proposedGlobal = false;
-    // Approving a guardrail meant approving it for one repo; a promotion from outside the page asks the person again.
-    // The person's own promotion of one active on the orchestrator's word is their approval; global needs the person.
-    guardrail.approved = byPerson && (guardrail.approved || guardrail.autoActive === true);
+    // The person's promotion of one they approved, or of one active on the orchestrator's word, is their approval; a
+    // proposal (a worker's) stays one, global now, until they approve it.
+    guardrail.approved = guardrail.approved || guardrail.autoActive === true;
     guardrail.autoActive = false;
     await this.#save();
     return guardrail;

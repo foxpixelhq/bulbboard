@@ -524,7 +524,7 @@ export const E2E_BATCH_1: Mutation[] = [
   ...forModule('src/actions/guardrails.ts', NOTES, [
     ['approve-other', 'approve is answered for another guardrail', "await guardrails.approve(String(body.id ?? ''))", "await guardrails.approve('00000000')"],
     ['retire-flipped', 'retire restores instead', "guardrails.setRetired(String(body.id ?? ''), retired)", "guardrails.setRetired(String(body.id ?? ''), !retired)"],
-    ['promote-by-page', 'a promotion from the page is not the person’s', "caller.fromPage ? settings.operator() : callerName(caller), caller.fromPage)", "callerName(caller), caller.fromPage)"],
+    ['promote-by-page', 'a promotion from the page is not the person’s', "guardrails.promote(String(body.id ?? ''), settings.operator())", "guardrails.promote(String(body.id ?? ''), 'a session')"],
   ]),
   // Stop on the orchestrator's board, seen on the real server (a fake `claude` that lists the orchestrator and logs `claude stop`).
   ...forModule('src/actions/sessions.ts', TASKS, [

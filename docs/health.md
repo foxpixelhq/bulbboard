@@ -126,10 +126,12 @@ an app built before the status request (docs/mac-app.md, Notifications): rebuild
 ## Refused requests
 
 A program running inside a Claude Code session sent a request only you may send (a page-only action, a terminal,
-a module, the token rotation) with the token and the page's Origin, and Bulbboard refused it. A worker does that
+a module, the token rotation) with the token and the page's Origin, and Bulbboard refused it; or it sent any other
+action so, which then ran as that session's own request, without your rights. The tooltip and the log line say which of
+the two happened. A worker does that
 only when text it read told it to, so look at what that session was working on. The tooltip names the last request,
-the process that sent it and its session. The server log keeps at most one line a second about refusals, with a
-count of the ones it left out since the last line. The count and the last refusal are kept in the data folder
+the process that sent it and its session. The server log keeps at most one line a second about these requests, with a
+count of the ones it left out since the last line. The count and the last one are kept in the data folder
 (`person-only.json`), so a restart keeps the tile; it goes 24 hours after the last one. docs/security-model.md, "Only you", says what this check stops and what it does not.
 
 ## Warnings
