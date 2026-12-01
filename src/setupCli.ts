@@ -1,4 +1,4 @@
-// `bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill (bulbboard-park-finding and the council skills)] [--no-cli] [--no-guardrails] [--no-app (the Mac app)] [--agent claude]`
+// `bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill (bulbboard-park-finding and the council skills)] [--no-cli] [--no-guardrails] [--no-app (the Mac app)] [--adopt-findings] [--agent claude]`
 // Shows every change first; changes outside ~/.config/bulbboard only with your yes (or --yes).
 // --agent is claude, which is also what it is without it: Codex and the others are planned, not supported yet.
 // bin/bulbboard.mjs runs it (`npm run setup` too); scripts/setup.ts is a shim for the old way in.
@@ -6,23 +6,24 @@
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseAgentArg } from './agentChoice.ts';
-import { CLI } from './brand.ts';
+import { CLI, NAME } from './brand.ts';
 import { claudeVersionProblem } from './claudeVersion.ts';
 import { checkPty } from './ptyCheck.ts';
-import { type InstallContext, installContext, planInstall, planRemove, serverPathFor } from './install.ts';
+import { type InstallContext, foreignFindings, installContext, planInstall, planRemove, serverPathFor } from './install.ts';
 import { installInfo } from './installKind.ts';
 import { platformFor } from './platform/index.ts';
 import { type Runner, run as realRun } from './run.ts';
 import { claudeForServer, loginShellFor } from './serverPath.ts';
 import { type OpenWait, type PageOpener, openWhenAnswering, opensPage, pageOpener } from './setupOpen.ts';
 
-const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app'];
+const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app', '--adopt-findings'];
 
-export const SETUP_USAGE = `Usage: ${CLI} setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--agent claude]
+export const SETUP_USAGE = `Usage: ${CLI} setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
 
 Shows every change setup would make, then makes them with your yes.
   --dry-run         only show the changes
   --yes             make them without asking (needed where there is no terminal to answer)
+  --adopt-findings  read the findings another tool left in ~/.claude/findings; without it ${CLI} uses a folder of its own there
   --remove          take back what setup added; findings, settings and the token stay
   --no-login        no start at login
   --no-statusline   leave Claude Code's status line alone
@@ -45,6 +46,8 @@ export interface SetupDeps {
   run: Runner;
   /** Whether a person reads the output (stdout is a terminal): only then setup opens the page (src/setupOpen.ts). */
   stdoutTerminal: boolean;
+  /** Asks a person one question and returns the answer; stdin and stdout by default. */
+  ask: (question: string) => Promise<string>;
   /** The server and the browser setup opens the page with. */
   opener: PageOpener;
   /** How long and how often it asks the server (openWhenAnswering); tests pass a sleep that does not wait. */
@@ -71,11 +74,22 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
     }
   }
   // Without a terminal the question below would wait forever on a stdin that never answers: said at once, nothing written.
-  if (!args.has('--yes') && !args.has('--dry-run') && !(deps.terminal ?? Boolean(process.stdin.isTTY))) {
+  const terminal = deps.terminal ?? Boolean(process.stdin.isTTY);
+  if (!args.has('--yes') && !args.has('--dry-run') && !terminal) {
     console.error(NO_TERMINAL);
     return 2;
   }
   const run = deps.run ?? realRun;
+  const ask =
+    deps.ask ??
+    (async (question: string) => {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return await rl.question(question);
+      } finally {
+        rl.close();
+      }
+    });
 
   async function check(): Promise<void> {
     const [major, minor] = process.versions.node.split('.').map(Number) as [number, number];
@@ -111,9 +125,22 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
       for (const file of pty.changed) console.log(`Made ${file} executable (terminals need it).`);
       if (pty.problem) console.warn(`Warning: ${pty.problem}`);
     }
+    // A findings folder another tool filled: asked in a terminal; with --yes, a dry run or nothing to answer with, Bulbboard's own folder (the plan says so).
+    let findings: 'adopt' | 'own' | undefined = args.has('--adopt-findings') ? 'adopt' : undefined;
+    if (!args.has('--remove') && findings === undefined && !args.has('--yes') && !args.has('--dry-run') && terminal) {
+      const foreign = await foreignFindings(ctx);
+      if (foreign) {
+        const answer = await ask(
+          `${foreign.dir} holds ${foreign.count} file${foreign.count === 1 ? '' : 's'} that ${NAME} did not create.\n` +
+            `Adopt it (read it in the inbox), or use a folder of ${NAME}'s own and leave it alone? [a = adopt / O = own] `,
+        );
+        findings = /^a/i.test(answer.trim()) ? 'adopt' : 'own';
+      }
+    }
     const steps = args.has('--remove')
       ? await planRemove(ctx)
       : await planInstall(ctx, {
+          ...(findings ? { findings } : {}),
           login,
           statusLine: !args.has('--no-statusline'),
           skill: !args.has('--no-skill'),
@@ -135,9 +162,7 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
       if (!args.has('--remove')) console.log(next);
     } else {
       if (!args.has('--yes')) {
-        const rl = createInterface({ input: process.stdin, output: process.stdout });
-        const answer = await rl.question(`Make these ${todo.length} change(s)? [y/N] `);
-        rl.close();
+        const answer = await ask(`Make these ${todo.length} change(s)? [y/N] `);
         if (!/^y(es)?$/i.test(answer.trim())) {
           console.log('Nothing changed.');
           return 0;

@@ -21,7 +21,7 @@ No evidence, no finding. Bulbboard refuses findings without it.
 
 ## 2. Write one JSON file
 
-Write a new file to the findings folder: the one your Bulbboard brief names, else `~/.claude/findings/`
+Write a new file to the findings folder: the one your Bulbboard brief names, else the `findingsDir` in `~/.config/bulbboard/settings.json`, else `~/.claude/findings/`
 (create the folder if it is missing). Name it
 `<UTC time as YYYYMMDD-HHMMSS>-<short-slug>.json`, for example `20261027-141502-login-race.json`.
 Never edit or overwrite a file that is already there; one finding is one file.

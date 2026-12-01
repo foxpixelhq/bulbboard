@@ -13,6 +13,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import { run } from '../src/run.ts';
 import { LIMITS, packageRelease, smokeInstall } from '../scripts/package.ts';
@@ -56,6 +57,15 @@ describe('npm run package, for real (--dev: this checkout is not at a tag)', { t
     assert.ok(result.ok);
     const bytes = readFileSync(result.tarball).length;
     assert.ok(bytes <= LIMITS.tarballBytes, `${bytes} bytes`);
+  });
+
+  it('is the same tarball when it is packed again from the same commit: the same sha256, with no builder name in its headers', async () => {
+    assert.ok(result.ok);
+    const again = await packageRelease({ root: REPO, outDir: path.join(scratch(null, 'package-again'), 'release'), dev: true, run, viewTime: OLD, now: new Date(), log: quiet, smoke: false });
+    assert.ok(again.ok, again.ok ? '' : again.problems.join('\n'));
+    assert.equal(again.sha256, result.sha256);
+    const listing = execFileSync('tar', ['-tvzf', result.tarball], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    assert.doesNotMatch(listing, new RegExp(`\\b${userInfo().username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
   });
 
   it('is refused, and its tarball taken away, when a limit is 1 KB', async () => {

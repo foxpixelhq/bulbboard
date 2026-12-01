@@ -2,7 +2,7 @@
 // `bulbboard open` does, for a person at a terminal only; `bulbboard open` is printed every time.
 import { describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -141,6 +141,65 @@ describe('bulbboard setup at its end', () => {
       if (said) assert.match(out, said, what);
       else assert.equal(seen.asks, 0, `${what}: the server is not even asked`);
       if (!words.includes('--dry-run')) assert.match(out, words.includes('--no-login') ? /bulbboard serve --open/ : OPEN, `${what}: the command is printed`);
+    }
+  });
+});
+
+describe('bulbboard setup and a findings folder another tool filled', () => {
+  it('asks in a terminal, takes its own folder with --yes and says so, and adopts with --adopt-findings or an a', async (t) => {
+    const rows: Array<[string, string[], string | null, 'adopt' | 'own' | 'kept']> = [
+      ['--yes: its own folder, said in the output', ['--yes', '--no-app'], null, 'own'],
+      ['--yes --adopt-findings', ['--yes', '--no-app', '--adopt-findings'], null, 'adopt'],
+      ['asked, a', ['--no-app'], 'a', 'adopt'],
+      ['asked, enter', ['--no-app'], '', 'own'],
+      ['settings exist already: the folder was settled then, nothing is asked', ['--no-app'], null, 'kept'],
+    ];
+    for (const [what, argv, answer, expected] of rows) {
+      const home = scratch(null, 'setup-findings');
+      mkdirSync(path.join(home, '.claude', 'findings'), { recursive: true });
+      for (const name of ['a.json', 'b.json']) writeFileSync(path.join(home, '.claude', 'findings', name), '{}');
+      if (expected === 'kept') {
+        mkdirSync(path.join(home, '.config', 'bulbboard'), { recursive: true });
+        writeFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), '{}\n');
+      }
+      const questions: string[] = [];
+      const lines: string[] = [];
+      t.mock.method(console, 'log', (...a: unknown[]) => lines.push(a.join(' ')));
+      t.mock.method(console, 'warn', () => {});
+      const code = await runSetup(argv, projectRoot, {
+        terminal: true,
+        stdoutTerminal: false,
+        context: async () => ({
+          home,
+          projectRoot,
+          env: { BULBBOARD_HOME: path.join(home, '.config', 'bulbboard'), PATH: '/usr/bin:/bin' },
+          gitName: null,
+          exec: async (command) => ({ code: 0, stdout: command === 'claude' ? '2.1.399 (Claude Code)' : 'git version 2.50.1', stderr: '' }),
+          portBusy: async () => false,
+          uid: 501,
+          node: '/Users/ada/.nvm/versions/node/v24.3.0/bin/node',
+          os: 'darwin',
+        }),
+        run: async () => ({ code: 0, stdout: '/Users/ada/.local/bin/claude\n', stderr: '', timedOut: false, spawnError: null, durationMs: 1, truncated: false }),
+        ask: async (question) => {
+          questions.push(question);
+          return question.startsWith('Make these') ? 'y' : (answer ?? '');
+        },
+        opener: fakeOpener(1).opener,
+        openWait: noWait(),
+      });
+      t.mock.restoreAll();
+      const out = lines.join('\n');
+      assert.equal(code, 0, `${what}: ${out}`);
+      assert.equal(questions.filter((q) => /holds 2 files/.test(q)).length, answer === null ? 0 : 1, `${what}: asked`);
+      const saved = JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), 'utf8')) as Record<string, unknown>;
+      assert.equal(saved.findingsDir, expected === 'own' ? '~/.config/bulbboard/findings' : undefined, what);
+      if (expected === 'kept') {
+        assert.doesNotMatch(out, /did not create/, what);
+        continue;
+      }
+      assert.match(out, /~\/\.claude\/findings holds 2 files that Bulbboard did not create/, what);
+      assert.match(out, expected === 'own' ? /uses its own folder/ : /adopts it/, what);
     }
   });
 });
