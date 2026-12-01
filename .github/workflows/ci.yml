@@ -95,9 +95,16 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      # The tests of the login item run its shell, zsh, which Ubuntu does not ship (a Mac has it).
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
-        if: ${{ runner.os == 'Linux' }}
+      # The tests of the login item run its shell, zsh, which Ubuntu does not ship (a Mac has it). Tried up to 3 times:
+      # apt's mirrors time out now and then.
+      - if: ${{ runner.os == 'Linux' }}
+        run: |
+          for try in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq zsh && exit 0
+            echo "apt: try ${try} of 3 failed" >&2
+            sleep 15
+          done
+          exit 1
       - run: npm ci
       - run: npm run typecheck
       # CI is set here, so it runs in gate mode: a skipped test fails the run. None of the unit tests drives a
@@ -147,8 +154,16 @@ jobs:
           node-version: '24.3.0'
           cache: npm
       - run: npm ci
-      # Chromium for every spec, WebKit for the tagged ones; with the system libraries they need on Linux.
-      - run: npx playwright install --with-deps chromium webkit
+      # Chromium for every spec, WebKit for the tagged ones (CI is set, so test/e2e/playwright.config.ts runs them, 8 specs
+      # of them); with the system libraries they need on Linux. apt's mirrors time out now and then (a gate failed on
+      # one), so the install is tried up to 3 times. Browsers already downloaded are kept between the tries.
+      - run: |
+          for try in 1 2 3; do
+            npx playwright install --with-deps chromium webkit && exit 0
+            echo "playwright install: try ${try} of 3 failed" >&2
+            sleep 15
+          done
+          exit 1
       # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:
