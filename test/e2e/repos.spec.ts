@@ -591,6 +591,8 @@ const outlivedOf = async (server: Parameters<typeof stateOf>[0]): Promise<Record
 };
 
 ownServerTest.describe('Restart, on the real server', () => {
+  // The login time comes from the console login in `who` (src/outlived.ts): macOS. Both tests are on test/allowed-skips.json for linux.
+  ownServerTest.skip(process.platform !== 'darwin', 'a session that outlived a login is found from the console login in who, which macOS has');
   ownServerTest.use({ viewport: { width: 1440, height: 900 }, homeFiles: { of: outlivedHome } });
 
   ownServerTest('says on the orchestrator’s line and a worker’s row that it started before this login, asks before Restart, offers none to a session under this login, and the server restarts each: the status, `claude stop`, the resume, the state and the page', async ({ app, server }) => {
