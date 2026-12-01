@@ -21,6 +21,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
   guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
   before this release that never saved the guide's progress shows the guide once after the update.
+- The installed `bulbboard` command stops with a message on a system that is not macOS (Linux is for CI and
+  contributors, who work from a clone, which is not stopped).
 - The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
   default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
 
