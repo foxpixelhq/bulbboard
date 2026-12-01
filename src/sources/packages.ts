@@ -1,6 +1,7 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { log } from '../log.ts';
 import { isRecord } from '../parsers/errors.ts';
 import { type OutdatedPackage, parseNpmOutdated } from '../parsers/outdated.ts';
@@ -177,14 +178,92 @@ export function resolveNpmConfig(text: string, env: NodeJS.ProcessEnv): { text: 
   return { text: changed ? lines.join('') : null, values };
 }
 
+/** The settings that decide where npm's requests go and which TLS certificates it trusts: pinned to the person's own. */
+const NETWORK_KEYS = ['proxy', 'https-proxy', 'noproxy', 'strict-ssl', 'ca', 'cafile'] as const;
+type NetworkKey = (typeof NETWORK_KEYS)[number];
+type NetworkSettings = Partial<Record<NetworkKey, string[]>>;
+
 /**
- * The npm_config_userconfig and npm_config_globalconfig a check gives npm: the person's own files, or, for one that
- * names a variable the server's environment sets, a copy with it written out, readable by the person alone (0600 in a
- * private folder of its own) and removed by `dispose` once npm has finished. `values` are what was written out.
+ * The network settings of the person's own npm: their global then user config (top level, `${NAME}` read from `env`,
+ * a `key[]` line adding to a list), then the `npm_config_*` of `env` itself, each layer replacing a key of the one before.
  */
-async function privateNpmConfig(files: NpmConfigFiles, env: NodeJS.ProcessEnv): Promise<{ env: Record<string, string>; values: string[]; dispose: () => Promise<void> }> {
+function ownNetworkSettings(texts: Array<string | undefined>, env: NodeJS.ProcessEnv): NetworkSettings {
+  const settings: NetworkSettings = {};
+  const isNetworkKey = (key: string): key is NetworkKey => (NETWORK_KEYS as readonly string[]).includes(key);
+  for (const text of texts) {
+    if (text === undefined) continue;
+    const layer: NetworkSettings = {};
+    const lists = new Set<NetworkKey>();
+    for (const line of text.split(/[\r\n]+/)) {
+      if (/^\[[^\]]*\]\s*$/.test(line)) break; // what follows a [section] is not a top-level setting
+      const entry = iniEntry(line);
+      if (entry === null) continue;
+      const raw = envReplace(entry.key, env, []);
+      const key = raw.length > 2 && raw.endsWith('[]') ? raw.slice(0, -2) : raw;
+      if (!isNetworkKey(key)) continue;
+      const value = entry.value === null ? 'true' : envReplace(entry.value, env, []);
+      // ini: a `key[]` line makes a list (keeping a value set before), and a plain line adds to a list once there is one.
+      if (key !== raw) lists.add(key);
+      layer[key] = lists.has(key) ? [...(layer[key] ?? []), value] : [value];
+    }
+    Object.assign(settings, layer);
+  }
+  // npm's loadEnv: npm_config_https_proxy and NPM_CONFIG_HTTPS_PROXY are https-proxy; an empty value is skipped.
+  for (const [name, value] of Object.entries(env)) {
+    if (!/^npm_config_/i.test(name) || !value) continue;
+    const key = name.slice('npm_config_'.length).replace(/(?!^)_/g, '-').toLowerCase();
+    if (isNetworkKey(key)) settings[key] = key === 'ca' ? value.split('\n\n') : [value];
+  }
+  return settings;
+}
+
+const isUnset = (values: string[] | undefined): boolean => values === undefined || values.every((value) => value === '' || value === 'null');
+
+/**
+ * What npm outdated is given so that a scanned repo's .npmrc cannot choose its proxy or its TLS checks: every value
+ * is the person's own, or npm's default when they set none. A proxy is passed on the command line, never in the
+ * environment, where a repo's .npmrc could name it with `${npm_config_proxy}` (a proxy URL can carry a password); the
+ * rest goes in the environment, which npm puts above every .npmrc. npm reads an empty variable as unset, and `ca=null`
+ * in the environment as the text "null", so a person with neither `ca` nor `cafile` gets `cafile` set to `roots`, a
+ * file of Node's own root certificates: npm reads it after a repo's `ca`, and it trusts what npm trusts by default.
+ */
+function pinnedNetwork(own: NetworkSettings, home: string, roots: string | null): { env: Record<string, string>; args: string[]; values: string[] } {
+  const env: Record<string, string> = {};
+  const args: string[] = [];
+  const values: string[] = [];
+  for (const key of ['proxy', 'https-proxy'] as const) {
+    const value = own[key]?.at(-1);
+    if (isUnset(own[key])) env[`npm_config_${key.replace('-', '_')}`] = 'null';
+    else {
+      args.push(`--${key}=${npmLiteral(value!)}`);
+      values.push(value!);
+    }
+  }
+  if (!isUnset(own.noproxy)) env.npm_config_noproxy = npmLiteral(own.noproxy!.join(','));
+  env.npm_config_strict_ssl = npmLiteral(own['strict-ssl']?.at(-1) ?? 'true');
+  if (!isUnset(own.ca)) env.npm_config_ca = npmLiteral(own.ca!.join('\n\n'));
+  const cafile = own.cafile?.at(-1);
+  if (!isUnset(own.cafile)) env.npm_config_cafile = npmLiteral(cafile!.startsWith('~/') ? path.join(home, cafile!.slice(2)) : path.resolve(home, cafile!));
+  else if (isUnset(own.ca) && roots !== null) env.npm_config_cafile = roots;
+  else env.npm_config_cafile = '/dev/null';
+  return { env, args, values };
+}
+
+/**
+ * The settings a check gives npm: npm_config_userconfig and npm_config_globalconfig, the person's own files or, for one
+ * that names a variable the server's environment sets, a copy with it written out, and the person's own proxy and TLS
+ * settings (pinnedNetwork). The copies live in a private folder (0700, each file 0600) that `dispose` removes once npm
+ * has finished. `values` are what was written out or passed, to keep out of any message.
+ */
+async function privateNpmConfig(
+  files: NpmConfigFiles,
+  env: NodeJS.ProcessEnv,
+  rootsFile: () => Promise<string | null>,
+): Promise<{ env: Record<string, string>; args: string[]; values: string[]; dispose: () => Promise<void> }> {
   const settings: Record<string, string> = {};
   const values: string[] = [];
+  const texts: Partial<Record<keyof NpmConfigFiles, string>> = {};
+  const home = env.HOME ?? homedir();
   let dir: string | null = null;
   const dispose = async () => {
     if (dir === null) return;
@@ -192,8 +271,10 @@ async function privateNpmConfig(files: NpmConfigFiles, env: NodeJS.ProcessEnv): 
       log('packages', `the private copy of your npm config in ${dir} could not be removed (${error.code ?? 'error'}); remove that folder.`);
     });
   };
+  const privateDir = async () => (dir ??= await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX)));
   try {
-    for (const [name, file] of Object.entries(files) as Array<[keyof NpmConfigFiles, string | undefined]>) {
+    for (const name of ['globalconfig', 'userconfig'] as const) {
+      const file = files[name];
       if (file === undefined) continue;
       settings[`npm_config_${name}`] = file;
       let text: string;
@@ -202,21 +283,25 @@ async function privateNpmConfig(files: NpmConfigFiles, env: NodeJS.ProcessEnv): 
       } catch {
         continue; // npm reads it, or goes without it, as it would.
       }
+      texts[name] = text;
       const resolved = resolveNpmConfig(text, env);
       if (resolved.text === null) continue;
-      dir ??= await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX));
-      const copy = path.join(dir, name);
+      const copy = path.join(await privateDir(), name);
       await writeFile(copy, resolved.text, { mode: 0o600, flag: 'wx' });
       settings[`npm_config_${name}`] = copy;
       values.push(...resolved.values);
     }
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null);
+    return { env: { ...settings, ...network.env }, args: network.args, values: [...values, ...network.values], dispose };
   } catch (error) {
     await dispose();
     log('packages', `a private copy of your npm config could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}); npm outdated reads your own files, and a \${NAME} in them stays unresolved.`);
-    const own = Object.entries(files).filter((entry): entry is [string, string] => entry[1] !== undefined);
-    return { env: Object.fromEntries(own.map(([name, file]) => [`npm_config_${name}`, file])), values: [], dispose: async () => {} };
+    const ownFiles = Object.entries(files).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const own = ownNetworkSettings([texts.globalconfig, texts.userconfig], env);
+    const network = pinnedNetwork(own, home, isUnset(own.ca) && isUnset(own.cafile) ? await rootsFile() : null);
+    return { env: { ...Object.fromEntries(ownFiles.map(([name, file]) => [`npm_config_${name}`, file])), ...network.env }, args: network.args, values: network.values, dispose: async () => {} };
   }
-  return { env: settings, values, dispose };
 }
 
 /** The folder name of a private copy, in the temp folder (privateNpmConfig). */
@@ -377,6 +462,26 @@ export class PackageChecker {
     return this.#registry;
   }
 
+  #roots: Promise<string | null> | null = null;
+  /**
+   * The file of Node's own root certificates that pinnedNetwork gives npm as `cafile` (nothing secret), next to the
+   * cache: written once per start, null (and one line in the log) when it cannot be.
+   */
+  #rootsFile(): Promise<string | null> {
+    this.#roots ??= (async () => {
+      const file = path.join(path.dirname(this.#options.cacheFile), 'npm-roots.pem');
+      await mkdir(path.dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      await writeFile(temp, `${tls.rootCertificates.join('\n')}\n`);
+      await rename(temp, file);
+      return file;
+    })().catch((error: NodeJS.ErrnoException) => {
+      log('packages', `the root certificates for npm could not be written (${error.code ?? 'error'}); a scanned repo's .npmrc may name its own ca until Bulbboard restarts.`);
+      return null;
+    });
+    return this.#roots;
+  }
+
   #configFiles: Promise<NpmConfigFiles> | null = null;
   /** The person's own npm config files: found on the first check, kept after; none when no lookup was given or it failed. */
   #configFilesOf(): Promise<NpmConfigFiles> {
@@ -400,10 +505,11 @@ export class PackageChecker {
     // could point npm at a registry of its own with a token taken from our environment. The environment wins over
     // every .npmrc: the registry (the person's own, found once), the git program and the install scripts are fixed here.
     const registry = await this.#registryOf();
-    // The person's own config files, a `${NAME}` in them written out from the server's environment (a private copy).
-    const own = await privateNpmConfig(await this.#configFilesOf(), process.env);
+    // The person's own config files, a `${NAME}` in them written out from the server's environment (a private copy),
+    // and their own proxy and TLS settings, so a repo's .npmrc cannot send npm's requests through a proxy of its choice.
+    const own = await privateNpmConfig(await this.#configFilesOf(), process.env, () => this.#rootsFile());
     try {
-      const result = await this.#options.run('npm', ['outdated', '--json'], {
+      const result = await this.#options.run('npm', ['outdated', '--json', ...own.args], {
         cwd: repoPath,
         timeoutMs,
         // Only these: whatever else the server's environment holds (tokens from a shell profile, say) is not there for a

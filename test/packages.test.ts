@@ -1,9 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, lutimesSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import tls from 'node:tls';
 import { HiddenRepos } from '../src/hidden.ts';
 import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
@@ -125,15 +128,37 @@ describe('PackageChecker', () => {
     };
     const named = await listen(seenByRepo);
     const ours = await listen(seenByOurs);
+    // A proxy the repo's .npmrc names: npm would send it every request, the person's token included (http registries here).
+    const seenByProxy: string[] = [];
+    const proxy = await listen(seenByProxy);
     const dir = scratch(null, 'npmrc-registry');
-    const repoDir = path.join(dir, 'repo');
-    mkdirSync(path.join(repoDir, 'node_modules', 'left-pad'), { recursive: true });
-    writeFileSync(path.join(repoDir, 'node_modules', 'left-pad', 'package.json'), JSON.stringify({ name: 'left-pad', version: '1.0.0' }));
+    // A registry over TLS with a certificate no one trusts but the repo's .npmrc, which names it as `ca` or turns
+    // strict-ssl off: npm must not finish the handshake, so it never sees a request.
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+    const cert = readFileSync(path.join(dir, 'cert.pem'), 'utf8');
+    const seenOverTls: string[] = [];
+    const tlsServer = createHttpsServer({ key: readFileSync(path.join(dir, 'key.pem')), cert }, requests(seenOverTls));
+    await new Promise<void>((resolve) => tlsServer.listen(0, '127.0.0.1', resolve));
+    t.after(() => void tlsServer.close());
+    const overTls = `https://127.0.0.1:${(tlsServer.address() as AddressInfo).port}/`;
+    const npmRepo = (name: string, dependencies: Record<string, string>, npmrc: string) => {
+      const at = path.join(dir, name);
+      for (const dependency of Object.keys(dependencies)) {
+        mkdirSync(path.join(at, 'node_modules', dependency), { recursive: true });
+        writeFileSync(path.join(at, 'node_modules', dependency, 'package.json'), JSON.stringify({ name: dependency, version: '1.0.0' }));
+      }
+      writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies }));
+      writeFileSync(path.join(at, '.npmrc'), npmrc);
+      return at;
+    };
     // A dependency of a scope the repo's .npmrc gives a registry of its own: the default registry setting does not reach it.
-    mkdirSync(path.join(repoDir, 'node_modules', '@scope', 'pkg'), { recursive: true });
-    writeFileSync(path.join(repoDir, 'node_modules', '@scope', 'pkg', 'package.json'), JSON.stringify({ name: '@scope/pkg', version: '1.0.0' }));
-    writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { 'left-pad': '^1.0.0', '@scope/pkg': '^1.0.0' } }));
-    writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n@scope:registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
+    const repoDir = npmRepo(
+      'repo',
+      { 'left-pad': '^1.0.0', '@scope/pkg': '^1.0.0' },
+      `registry=${named}\n@scope:registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\nproxy=${proxy}\nhttps-proxy=${proxy}\n`,
+    );
+    const tlsCa = npmRepo('repo-ca', { '@tlsca/pkg': '^1.0.0' }, `@tlsca:registry=${overTls}\nca=${JSON.stringify(cert.trim())}\n`);
+    const tlsOff = npmRepo('repo-no-strict-ssl', { '@tlsoff/pkg': '^1.0.0' }, `@tlsoff:registry=${overTls}\nstrict-ssl=false\n`);
     process.env.BULBBOARD_TEST_SECRET = 'hunter2';
     t.after(() => void delete process.env.BULBBOARD_TEST_SECRET);
     // The person's own npm config, outside any repo: a (private) default registry and its token, taken from the same
@@ -143,8 +168,9 @@ describe('PackageChecker', () => {
     writeFileSync(path.join(home, '.npmrc'), `registry=${ours}\n//${ours.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
     writeFileSync(path.join(dir, 'globalnpmrc'), '');
     // Its own config files, whatever the machine's environment says about where they are (the test runs set it); a check's own win.
+    // No retries: npm would retry a failed TLS handshake for minutes.
     const atHome: Runner = withoutCompileCache((command, args, options) =>
-      realRun(command, args, { ...options, env: { npm_config_userconfig: path.join(home, '.npmrc'), npm_config_globalconfig: path.join(dir, 'globalnpmrc'), ...options.env, HOME: home } }),
+      realRun(command, args, { ...options, env: { npm_config_userconfig: path.join(home, '.npmrc'), npm_config_globalconfig: path.join(dir, 'globalnpmrc'), ...options.env, HOME: home, npm_config_fetch_retries: '0' } }),
     );
     const lines: string[] = [];
     t.mock.method(console, 'log', (...a: unknown[]) => void lines.push(a.join(' ')));
@@ -157,9 +183,11 @@ describe('PackageChecker', () => {
       registry: () => ownNpmRegistry(atHome, home),
       configFiles: () => ownNpmConfigFiles(atHome, home),
     });
-    real.ensureFresh([repo(repoDir)]);
+    real.ensureFresh([repo(repoDir), repo(tlsCa), repo(tlsOff)]);
     await real.idle();
     assert.equal(real.status(repoDir).check?.state, 'ok', JSON.stringify(real.status(repoDir).check));
+    assert.deepEqual(seenByProxy, [], 'the proxy the repo’s .npmrc named got nothing');
+    assert.deepEqual(seenOverTls, [], 'a certificate only the repo’s .npmrc trusts (its ca, or strict-ssl=false) is not trusted');
     // The registry the repo's .npmrc named is asked only for the scope it was given for, and never gets the server's secret:
     // the environment npm runs in does not hold it, so `${BULBBOARD_TEST_SECRET}` stays the text it is.
     assert.equal(seenByRepo.every((r) => r.startsWith('/@scope%2fpkg ')), true, `asked for its scope only: ${seenByRepo.join(' | ')}`);
@@ -378,6 +406,64 @@ describe('PackageChecker', () => {
     assert.deepEqual(lines.map((l) => l.replace(/^\S+ /, '')), ['[packages] removed 2 private copies of your npm config left by a check that did not finish.']);
     assert.equal(await removeStalePrivateNpmConfigs(2 * 60_000, path.join(dir, 'no-such-folder'), now), 0);
     assert.equal(lines.length, 1, 'nothing to say when nothing was left');
+  });
+
+  it('pins npm’s proxy and TLS settings to the person’s own (global, then user config, then the server’s npm_config_*), or npm’s defaults, a proxy on the command line only', async (t) => {
+    const dir = scratch(t, 'npm-network');
+    const userconfig = path.join(dir, 'user.npmrc');
+    const globalconfig = path.join(dir, 'global.npmrc');
+    const home = process.env.HOME!;
+    t.after(() => void delete process.env.BULBBOARD_TEST_PROXY);
+    t.after(() => void delete process.env.npm_config_strict_ssl);
+    const defaults = { npm_config_proxy: 'null', npm_config_https_proxy: 'null', npm_config_strict_ssl: 'true' };
+    const rows: Array<[string, string, string, Record<string, string>, Record<string, string>, string[]]> = [
+      // [what, global config, user config, server env, the settings npm gets (cafile 'roots': the file of Node's roots), its arguments]
+      ['nothing set', '', 'color=false\n', {}, { ...defaults, npm_config_cafile: 'roots' }, []],
+      [
+        'the person’s own, a proxy with a password',
+        '',
+        'https-proxy=http://ada:pw-secret@proxy.example.test:3128/\nstrict-ssl=false\nnoproxy=a.test\nca[]="A"\nca[]="B"\n',
+        {},
+        { npm_config_proxy: 'null', npm_config_strict_ssl: 'false', npm_config_noproxy: 'a.test', npm_config_ca: 'A\n\nB', npm_config_cafile: '/dev/null' },
+        ['--https-proxy=http://ada:pw-secret@proxy.example.test:3128/'],
+      ],
+      ['the user config over the global one, cafile in the home folder', 'proxy=http://global.test:1/\ncafile=/etc/global.pem\n', 'proxy=http://user.test:2/\ncafile=~/certs/ca.pem\n', {}, { ...defaults, npm_config_proxy: undefined!, npm_config_cafile: path.join(home, 'certs', 'ca.pem') }, ['--proxy=http://user.test:2/']],
+      ['the server’s environment over both, a proxy from a variable', '', 'https-proxy=${BULBBOARD_TEST_PROXY}\nstrict-ssl=true\n', { BULBBOARD_TEST_PROXY: 'http://var.test:3/', npm_config_strict_ssl: 'false' }, { ...defaults, npm_config_https_proxy: undefined!, npm_config_strict_ssl: 'false', npm_config_cafile: 'roots' }, ['--https-proxy=http://var.test:3/']],
+      ['a [section] is not the top level', '', 'color=false\n[other]\nproxy=http://section.test:4/\n', {}, { ...defaults, npm_config_cafile: 'roots' }, []],
+    ];
+    for (const [what, global, user, env, expected, args] of rows) {
+      writeFileSync(globalconfig, global);
+      writeFileSync(userconfig, user);
+      Object.assign(process.env, env);
+      const seen: Array<{ args: string[]; env: Record<string, string>; roots: string | null }> = [];
+      const checker = new PackageChecker({
+        run: async (_command, runArgs, options) => {
+          const cafile = options.env!.npm_config_cafile!;
+          seen.push({ args: runArgs, env: options.env!, roots: cafile.endsWith('roots.pem') ? readFileSync(cafile, 'utf8') : null });
+          return result({ code: 1, stdout: '', stderr: 'npm error connect ECONNREFUSED via http://ada:pw-secret@proxy.example.test:3128/' });
+        },
+        cacheFile: path.join(dir, 'packages.json'),
+        concurrency: 1,
+        timeoutMs: 1000,
+        maxAgeMs: 60_000,
+        configFiles: async () => ({ userconfig, globalconfig }),
+      });
+      checker.ensureFresh([repo('/code/a')]);
+      await checker.idle();
+      for (const name of Object.keys(env)) delete process.env[name];
+      const [run] = seen;
+      const pinned = Object.fromEntries(Object.entries(run!.env).filter(([name]) => /^npm_config_(proxy|https_proxy|noproxy|strict_ssl|ca|cafile)$/.test(name)));
+      const want = Object.fromEntries(Object.entries(expected).filter(([, value]) => value !== undefined));
+      if (want.npm_config_cafile === 'roots') {
+        assert.match(pinned.npm_config_cafile!, /roots\.pem$/, what);
+        assert.equal(run!.roots, `${tls.rootCertificates.join('\n')}\n`, `${what}: Node's own roots`);
+        pinned.npm_config_cafile = 'roots';
+      }
+      assert.deepEqual(pinned, want, what);
+      assert.deepEqual(run!.args, ['outdated', '--json', ...args], what);
+      const check = checker.status('/code/a').check;
+      if (user.includes('pw-secret')) assert.equal(JSON.stringify(check).includes('pw-secret'), false, `${what}: a proxy password is in no message`);
+    }
   });
 
   it('writes out each ${NAME} of the person’s own npm config as their npm reads it in the server’s environment, and leaves npm nothing to look up again in its own', { timeout: 120_000 }, async (t) => {

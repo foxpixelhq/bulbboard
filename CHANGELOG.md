@@ -17,6 +17,16 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   value written out is never logged and is hidden in npm's error messages. A copy left behind by a server that was
   killed during a check is removed at the next start.
 
+### Security
+
+- The background `npm outdated` takes its proxy and TLS settings (`proxy`, `https-proxy`, `noproxy`, `strict-ssl`,
+  `ca`, `cafile`) from your own npm config, or npm's defaults when you set none, never from a scanned repo's `.npmrc`:
+  a repo cannot send npm's requests (your token included) through a proxy of its choice, turn certificate checks off
+  or trust a certificate of its own. Your proxy is passed on npm's command line, not in its environment. Still up to a
+  repo's `.npmrc`: the registry of its own scoped packages (asked without your tokens), a `noproxy` when you set none
+  (it can only turn a proxy off) and settings that send nothing, such as timeouts. A proxy or extra certificates set
+  only in environment variables (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`) are not used, as in 1.0.1.
+
 ## [1.0.1] - 2026-12-01
 
 The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source

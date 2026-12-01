@@ -104,15 +104,20 @@ describe('PackageChecker queue', () => {
   });
 
   it('keeps npm quiet: no update notifier and no fund message', async () => {
-    const { make, calls } = checker(() => result({}));
+    const { make, calls, cacheFile } = checker(() => result({}));
     const packages = make();
     packages.ensureFresh([repo('/code/a')]);
     await packages.idle();
-    // The whole environment of npm, not what is added to the server's: PATH and HOME, and the settings that win over any .npmrc.
+    // The whole environment of npm, not what is added to the server's: PATH and HOME, and the settings that win over any
+    // .npmrc, proxy and TLS ones included (npm's defaults here, and Node's own root certificates, kept next to the cache).
     assert.equal(calls[0]?.replaceEnv, true);
     assert.deepEqual(calls[0]?.env, {
       PATH: process.env.PATH ?? '',
       HOME: process.env.HOME ?? homedir(),
+      npm_config_proxy: 'null',
+      npm_config_https_proxy: 'null',
+      npm_config_strict_ssl: 'true',
+      npm_config_cafile: path.join(path.dirname(cacheFile), 'npm-roots.pem'),
       npm_config_update_notifier: 'false',
       npm_config_fund: 'false',
       npm_config_git: '/usr/bin/git',
