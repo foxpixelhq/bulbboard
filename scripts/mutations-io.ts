@@ -89,9 +89,11 @@ export const IO: Mutation[] = [
     ['answers-status', 'an error status counts as Bulbboard answering', '    if (res.status !== 200) return false;\n', ''],
     ['answers-body', 'any JSON object counts as Bulbboard answering', 'return isRecord(body) && Array.isArray(body.sessions);', 'return isRecord(body);'],
   ]),
-  // The login shell of the systemd unit, which setup's check for claude shares (loginShellFor).
-  ...forModule('src/serverPath.ts', ['test/platform-linux.test.ts'], [
+  // The server's PATH, the command that sets it, and the login shell of the systemd unit, which setup's check for claude shares (loginShellFor).
+  ...forModule('src/serverPath.ts', ['test/platform-linux.test.ts', 'test/install.test.ts'], [
     ['posix-shell', 'fish runs a POSIX command', 'POSIX_SHELLS.has(path.basename(env.SHELL))', 'true'],
+    ['claude-first', "a node folder that holds another claude wins over the user's", '[programs.claude, programs.node]', '[programs.node, programs.claude]'],
+    ['path-export', 'the login item keeps the PATH path_helper and .zprofile left', "(recorded ? `PATH='${shellInner(recorded)}'; export PATH; ` : '')", "''"],
   ]),
   ...forModule('src/platform/linux.ts', ['test/platform-linux.test.ts', 'test/keep-awake-linux.test.ts'], [
     ['wsl-env', 'WSL_DISTRO_NAME does not mark WSL', 'Boolean(deps.env.WSL_DISTRO_NAME) || /microsoft', '/microsoft'],

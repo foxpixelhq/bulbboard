@@ -14,6 +14,7 @@ import { installInfo } from './installKind.ts';
 import { platformFor } from './platform/index.ts';
 import { type Runner, run as realRun } from './run.ts';
 import { claudeForServer, loginShellFor } from './serverPath.ts';
+import { type OpenWait, type PageOpener, openWhenAnswering, opensPage, pageOpener } from './setupOpen.ts';
 
 const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app'];
 
@@ -42,6 +43,12 @@ export interface SetupDeps {
   terminal: boolean;
   context: (projectRoot: string) => Promise<InstallContext>;
   run: Runner;
+  /** Whether a person reads the output (stdout is a terminal): only then setup opens the page (src/setupOpen.ts). */
+  stdoutTerminal: boolean;
+  /** The server and the browser setup opens the page with. */
+  opener: PageOpener;
+  /** How long and how often it asks the server (openWhenAnswering); tests pass a sleep that does not wait. */
+  openWait: OpenWait;
 }
 
 /** Runs setup for the package at `projectRoot` with the words after `setup`; resolves with the exit code. */
@@ -120,29 +127,33 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
     console.log('');
     for (const step of steps) console.log(`${step.apply ? '•' : '✓'} ${step.label}: ${step.detail}`);
     console.log('');
+    let applied = false;
     if (args.has('--dry-run')) {
       console.log(todo.length === 0 ? 'Nothing to change.' : `Dry run: ${todo.length} change(s) above were not made.`);
-      return 0;
-    }
-    if (todo.length === 0) {
+    } else if (todo.length === 0) {
       console.log('Nothing to change.');
       if (!args.has('--remove')) console.log(next);
-      return 0;
-    }
-    if (!args.has('--yes')) {
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      const answer = await rl.question(`Make these ${todo.length} change(s)? [y/N] `);
-      rl.close();
-      if (!/^y(es)?$/i.test(answer.trim())) {
-        console.log('Nothing changed.');
-        return 0;
+    } else {
+      if (!args.has('--yes')) {
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        const answer = await rl.question(`Make these ${todo.length} change(s)? [y/N] `);
+        rl.close();
+        if (!/^y(es)?$/i.test(answer.trim())) {
+          console.log('Nothing changed.');
+          return 0;
+        }
       }
+      for (const step of todo) {
+        await step.apply!();
+        console.log(`done: ${step.label}`);
+      }
+      applied = true;
+      console.log(args.has('--remove') ? '\nRemoved.' : `\nDone. Running sessions pick up the skills after /reload-plugins (Reload plugins on the page).\n${next}`);
     }
-    for (const step of todo) {
-      await step.apply!();
-      console.log(`done: ${step.label}`);
+    const stdoutTerminal = deps.stdoutTerminal ?? Boolean(process.stdout.isTTY);
+    if (opensPage({ stdoutTerminal, remove: args.has('--remove'), applied, login })) {
+      console.log(await openWhenAnswering(deps.opener ?? pageOpener(ctx.env, run), deps.openWait));
     }
-    console.log(args.has('--remove') ? '\nRemoved.' : `\nDone. Running sessions pick up the skills after /reload-plugins (Reload plugins on the page).\n${next}`);
   } catch (err) {
     console.error((err as Error).message);
     return 1;

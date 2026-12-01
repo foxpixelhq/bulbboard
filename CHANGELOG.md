@@ -13,8 +13,10 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ### Changed
 
-- Setup ends by naming `bulbboard open`, and the first visit to the page shows the setup guide and then the tour,
-  also after `bulbboard setup` and whatever view the link names.
+- Setup ends by opening the page once the server it started answers (only in a terminal; never with `--dry-run`,
+  or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
+  guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
+  before this release that never saved the guide's progress shows the guide once after the update.
 - The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
   default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
 

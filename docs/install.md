@@ -136,8 +136,11 @@ is missing and what to run.
 
 Without the login item, `bulbboard serve` (`npm start` in a clone) runs the server in the foreground. On a
 first start (the setup guide never ran yet) it opens the page in your browser; after that, `bulbboard open` does.
-Setup ends by naming `bulbboard open`. On the first visit the page shows the setup guide, whatever view
-the link names, and the guided tour after it. If a
+Setup ends by naming `bulbboard open` and, run in a terminal, opens the page itself the same way once the
+server the login item started answers (it waits up to 30 seconds; not with `--dry-run`, `--no-login` or
+without a terminal, as in a script or Homebrew's test). On the first visit the page shows the setup guide,
+whatever view the link names, and the guided tour after it; so does an install from an earlier release
+that has no `guide.json` yet, once. If a
 Bulbboard already runs on the port (the login item, say), `bulbboard serve` prints its link and exits; if
 something else holds the port, it says so and exits with an error.
 
