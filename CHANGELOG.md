@@ -7,6 +7,13 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A worker's command that runs node by its full path, as the worker brief asks when `bulbboard` is not found,
+  is no longer refused as "a script Bulbboard cannot read" when node comes from nodejs.org, nvm, fnm, asdf or
+  a CI runner: those are compiled programs of about 100 MB, past the size read as a script, and now run as
+  themselves (Homebrew's node, a small one, already did).
+
 ### Security
 
 - A request that carries the page's Origin counts as you only when its sender runs outside every Claude Code

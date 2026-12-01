@@ -110,6 +110,11 @@ describe('CONTRIBUTING.md', () => {
     assert.equal(unpinned(`      - uses: actions/checkout@${sha.slice(0, 7)} # v4.4.0`).length, 1, 'a short SHA is refused');
     assert.equal(unpinned(`      - uses: actions/checkout@${sha} # v4.4.0\n        uses: actions/deploy-pages@${sha} # v4.0.5`).length, 0, 'a pinned one passes, in a list item or a key');
     assert.match(read('.github/dependabot.yml'), /package-ecosystem: github-actions\s+directory: \/\s+schedule:\s+interval: weekly/, 'Dependabot moves the pins by pull request, weekly');
+    assert.match(
+      read('.github/dependabot.yml'),
+      /interval: weekly\s+ignore:\s+- dependency-name: "\*"\s+update-types: \["version-update:semver-major"\]\s*$/,
+      'minor and patch releases only: a major version of any action is taken by hand',
+    );
   });
 
   it('names npm run test:diff, which exists, in the commands and in the pull request template', () => {
