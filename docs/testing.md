@@ -454,8 +454,9 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
 
 ## On Linux
 
-CI runs on macOS only; nothing in CI or the release gate runs on Linux yet. This is how to run the suite
-there by hand, and what has not been run there.
+CI runs the tests on macOS only. On Linux it runs the package job (`npm ci --ignore-scripts`, `npm pack`, the
+installed command tried) and builds the demo site for GitHub Pages; the release gate does not run there. This
+is how to run the suite on Linux by hand, and what has not been run there.
 
 ```sh
 npm ci

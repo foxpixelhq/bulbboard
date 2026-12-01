@@ -138,8 +138,9 @@ you want to look at what came in first, turn it off.
 - **A released section never changes.** Once `vX.Y.Z` is tagged, its `## [X.Y.Z]` section stays exactly
   as the tag's commit has it; new entries go under `Unreleased`. Merging a branch opened before a
   release can put the branch's entries into the released section without a conflict.
-  The releases up to `bulbboard.changelogAfter` in `package.json` (0.99.4) are history this file sums up in
-  one paragraph: their tags are not compared.
+  An optional `bulbboard.changelogAfter` in `package.json` names a version whose release and older ones this
+  file sums up in one paragraph: their tags are not compared. This repository's history starts at 1.0.0 and
+  has none.
   `test/changelog.test.ts` compares every `## [X.Y.Z]` section
   with the one in its tag's commit, for each tag `vX.Y.Z` the clone has: its own (`refs/tags`) and
   origin's, as the server's update check last fetched them (`refs/bulbboard/origin-tags`, below). It
@@ -156,7 +157,8 @@ you want to look at what came in first, turn it off.
   `package-lock.json`, commits `Release vX.Y.Z` and makes the annotated tag `vX.Y.Z`. It also sets
   `bulbboard.lastSecurityFix` in `package.json` to the newest version (up to this one) whose changelog
   section lists something under Security (an empty Security group does not count), and keeps the
-  earlier value when this release has none; it leaves the field out when no release ever had one. The
+  earlier value when this release has none; it leaves the field out when no release ever had one (this
+  repository starts it at `1.0.0`, its first release, so an install of 1.0.0 is not behind any fix). The
   published manifest carries it, which is how a Homebrew or npm install, that reads no changelog before
   it updates, shows **Security** for an update, even one that skips versions. The server decides the
   mark for a clone as well (one rule, `hasSecurityGroup`, shared with this script) and sends the page
@@ -166,8 +168,8 @@ you want to look at what came in first, turn it off.
   1. the [local release gate](#the-local-release-gate) passes on that commit, before any push, whether
      or not CI also runs; if it fails, the release is undone as described there;
   2. `git push origin main`;
-  3. where CI runs (the public repository; it is off in the private one), wait until it passes for that
-     commit (CI also runs on `v*` tags, on exactly what clones get);
+  3. wait until CI passes for that commit on GitHub (CI also runs the package job on `v*` tags, on exactly
+     what clones get);
   4. `git push origin vX.Y.Z`. From this moment clones update to it.
 
   A person does this, or the orchestrator once it is allowed to.
@@ -178,9 +180,9 @@ you want to look at what came in first, turn it off.
 
 ## The local release gate
 
-The release gate is local. CI (`.github/workflows/ci.yml`) is off in the private repository and runs in the
-public one; either way, a version goes out only after the same checks pass in the clone, on the commit
-`npm run release` made, and before any push:
+The release gate is local. CI (`.github/workflows/ci.yml`) runs on this repository too, after the push; a
+version goes out only after the same checks pass in the clone first, on the commit `npm run release` made,
+and before any push:
 
 ```sh
 npm ci                                    # the dependencies exactly as package-lock.json has them
@@ -261,7 +263,7 @@ moved tags included), and your own `refs/tags` are never touched. The rest is lo
    own version, which every release sets (so `npm ci` is needed), and whether `mac/` or the app's build
    script changes (so the Mac app has to be rebuilt).
 
-No network, no access to the repo (it is private, or credentials are missing), or no git clone at all:
+No network, no access to the repo (credentials are missing, say), or no git clone at all:
 the page says so in a line, with when the last check worked; nothing turns red. An `origin` over
 `git://`, `http://` or `ftp://` (no authentication) is not fetched from at all, and the page says why.
 git does not prompt (`GIT_TERMINAL_PROMPT=0`), and every command has a timeout.

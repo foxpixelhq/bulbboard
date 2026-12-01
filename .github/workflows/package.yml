@@ -6,10 +6,9 @@ name: Package
 # installed command run (--version, selftest, serve with GET / = 200, url). It publishes nothing: the
 # publish steps are printed by the script for a person to run.
 #
-# Written, never run: CI is off for the private repository and runs in the public one, so its first run is
-# there, and the ubuntu leg has not been tried by anyone (node-pty has to be built there: the runner has the build tools, but whether npm
-# runs node-pty's install script on its own depends on the npm of the runner; if the smoke step says the
-# terminals do not work, that is the place to look).
+# The ubuntu leg builds node-pty there: the runner has the build tools, but whether npm runs node-pty's
+# install script on its own depends on the npm of the runner; if the smoke step says the terminals do not
+# work, that is the place to look.
 on:
   # ci.yml calls it for a v* tag, once its gate has passed; there is no push trigger of its own for tags.
   workflow_call:

@@ -50,6 +50,10 @@ describe('npm run release', () => {
   before(async () => {
     template = root = scratch(null, 'release-template');
     await git('init', '--quiet', '--initial-branch=main');
+    // No background gc or maintenance after the commit below: a detached git touching .git/objects while the
+    // copy of this template is made once failed a run with ENOENT on .git/objects (cp).
+    await git('config', 'gc.auto', '0');
+    await git('config', 'maintenance.auto', 'false');
     await writeFile(path.join(root, 'package.json'), `${JSON.stringify({ name: 'x', version: '0.1.0', private: true }, null, 2)}\n`);
     await writeFile(path.join(root, 'package-lock.json'), `${JSON.stringify({ name: 'x', version: '0.1.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '0.1.0' } } }, null, 2)}\n`);
     await writeFile(path.join(root, 'CHANGELOG.md'), CHANGELOG);
@@ -81,7 +85,7 @@ describe('npm run release', () => {
         'Committed Release v0.2.0 (CHANGELOG.md, package.json, package-lock.json) and tagged it as v0.2.0. Nothing was pushed. To publish it, in this order:',
         '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
         '  2. git push origin main',
-        '  3. where CI runs (the public repository; it is off in the private one), wait until it passes for that commit',
+        '  3. wait until CI passes for that commit on GitHub',
         '  4. git push origin v0.2.0    (clones update to it from here on; a tag is never moved, a fix is a new version)',
       ].join('\n'),
     });

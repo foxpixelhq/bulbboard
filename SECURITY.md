@@ -7,10 +7,10 @@ machine. Please report one privately, and do not open a public issue.
 
 | Version | Security fixes |
 | --- | --- |
-| The latest `0.x` minor release | yes |
+| The latest `1.x` minor release | yes |
 | Anything older | no: update first, then check whether the problem is still there |
 
-Bulbboard is before 1.0, so a fix ships as a new release on top of the latest one, not as a backport.
+A fix ships as a new release on top of the latest one, not as a backport.
 [CHANGELOG.md](CHANGELOG.md) lists every release; security fixes are under **Security**.
 
 ## Scope

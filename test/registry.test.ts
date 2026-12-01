@@ -4,7 +4,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
+import { readFileSync } from 'node:fs';
 import { REGISTRY_URL, httpsGetText, judgeManifest, manifestFrom, parseManifest } from '../src/registry.ts';
+import { hasSecurityGroup, parseChangelog } from '../src/updates.ts';
 
 const manifest = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ name: 'bulbboard', version: '1.3.0', engines: { node: '>=24.3' }, bulbboard: { claudeCode: '2.1.330' }, dist: { tarball: 'https://example.invalid/x.tgz' }, ...over });
@@ -142,6 +144,27 @@ describe('the registry manifest: lastSecurityFix', () => {
       assert.equal(judge(withFix(value), { current: '1.4.0', nodeVersion: '24.11.0' }).kind, 'refused', 'older than what runs');
       assert.equal(judge(manifest({ engines: { node: '>=26' }, bulbboard: { lastSecurityFix: value } })).kind, 'refused', 'a Node it does not fit');
     }
+  });
+
+  it("starts this repository's history at its first release: an install of the version in package.json is not behind a fix, and the next release marks one", () => {
+    const file = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+    const pkg = JSON.parse(file('package.json')) as { version: string; bulbboard: Record<string, unknown> };
+    const released = parseChangelog(file('CHANGELOG.md')).filter((s) => s.version !== 'Unreleased');
+    // The newest release that lists a Security fix, else the first release: the history has nothing before it.
+    const expected = (released.find((s) => hasSecurityGroup([s])) ?? released.at(-1))?.version;
+    assert.equal(pkg.bulbboard.lastSecurityFix, expected, 'no fix of a history this repository does not have');
+    assert.equal('changelogAfter' in pkg.bulbboard, false, 'no cut of a history this repository does not have');
+    const [major, minor, patch] = pkg.version.split('.').map(Number);
+    const next = `${major}.${minor}.${patch! + 1}`;
+    const served = (fix: unknown) => manifest({ version: next, bulbboard: { ...pkg.bulbboard, lastSecurityFix: fix } });
+    const running = { current: pkg.version, nodeVersion: '24.11.0' };
+    // What the registry serves for the next release without a Security group: it carries package.json's field.
+    const plain = judge(served(pkg.bulbboard.lastSecurityFix), running);
+    assert.equal(plain.kind === 'offer' && plain.security, 'no', 'an update that fixes nothing under Security');
+    // And with one: npm run release writes that release's own version.
+    const fixed = judge(served(next), running);
+    assert.equal(fixed.kind === 'offer' && fixed.security, 'yes', 'an update that does');
+    assert.equal(judge(served(next), { current: next, nodeVersion: '24.11.0' }).kind, 'current');
   });
 
   it('is judged against the running version with the same table when read back from the cache', () => {

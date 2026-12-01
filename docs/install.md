@@ -36,7 +36,14 @@ bulbboard setup --dry-run
 bulbboard setup
 ```
 
-node-pty, the terminal library, comes prebuilt. If your npm prefix is not writable by your user (a system Node in `/usr`), the
+With a version manager (nvm, fnm, Volta, asdf), switch to Node 24.3 or newer before `npm install -g`
+and `bulbboard setup`: the global install needs it, while your default Node may stay older. Setup records
+the `node` it ran with, and the login item and the status line use that one
+([Node from nvm or fnm](#node-from-nvm-or-fnm-or-a-moved-clone)).
+
+node-pty, the terminal library, comes prebuilt. npm 11 may print a warning about `allowScripts` and `node-pty`
+on a global install. That is expected, and setup fixes what it would have done: it makes node-pty's helper
+executable (again at every start). If your npm prefix is not writable by your user (a system Node in `/usr`), the
 page cannot update Bulbboard for you and gives the `sudo` command to run yourself; a Node of your own
 (nvm, fnm, or a prefix in your home) avoids that.
 

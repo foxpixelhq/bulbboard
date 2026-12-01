@@ -211,12 +211,13 @@ Background sessions belong to Claude Code: stop the ones you want gone on the pa
 - **It never answers a permission prompt** and never merges a pull request for you.
 - **It drives Claude Code only.** Codex, OpenCode and other agents are planned, not supported yet.
 - **One person, one machine.** No remote access and no sync between computers.
-- **macOS only.** Linux, WSL and Windows are not supported.
+- **macOS only.** Linux, WSL and Windows are not supported to run it. Linux is for CI and contributors
+  ([CONTRIBUTING.md](CONTRIBUTING.md)).
 - **It depends on Claude Code's output,** which can change in any update; the checkup says when.
 - **The Mac app is built on your machine** and is not notarised, so you cannot hand it to someone else.
 
-Bulbboard is young and its versions are `0.x`: settings and commands can still change, and
-[CHANGELOG.md](CHANGELOG.md) says what did.
+Versions follow [semantic versioning](https://semver.org/), and 1.0.0 is the first public release.
+[CHANGELOG.md](CHANGELOG.md) says what changed in each one.
 
 ## Documentation
 
