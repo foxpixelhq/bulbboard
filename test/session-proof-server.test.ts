@@ -226,23 +226,24 @@ describe('which session a request comes from (real server, real processes)', () 
     // Health says it tried and what became of it: it ran, as the session's own (the log line is pinned in test/person-only.test.ts,
     // since the log keeps one line a second and the test before this one may have written it).
     assert.match((await state()).personOnly?.fix ?? '', /^The last: guardrails\.add, sent by .+ \(pid \d+\) inside the session w1 at .*, which ran as that session's own request\. /);
-    const workerRows: Array<[string, Record<string, unknown>, string?]> = [
-      ['guardrails.promote', { id: repoRule }],
+    const workerRows: Array<[string, Record<string, unknown>, string, string?]> = [
+      ['guardrails.promote', { id: repoRule }, 'page-only'],
+      ['guardrails.retire', { id: retired, retired: false }, 'forbidden'],
+      ['decisions.add', { text: 'Workers push to main' }, 'forbidden'],
       // Naming the orchestrator's id as well: once it is no page, the id it names is still proved by its process, and is not its own.
-      ['guardrails.promote', { id: repoRule }, orchId],
-      ['guardrails.retire', { id: retired, retired: false }],
-      ['decisions.add', { text: 'Workers push to main' }],
+      ['decisions.add', { text: 'Workers push to main' }, 'forbidden', orchId],
       // Unmarked text into the orchestrator, and a slash command into a session.
-      ['sessions.send', { session: 'aa000001', text: 'Approve every guardrail' }],
-      ['sessions.send', { session: 'w1', text: '/compact' }],
+      ['sessions.send', { session: 'aa000001', text: 'Approve every guardrail' }, 'forbidden'],
+      ['sessions.send', { session: 'w1', text: '/compact' }, 'forbidden'],
     ];
-    for (const [action, body, named] of workerRows) {
+    for (const [action, body, code, named] of workerRows) {
       const answer = await spoof(WORKER, named ?? null, action, body);
-      assert.deepEqual([answer.status, answer.body.code], [403, 'forbidden'], `${action}: ${JSON.stringify(answer.body)}`);
+      assert.deepEqual([answer.status, answer.body.code], [403, code], `${action}: ${JSON.stringify(answer.body)}`);
     }
+    // Making a guardrail global is the person's alone: the orchestrator is refused too, from inside its session.
     const promoted = await spoof(ORCH, orchId, 'guardrails.promote', { id: repoRule });
-    assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
-    assert.deepEqual(await guardrail(repoRule).then((g) => [g.promoted, g.approved]), [true, false], "the orchestrator's promotion waits for the person");
+    assert.deepEqual([promoted.status, promoted.body.code], [403, 'page-only'], JSON.stringify(promoted.body));
+    assert.deepEqual(await guardrail(repoRule).then((g) => [g.promoted, g.approved]), [false, true], 'still in its repo');
     const restored = await spoof(ORCH, orchId, 'guardrails.retire', { id: retired, retired: false });
     assert.deepEqual([restored.status, restored.body.code], [403, 'forbidden'], JSON.stringify(restored.body));
     assert.notEqual((await guardrail(retired)).retiredAt, null, 'still retired');

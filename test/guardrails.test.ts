@@ -84,23 +84,23 @@ describe('promoting and demoting a repo guardrail', () => {
   it('promote makes it global: in the imported file, out of the repo block, flag cleared', async () => {
     const { files, guardrails } = await store();
     const added = (await guardrails.add({ ...repoGuardrail('Add money with the Money helpers'), global: true })) as Guardrail;
-    const promoted = (await guardrails.promote(added.id, 'Ada', true)) as Guardrail;
+    const promoted = (await guardrails.promote(added.id, 'Ada')) as Guardrail;
     assert.equal(promoted.promoted, true);
     assert.equal(promoted.proposedGlobal, false);
     assert.match(files.get(MD)!, /Money helpers/);
     assert.equal(repoGuardrailsBlock(guardrails.list(), 'payments-api', 'Ada'), null, 'the global file has it now');
   });
 
-  it('promote from outside the page takes the approval back, so the person decides again; from the page it keeps it', async () => {
+  it('promote (the person’s, on the page) keeps an approved one approved; a proposal stays one, global now, until approved', async () => {
     const { files, guardrails } = await store();
-    const a = (await guardrails.add(repoGuardrail('Add money with the Money helpers'))) as Guardrail;
+    const a = (await guardrails.add(repoGuardrail('Add money with the Money helpers', { approved: false, by: 'a session' }))) as Guardrail;
     const b = (await guardrails.add(repoGuardrail('Keep migrations small and reversible'))) as Guardrail;
-    const byOrchestrator = (await guardrails.promote(a.id, 'the orchestrator', false)) as Guardrail;
-    assert.deepEqual([byOrchestrator.promoted, byOrchestrator.approved, byOrchestrator.promotedBy], [true, false, 'the orchestrator']);
+    const proposal = (await guardrails.promote(a.id, 'Ada')) as Guardrail;
+    assert.deepEqual([proposal.promoted, proposal.approved, proposal.promotedBy], [true, false, 'Ada']);
     assert.doesNotMatch(files.get(MD)!, /Money helpers/, 'not in any session until the person approves');
-    assert.deepEqual(guardrails.proposed().map((l) => l.id), [a.id], 'it waits on the page again');
-    const byPerson = (await guardrails.promote(b.id, 'Ada', true)) as Guardrail;
-    assert.deepEqual([byPerson.promoted, byPerson.approved, byPerson.promotedBy], [true, true, 'Ada']);
+    assert.deepEqual(guardrails.proposed().map((l) => l.id), [a.id], 'it waits on the page');
+    const approved = (await guardrails.promote(b.id, 'Ada')) as Guardrail;
+    assert.deepEqual([approved.promoted, approved.approved, approved.promotedBy], [true, true, 'Ada']);
     assert.match(files.get(MD)!, /migrations small/);
     await guardrails.approve(a.id);
     assert.match(files.get(MD)!, /Money helpers/, 'in once the person approves');
@@ -109,14 +109,14 @@ describe('promoting and demoting a repo guardrail', () => {
   it('demote forgets who promoted it', async () => {
     const { guardrails } = await store();
     const a = (await guardrails.add(repoGuardrail('Add money with the Money helpers'))) as Guardrail;
-    await guardrails.promote(a.id, 'the orchestrator', false);
+    await guardrails.promote(a.id, 'Ada');
     assert.equal(((await guardrails.demote(a.id)) as Guardrail).promotedBy, null);
   });
 
   it('demote takes it back to its repo, and the global file loses it', async () => {
     const { files, guardrails } = await store();
     const added = (await guardrails.add(repoGuardrail('Add money with the Money helpers'))) as Guardrail;
-    await guardrails.promote(added.id, 'Ada', true);
+    await guardrails.promote(added.id, 'Ada');
     const demoted = (await guardrails.demote(added.id)) as Guardrail;
     assert.equal(demoted.promoted, false);
     assert.doesNotMatch(files.get(MD)!, /Money helpers/);
@@ -127,12 +127,12 @@ describe('promoting and demoting a repo guardrail', () => {
     const { guardrails } = await store();
     const everywhere = (await guardrails.add(repoGuardrail('Run the tests first', { repo: null }))) as Guardrail;
     const mine = (await guardrails.add(repoGuardrail('Add money with the Money helpers'))) as Guardrail;
-    assert.match((await guardrails.promote(everywhere.id, 'Ada', true) as { error: string }).error, /already global/);
+    assert.match((await guardrails.promote(everywhere.id, 'Ada') as { error: string }).error, /already global/);
     assert.match((await guardrails.demote(everywhere.id) as { error: string }).error, /no repo/);
-    assert.match((await guardrails.promote('ffffffff', 'Ada', true) as { error: string }).error, /No guardrail has that id/);
+    assert.match((await guardrails.promote('ffffffff', 'Ada') as { error: string }).error, /No guardrail has that id/);
     assert.match((await guardrails.demote(mine.id) as { error: string }).error, /already only in payments-api/);
-    await guardrails.promote(mine.id, 'Ada', true);
-    assert.match((await guardrails.promote(mine.id, 'Ada', true) as { error: string }).error, /already global/);
+    await guardrails.promote(mine.id, 'Ada');
+    assert.match((await guardrails.promote(mine.id, 'Ada') as { error: string }).error, /already global/);
   });
 
   it('keeps the tier, the flag and the count across a restart', async (t) => {
@@ -140,7 +140,7 @@ describe('promoting and demoting a repo guardrail', () => {
     const file = path.join(dir, 'guardrails.json');
     const first = await GuardrailStore.load(file, path.join(dir, 'guardrails.md'));
     const promoted = (await first.add(repoGuardrail('Add money with the Money helpers'))) as Guardrail;
-    await first.promote(promoted.id, 'Ada', true);
+    await first.promote(promoted.id, 'Ada');
     const proposed = (await first.add({ ...repoGuardrail('Keep migrations small'), global: true })) as Guardrail;
     const again = await GuardrailStore.load(file, path.join(dir, 'guardrails.md'));
     assert.equal(again.list().find((l) => l.id === promoted.id)?.promoted, true);
@@ -187,10 +187,10 @@ describe('the global cap', () => {
   it('refuses a promotion and a restore at the cap, never a demotion', async () => {
     const { guardrails } = await fullStore();
     const mine = (await guardrails.add(repoGuardrail('Only for this repo, other words'))) as Guardrail;
-    assert.match(((await guardrails.promote(mine.id, 'Ada', true)) as { error: string }).error, /already 20 global guardrails/);
+    assert.match(((await guardrails.promote(mine.id, 'Ada')) as { error: string }).error, /already 20 global guardrails/);
     const global = guardrails.list()[0]!;
     await guardrails.setRetired(global.id, true);
-    assert.ok(!('error' in (await guardrails.promote(mine.id, 'Ada', true))), 'room again after a retire');
+    assert.ok(!('error' in (await guardrails.promote(mine.id, 'Ada'))), 'room again after a retire');
     assert.equal(await guardrails.setRetired(global.id, false), false, 'the restore does not fit: the list is full again');
     assert.ok(!('error' in (await guardrails.demote(mine.id))));
     assert.equal(await guardrails.setRetired(global.id, false), true, 'room again after the demotion');
@@ -276,18 +276,18 @@ describe('a guardrail from the orchestrator', () => {
     const promoted = (await first.add(orchestrator('Keep migrations small and reversible'))) as Guardrail;
     const live = (await first.add(orchestrator('Name every branch after its task'))) as Guardrail;
     await first.approve(kept.id);
-    await first.promote(promoted.id, 'the orchestrator', false);
+    await first.promote(promoted.id, 'Ada');
     const again = await GuardrailStore.load(file, path.join(dir, 'guardrails.md'));
     const of = (id: string) => again.list().find((l) => l.id === id)!;
     assert.deepEqual([of(kept.id).approved, of(kept.id).autoActive], [true, false], 'approved: active on the person’s word');
-    assert.deepEqual([of(promoted.id).approved, of(promoted.id).autoActive], [false, false], 'global needs the person');
+    assert.deepEqual([of(promoted.id).approved, of(promoted.id).autoActive], [true, false], 'made global by the person: their approval');
     assert.deepEqual([of(live.id).autoActive, of(live.id).autoActivatedAt], [true, live.autoActivatedAt]);
     assert.equal(again.autoActivatedToday('payments-api'), 3, 'every one still counts for its day');
     assert.equal(await again.undoAutoActive(kept.id), null, 'no Undo once approved');
     // A rollback: a build that reads only `approved` sees the orchestrator's rule as a proposal, never as the person's.
     const onDisk = (JSON.parse(readFileSync(file, 'utf8')) as Array<Record<string, unknown>>).find((l) => l.id === live.id)!;
     assert.deepEqual([onDisk.approved, onDisk.retiredAt], [false, null], 'stored as waiting for approval');
-    const byPerson = (await again.promote(live.id, 'Ada', true)) as Guardrail;
+    const byPerson = (await again.promote(live.id, 'Ada')) as Guardrail;
     assert.deepEqual([byPerson.approved, byPerson.autoActive], [true, false], 'the person’s own promotion is their approval');
   });
 

@@ -287,7 +287,7 @@ up its parents; the session's process is the `pid` `claude agents --json` gives 
 session makes runs under that process (the Bash tool's shell is its child, and so is every hook it runs),
 so the session's own calls pass, and a worker that reads the orchestrator's id from the session list and
 sends it is refused as the orchestrator: its process runs under its own claude process, not under the
-orchestrator's. Bulbboard goes by the proved session for a few things: only the orchestrator retires guardrails and changes their tier and makes a repo guardrail active without your tap (see "Guardrails, by who may make them active" below), only the orchestrator (and the page) writes
+orchestrator's. Bulbboard goes by the proved session for a few things: only the orchestrator retires guardrails, takes a global repo guardrail back to its repo and makes a repo guardrail active without your tap (see "Guardrails, by who may make them active" below), only the orchestrator (and the page) writes
 or retires a decision of the register (`decisions.add`, `decisions.retire`: a worker or a CLI call outside any session is
 refused, as for `tasks accept`; correcting a text, pinning, Retire all unpinned and its Undo are page-only, and a pinned decision
 is neither retired nor replaced by the orchestrator, so no one but you drops a standing order you pinned), only the orchestrator (and the page) reads the anchor
@@ -361,10 +361,10 @@ under no session (above), which such a program, started outside every session, c
 active is a tier of its own (`src/actions/guardrails.ts`, `src/guardrails.ts`):
 
 - **Global** (no repo, or a repo guardrail promoted): it goes into every new session through the file
-  `~/.claude/CLAUDE.md` imports. Only you make one active, with a tap on the page: approving one, promoting one
-  from the page, restoring a retired one and Accept all are page-only, Accept all leaves the global ones to be
-  approved one by one, and a promotion by the orchestrator takes the approval back, so it waits for you again. A
-  global guardrail the orchestrator adds waits for you too. The orchestrator may retire a guardrail, never bring
+  `~/.claude/CLAUDE.md` imports. Only you make one active, with a tap on the page: approving one, making a repo
+  guardrail global (`guardrails.promote`), restoring a retired one and Accept all are page-only, and Accept all
+  leaves the global ones to be approved one by one. A session, the orchestrator included, only asks for global
+  with `--global`, and a global guardrail the orchestrator adds waits for you too. The orchestrator may retire a guardrail, never bring
   one back: a restore from outside the page is refused, for every tier.
 - **A repo's, from the orchestrator**: active at once, in the fenced block every new worker of that repo gets
   after its brief, marked `[added by the orchestrator]` there, at most 3 per repo in 24 hours

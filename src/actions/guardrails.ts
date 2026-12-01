@@ -10,17 +10,8 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
   const { callerName, taskAuthor, Operator } = helpers(ctx);
   // The orchestrator by its proved session's folder (taskAuthor), never by a name: a session's name is its own to choose.
   const isTheOrchestrator = (caller: Parameters<typeof callerName>[0]) => taskAuthor(caller)?.kind === 'orchestrator';
-  async function changeTier(body: Record<string, unknown>, caller: Parameters<typeof callerName>[0], up: boolean) {
-    if (!caller.fromPage && !isTheOrchestrator(caller)) {
-      return refuse('forbidden', `Only ${settings.operator()} or the orchestrator can change a guardrail's tier.`);
-    }
-    const changed = await (up ? guardrails.promote(String(body.id ?? ''), caller.fromPage ? settings.operator() : callerName(caller), caller.fromPage) : guardrails.demote(String(body.id ?? '')));
-    if ('error' in changed) return refuse(changed.error === 'No guardrail has that id.' ? 'not-found' : 'invalid', changed.error);
-    return respond({
-      ok: true,
-      message: up ? `Guardrail ${changed.id} is global now.${changed.approved ? ' Every new session gets it.' : ` It waits for ${settings.operator()} to approve it on the Bulbboard page; until then it is in no session.`}` : `Guardrail ${changed.id} is back in ${changed.repo}: only its workers get it.`,
-    });
-  }
+  /** The answer to a promotion or a demotion that the store refused. */
+  const tierRefusal = (error: string) => refuse(error === 'No guardrail has that id.' ? 'not-found' : 'invalid', error);
 
   return {
     /**
@@ -68,7 +59,7 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
             message:
               `Guardrail ${added.id} is active in ${added.repo} now: new workers there start with it. ` +
               `${Operator()} sees it on the Bulbboard page with who added it and when, and can undo it. ` +
-              `${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours.${added.proposedGlobal ? ` Global needs ${settings.operator()}'s approval: promote it to ask.` : ''}`,
+              `${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours.${added.proposedGlobal ? ` Global is ${settings.operator()}'s to make, on the Bulbboard page: it is proposed there.` : ''}`,
             id: added.id,
           });
         }
@@ -76,7 +67,7 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
         const head = capped
           ? `Guardrail ${added.id} proposed: you made ${MAX_AUTO_PER_DAY} guardrails active in ${added.repo} in the last 24 hours, so this one waits.`
           : added.proposedGlobal
-            ? `Guardrail ${added.id} proposed as global. It stays in ${added.repo} until the orchestrator promotes it.`
+            ? `Guardrail ${added.id} proposed as global. It stays in ${added.repo} until ${settings.operator()} makes it global on the Bulbboard page.`
             : `Guardrail ${added.id} proposed.`;
         return respond({
           ok: true,
@@ -104,9 +95,29 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
         return respond({ ok: true, message: `Undone. New workers in ${undone.repo} no longer start with it.`, data: { ids: [undone.id] } });
       },
     },
-    /** Promote a repo guardrail to global, or take it back to its repo: the orchestrator and the person only. */
-    'guardrails.promote': { run: (body, caller) => changeTier(body, caller, true) },
-    'guardrails.demote': { run: (body, caller) => changeTier(body, caller, false) },
+    /**
+     * Make a repo guardrail global: it reaches every new session, so it is the person's tap on the page alone, as an
+     * approval is. A session, the orchestrator included, asks with `guardrail --global`.
+     */
+    'guardrails.promote': {
+      pageOnly: 'make a guardrail global',
+      run: async (body) => {
+        const changed = await guardrails.promote(String(body.id ?? ''), settings.operator());
+        if ('error' in changed) return tierRefusal(changed.error);
+        return respond({ ok: true, message: `Guardrail ${changed.id} is global now.${changed.approved ? ' Every new session gets it.' : ` It waits for ${settings.operator()} to approve it; until then it is in no session.`}` });
+      },
+    },
+    /** Take a global repo guardrail back to its repo, which narrows who gets it: the orchestrator and the person only. */
+    'guardrails.demote': {
+      run: async (body, caller) => {
+        if (!caller.fromPage && !isTheOrchestrator(caller)) {
+          return refuse('forbidden', `Only ${settings.operator()} or the orchestrator can take a guardrail back to its repo.`);
+        }
+        const changed = await guardrails.demote(String(body.id ?? ''));
+        if ('error' in changed) return tierRefusal(changed.error);
+        return respond({ ok: true, message: `Guardrail ${changed.id} is back in ${changed.repo}: only its workers get it.` });
+      },
+    },
     'guardrails.retire': {
       run: async (body, caller) => {
         if (!caller.fromPage && !isTheOrchestrator(caller)) {

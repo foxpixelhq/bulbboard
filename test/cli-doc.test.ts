@@ -17,7 +17,7 @@ export interface UsageVerb {
 
 /**
  * The commands of the usage text. A command is a line indented by exactly two spaces; options (six spaces)
- * and continued descriptions (more) are not. `guardrails [retire|promote|demote <id>]` takes three second words,
+ * and continued descriptions (more) are not. `guardrails [retire|demote <id>]` takes two second words,
  * `tasks [--all]` and `send <session>` none.
  */
 export function usageVerbs(usage: string): UsageVerb[] {
@@ -83,7 +83,7 @@ describe('docs/cli.md describes every command of bulbboard help', () => {
     }
     assert.ok(names.length >= 35, `found ${names.length} commands`);
     assert.deepEqual(verbs.find((v) => v.verb === 'token')?.subverbs, ['rotate']);
-    assert.deepEqual(verbs.find((v) => v.verb === 'guardrails')?.subverbs, ['retire', 'promote', 'demote']);
+    assert.deepEqual(verbs.find((v) => v.verb === 'guardrails')?.subverbs, ['retire', 'demote'], 'promote is the page’s alone, never offered');
     assert.deepEqual(verbs.find((v) => v.verb === 'send')?.subverbs, []);
     assert.ok(verbs.find((v) => v.verb === 'tasks')!.subverbs.includes('ack'));
   });

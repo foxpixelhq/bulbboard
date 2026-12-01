@@ -237,10 +237,11 @@ each session); a failure to start `caffeinate` is also written to the server log
   page and `bulbboard guardrails` name the guardrail to retire (the one that came back the fewest times, then the
   oldest) and never retire anything themselves. A **repo** guardrail (`--repo`) names a repo Bulbboard has scanned, by its name or folder name (a full path is saved under the name); a name no repo has is refused with the closest known ones, since a guardrail for it would reach no worker. The Inbox's form has a Repo field for the same (All repos is a global guardrail). A repo guardrail stays out of that file: a worker
   started with a task in that repo gets the repo's approved guardrails after the worker brief, as rules to follow, in one fenced block
-  of at most ten, never in a review. A session you open yourself in that repo does not get them; promote the
-  guardrail to make it global. The orchestrator or you promote (`bulbboard guardrails promote <id>`) and demote;
-  the Inbox shows each guardrail's tier and changes it. A session can only ask with `--global`: the guardrail stays
-  in its repo until it is promoted. A new guardrail whose rule has most of its words in common with one already
+  of at most ten, never in a review. A session you open yourself in that repo does not get them; make the
+  guardrail global for that, with Make global in the Inbox, which only you can do. You or the orchestrator take a
+  global one back to its repo (`bulbboard guardrails demote <id>`); the Inbox shows each guardrail's tier and changes
+  it. A session, the orchestrator included, can only ask with `--global`: the guardrail stays in its repo until you
+  make it global. A new guardrail whose rule has most of its words in common with one already
   there (a share of 0.6 of the words either has, ignoring order, punctuation and filler) adds to that guardrail's
   "came back" count instead of a duplicate. The file reaches every new session, so a session can only propose
   a guardrail and you approve it on the page; a guardrail with `@` is refused, since `@path` in CLAUDE.md imports a

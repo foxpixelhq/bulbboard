@@ -28,8 +28,8 @@ bulbboard handoff --ready <summary>        the orchestrator only, after writing 
                                              takes over, then this session stops
 bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global]   R is a scanned repo (its name or folder name); any other
                                              name is refused with the closest known ones, instead of saved for nobody
-bulbboard guardrails [retire|promote|demote <id>]   the active guardrails with their tier, or retire one, make a repo
-                                             guardrail global (promote) or take it back to its repo (demote)
+bulbboard guardrails [retire|demote <id>]   the active guardrails with their tier, or retire one, or take a global
+                                             repo guardrail back to its repo (demote); only you make one global, on the page
 bulbboard findings status <file> <new|proposed|accepted|done|dropped>   move a finding of the findings folder to a status;
                                              the orchestrator closes the ones it has triaged (done, dropped)
 bulbboard decision <text> [--quote <your words> | --reply <your reply> --shown <its words>] [--repo R] [--replaces <id>]
@@ -311,7 +311,8 @@ same command.
 | Approve a guardrail, or undo one the orchestrator made active | yes | no |
 | Retire a guardrail | yes | the orchestrator only |
 | Restore a retired guardrail | yes | no |
-| Make a repo guardrail global, or take it back to its repo | yes | the orchestrator only; a session can only ask with `--global` |
+| Make a repo guardrail global | yes | no; a session, the orchestrator included, asks with `--global` |
+| Take a global repo guardrail back to its repo | yes | the orchestrator only |
 | Record or retire a decision (`decision`, `decisions retire`) | yes | the orchestrator only; a worker, or the CLI outside any session, is refused |
 | Correct a decision's text | yes | no |
 | Pin or unpin a decision, Retire all unpinned, Undo it | yes | no |
