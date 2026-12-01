@@ -10,6 +10,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 ### Added
 
 - `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
+- `server.log` no longer grows without end: a start with a log over 5 MB keeps it as `server.log.1` and begins a
+  new one. A rejection or an exception nothing caught ends the server with its reason and a time in the log.
 - Setup notices a `~/.claude/findings` folder that another tool filled, says how many files it holds, and asks
   whether to adopt it or to use a folder of Bulbboard's own (`--yes` takes the own folder and says so;
   `--adopt-findings` adopts). A finding with the status `ticketed`, as other tools write it, is read and counts

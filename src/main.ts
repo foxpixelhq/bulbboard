@@ -119,6 +119,10 @@ import { INBOX_PATH, type NotificationsSeen, seenAfter } from './appChannel.ts';
 import { AppWatch } from './macApp.ts';
 import { childEnv } from './sessionEnv.ts';
 import { clearWait, readWaits } from './waits.ts';
+import { LOG_CAP_BYTES, installCrashHandlers, log, trimLog } from './log.ts';
+
+// A rejection or an exception nothing caught ends the server with its reason and a time in server.log.
+installCrashHandlers();
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The CLI file the orchestrator's SessionStart hook runs, and the settings that carry the hook (src/anchorHook.ts). */
@@ -133,6 +137,9 @@ const home = homedir();
  */
 const dataDir = appDirChoice();
 const paths = appPathsIn(dataDir.dir);
+// Before anything else is said: a server.log over its cap is kept aside as server.log.1 and starts again (src/log.ts).
+const trimmedLog = await trimLog(path.join(paths.dir, 'server.log'));
+if (trimmedLog !== null) log('server', `server.log was ${trimmedLog} bytes, over the ${LOG_CAP_BYTES} it may have: kept as server.log.1, and this is a new one.`);
 /** The law-research sandbox on the installed Claude Code: proved once by itself on each new version, before its first round. */
 const lawSandbox = new SandboxProof({ file: paths.lawProof, version: () => installedClaudeVersion(run), check: () => runLawCheck({ run }) });
 /** Opening the page, notifications and start at login on this operating system (src/platform/). */
