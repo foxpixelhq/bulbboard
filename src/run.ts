@@ -6,6 +6,8 @@ export interface RunOptions {
   cwd?: string;
   timeoutMs: number;
   env?: Record<string, string>;
+  /** true: `env` is the whole environment of the child, not what is added to ours (src/sessionEnv.ts). */
+  replaceEnv?: boolean;
 }
 
 export interface RunResult {
@@ -53,7 +55,7 @@ export const run: Runner = (command, args, options) =>
 
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: childEnv(process.env, options.env),
+      env: options.replaceEnv ? { ...options.env } : childEnv(process.env, options.env),
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

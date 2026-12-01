@@ -202,6 +202,13 @@ describe('test:diff runs what it chose 3 times in a row and 3 times in parallel'
       let gate = '';
       assert.equal(await main(['--once', 'test/skippy.test.ts'], { root, logDir, write: (t) => (gate += t) }), 1, gate);
       assert.match(gate, /1 skipped: a gate run needs every test to run/);
+      // A skip that test/allowed-skips.json allows on this OS passes (a macOS-only page test on Linux), as in npm test; on another OS, or by another name, it does not.
+      const listed = [{ name: 'later', os: 'linux', reason: 'later is macOS only' }];
+      for (const [os, allowedSkips, passes] of [['linux', listed, true], ['darwin', listed, false], ['linux', [{ ...listed[0]!, name: 'other' }], false]] as const) {
+        let out = '';
+        assert.equal(await main(['--once', 'test/skippy.test.ts'], { root, logDir, allowedSkips: [...allowedSkips], os, write: (t) => (out += t) }), passes ? 0 : 1, `${os} ${allowedSkips[0]!.name}: ${out}`);
+        assert.equal(/needs every test to run/.test(out), !passes, `${os} ${allowedSkips[0]!.name}`);
+      }
     } finally {
       if (before === undefined) delete process.env.CI;
       else process.env.CI = before;

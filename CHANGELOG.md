@@ -17,19 +17,23 @@ only) did not always do.
 - `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
 - Setup notices a `~/.claude/findings` folder that another tool filled, says how many files it holds, and asks
   whether to adopt it or to use a folder of Bulbboard's own (`--yes` takes the own folder and says so;
-  `--adopt-findings` adopts).
+  `--adopt-findings` adopts). A finding with the status `ticketed`, as other tools write it, is read and counts
+  as closed instead of being listed as invalid.
 
 ### Changed
 
-- Works right after install: setup ends by opening the page once the server answers (in a terminal only, never
-  with `--dry-run`), and the first visit shows the setup guide and then the tour.
-- The `bulbboard` command in `~/.local/bin` runs the Node setup recorded, so an older default Node from nvm or
-  fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
-- The published package says `"os": ["darwin"]`: `npm install -g bulbboard` refuses another system, and the
-  installed command stops there with a message (Linux is for CI and contributors working from a clone).
-- A finding with the status `ticketed`, as other tools write it, counts as closed instead of being listed as invalid.
-- The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1, and the docs match the
-  app: `start --task`, `anchor --protect`, the default of `waiting-on --for`.
+- The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1 (1.0.0 is installed
+  from source), and docs/cli.md names `start --task`, `anchor --protect` and the default of `waiting-on --for`.
+  Tests now check every `--flag` of `bulbboard help` against the docs and the images the README embeds in HTML.
+- Setup ends by opening the page once the server it started answers (only in a terminal; never with `--dry-run`,
+  or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
+  guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
+  before this release that never saved the guide's progress shows the guide once after the update.
+- The published package says `"os": ["darwin"]`, so `npm install -g bulbboard` refuses another system, and the
+  installed `bulbboard` command stops there with a message too (Linux is for CI and contributors, who work from
+  a clone, which is neither refused by npm nor stopped).
+- The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
+  default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
 - CI runs on clean macOS runners (page tests once, visual tests in shards); a pull request gets a fast gate on
   Ubuntu, and the full run is nightly, on a release tag and on demand.
 
@@ -44,20 +48,27 @@ only) did not always do.
 - A worker's command that runs node by its full path (nodejs.org, nvm, fnm, asdf, a CI runner) is no longer
   refused as "a script Bulbboard cannot read".
 - Setup no longer adds a second findings line to `~/.claude/CLAUDE.md` when it already has a rule about
-  `/park-finding` or a findings inbox.
-- `server.log` no longer grows without end: a start with a log over 5 MB keeps it as `server.log.1`. A rejection
-  or an exception nothing caught ends the server with its reason and a time in the log.
+  `/park-finding` or a findings inbox: yours is kept, and setup says so.
+- `server.log` no longer grows without end: a start with a log over 5 MB, and a server that runs on, checking every
+  6 hours, keeps it as `server.log.1` (private, like the log) and begins a new one. A rejection or an exception
+  nothing caught ends the server with its reason and a time in the log; a rejection that is not an Error is
+  named by its type and a short summary, not by its values.
 
 ### Security
 
 - A request that carries the page's Origin counts as you only when its sender runs outside every Claude Code
-  session; from inside a session it gets that session's own rights (a guardrail it adds waits for your approval,
-  a decision it records waits for your Confirm).
-- Only you make a repo guardrail global, with Make global on the page: `bulbboard guardrails promote` is refused
-  and gone from the help.
-- The background `npm outdated` asks the registry your own npm uses, not the `registry` a scanned repo's `.npmrc`
-  names, and runs no install scripts. Before, such a `.npmrc` could send a token read from your environment to a
-  host of its choice. Scoped registries and proxy settings in it are not covered yet.
+  session, for every action, not only the page-only ones: from inside a session it gets that session's own
+  rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
+- Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
+  (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
+- The background `npm outdated` asks the registry your own npm uses outside any repo (found once per start, a private
+  one included; the log says when it could not be read), not the `registry` that the `.npmrc` of a scanned repo
+  names, and runs no install scripts and no git program of the repo's choosing. It runs with a small environment
+  of its own (PATH, HOME and its settings), so a repo's `.npmrc` cannot send a variable of the server's, such as a
+  token from your shell profile, to a host of its choice, through a scoped registry or any other way. A private
+  registry whose token your own `~/.npmrc` takes from an environment variable (`${NPM_TOKEN}`) shows an npm error
+  in Repos instead of results; a literal token in `~/.npmrc` works. Proxy settings in a scanned repo's `.npmrc`
+  are not covered yet.
 
 ## [1.0.0] - 2026-11-30
 

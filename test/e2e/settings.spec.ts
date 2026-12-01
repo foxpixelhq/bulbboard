@@ -432,6 +432,8 @@ const LAUNCHCTL = '#!/bin/sh\necho "$@" >> "$HOME/launchctl.log"\n';
 const plist = (home: string) => path.join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT_LABEL}.plist`);
 
 ownServerTest.describe('Start at login on the real server, in the app', () => {
+  // A LaunchAgent plist and launchctl: macOS. On Linux it is a systemd unit (test/platform-linux.test.ts). On test/allowed-skips.json for linux.
+  ownServerTest.skip(process.platform !== 'darwin', 'the LaunchAgent file and launchctl are macOS only');
   ownServerTest.use({ homeFiles: { of: () => ({ [`Library/LaunchAgents/${LAUNCH_AGENT_LABEL}.plist`]: '<plist version="1.0"><dict/></plist>\n', 'bin/launchctl': LAUNCHCTL }) } });
 
   ownServerTest('the switch removes and writes the LaunchAgent file and tells the app each time, Quit goes to the app alone, and launchctl is left alone: the status, the file, the state, the app’s messages and the group', async ({ app, server }) => {
