@@ -8,7 +8,7 @@ import { HiddenRepos } from '../src/hidden.ts';
 import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmRegistry } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
-import { scratch } from './helpers.ts';
+import { scratch, withoutCompileCache } from './helpers.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 
@@ -141,7 +141,7 @@ describe('PackageChecker', () => {
     mkdirSync(home);
     writeFileSync(path.join(home, '.npmrc'), `registry=${ours}\n//${ours.slice('http://'.length)}:_authToken=person-token\n`);
     // Its own user config, whatever the machine's environment says about where that is (the test runs set it).
-    const atHome: Runner = (command, args, options) => realRun(command, args, { ...options, env: { ...options.env, HOME: home, npm_config_userconfig: path.join(home, '.npmrc') } });
+    const atHome: Runner = withoutCompileCache((command, args, options) => realRun(command, args, { ...options, env: { ...options.env, HOME: home, npm_config_userconfig: path.join(home, '.npmrc') } }));
     const real = new PackageChecker({ run: atHome, cacheFile: path.join(dir, 'packages.json'), concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000, registry: () => ownNpmRegistry(atHome, home) });
     real.ensureFresh([repo(repoDir)]);
     await real.idle();

@@ -10,7 +10,10 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import { type RunResult, type Runner, run } from '../src/run.ts';
 import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokePlan, youngDependencies } from '../scripts/package.ts';
-import { scratch } from './helpers.ts';
+import { scratch, withoutCompileCache } from './helpers.ts';
+
+/** The real runner, for the tests that run the real npm without leaving a compile cache in the temp folder. */
+const npmRun = withoutCompileCache(run);
 
 const REPO = path.join(import.meta.dirname, '..');
 const KB = 1024;
@@ -158,7 +161,7 @@ describe('npm run package: the published package is for macOS only', () => {
 
   it('adds "os": ["darwin"] to the tarball’s package.json and nothing else, and reports the tarball that is left: its files, sizes, integrity and shasum, as npm pack reports them', async (t) => {
     const tarball = tarballOf(t);
-    const out = await restrictToMac(tarball, run);
+    const out = await restrictToMac(tarball, npmRun);
     assert.equal(typeof out, 'object', String(out));
     const info = out as PackInfo;
     const root = unpack(t, tarball);
@@ -183,8 +186,8 @@ describe('npm run package: the published package is for macOS only', () => {
     const later = new Date('2031-01-01T00:00:00Z');
     for (const file of ['package.json', 'bin/bulbboard.mjs']) utimesSync(path.join(root, file), later, later);
     execFileSync('tar', ['-czf', b, '-C', path.dirname(root), 'package']);
-    await restrictToMac(a, run);
-    await restrictToMac(b, run);
+    await restrictToMac(a, npmRun);
+    await restrictToMac(b, npmRun);
     const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
     assert.equal(sha(a), sha(b));
     const listing = execFileSync('tar', ['-tvzf', a], { encoding: 'utf8' });
@@ -194,13 +197,13 @@ describe('npm run package: the published package is for macOS only', () => {
   });
 
   it('says why when it cannot: no tarball, or a tarball without a package.json', async (t) => {
-    assert.match(String(await restrictToMac(path.join(scratch(t, 'pkg-os-none'), 'none.tgz'), run)), /could not unpack the tarball/);
+    assert.match(String(await restrictToMac(path.join(scratch(t, 'pkg-os-none'), 'none.tgz'), npmRun)), /could not unpack the tarball/);
     const dir = scratch(t, 'pkg-os-empty');
     mkdirSync(path.join(dir, 'package'));
     writeFileSync(path.join(dir, 'package', 'README.md'), 'x');
     const tarball = path.join(dir, 'x.tgz');
     execFileSync('tar', ['-czf', tarball, '-C', dir, 'package']);
-    assert.match(String(await restrictToMac(tarball, run)), /no readable package\.json/);
+    assert.match(String(await restrictToMac(tarball, npmRun)), /no readable package\.json/);
   });
 
   it('installs and runs the tarball only where it can be installed: on a Mac; elsewhere the pack and the content checks stay, and it says so', () => {
