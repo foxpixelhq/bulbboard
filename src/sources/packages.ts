@@ -26,9 +26,15 @@ export interface PackageCheckerOptions {
   now?: () => number;
   /** Repos to leave alone (the ones hidden from the page): never queued, and dropped if already waiting. */
   ignore?: (repoPath: string) => boolean;
+  /** The registry every check asks, whatever a repo's .npmrc says; a test passes one of its own. */
+  registry?: string;
 }
 
 const CACHE_VERSION = 1;
+
+/** What `npm outdated` is held to (see #check): the public registry and the system git, not what a repo's .npmrc names. */
+const NPM_REGISTRY ='https://registry.npmjs.org/';
+const NPM_GIT = '/usr/bin/git';
 
 export const NOT_INSTALLED_REASON =
   'Dependencies are not installed in this clone, so there is nothing to compare. Run npm install here to see versions.';
@@ -143,10 +149,19 @@ export class PackageChecker {
     const cause = repo ? skipCause(repo) : null;
     if (cause !== null) return { state: 'skipped', checkedAt, cause, reason: SKIP_REASON[cause] };
     const { timeoutMs } = this.#options;
+    // npm reads the .npmrc of the repo it runs in, and an environment variable named in it (`${NAME}`), so a repo
+    // could point npm at a registry of its own with a token taken from our environment. The environment wins over
+    // every .npmrc: the registry, the git program and the install scripts are fixed here.
     const result = await this.#options.run('npm', ['outdated', '--json'], {
       cwd: repoPath,
       timeoutMs,
-      env: { npm_config_update_notifier: 'false', npm_config_fund: 'false' },
+      env: {
+        npm_config_update_notifier: 'false',
+        npm_config_fund: 'false',
+        npm_config_git: NPM_GIT,
+        npm_config_registry: this.#options.registry ?? NPM_REGISTRY,
+        npm_config_ignore_scripts: 'true',
+      },
     });
     const durationMs = result.durationMs;
     // Exit code 1 means "something is outdated", not failure. npm also prints its own errors as JSON.

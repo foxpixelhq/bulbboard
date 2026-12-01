@@ -166,7 +166,7 @@ checks it against the Claude Code you have.
   `origin`. Nothing in it names you. Turn it off in Settings, **Check for updates**; **Check now** still
   works when you want it.
 - **Some checks run your own tools**, which go online as they always do: `npm outdated` in your repos
-  (outdated packages, from the registry each project uses) and `claude mcp list` (MCP health).
+  (outdated packages, from the public npm registry, not the `registry` a project's `.npmrc` names) and `claude mcp list` (MCP health).
 - **Your sessions are Claude Code's.** Every session is a normal `claude` session on your plan and counts
   toward your limits. Claude Code is Anthropic's product and has its own settings for data and telemetry.
 

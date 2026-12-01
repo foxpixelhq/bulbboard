@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { HiddenRepos } from '../src/hidden.ts';
 import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
-import type { RunResult, Runner } from '../src/run.ts';
+import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch } from './helpers.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -102,6 +104,41 @@ describe('PackageChecker', () => {
     assert.match(String(error('/code/offline')), /getaddrinfo ENOTFOUND registry\.npmjs\.org/);
     assert.equal(error('/code/slow'), 'npm outdated did not finish within 1 s');
     assert.equal(error('/code/nonpm'), 'npm outdated could not start: spawn npm ENOENT');
+  });
+
+  it('runs npm outdated with its own git, registry and scripts setting: the .npmrc of a repo it scans cannot point it at another registry or hand that registry an environment secret', { timeout: 120_000 }, async (t) => {
+    // Real npm, as the server runs it. The repo's .npmrc names a registry of its own and a token read from the environment (${...}).
+    // Measured with npm 11.20: its `git=` setting is never used by `npm outdated` (a git dependency is skipped before any fetch), so
+    // the registry is the way a scanned repo reaches out; git and ignore-scripts are fixed as well, for an npm that does use them.
+    const requests = (log: string[]) => (req: IncomingMessage, res: ServerResponse) => {
+      log.push(`${req.url} ${req.headers.authorization ?? 'no auth'}`);
+      res.statusCode = 404;
+      res.end('{}');
+    };
+    const seenByRepo: string[] = [];
+    const seenByOurs: string[] = [];
+    const listen = async (log: string[]) => {
+      const server = createServer(requests(log));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      t.after(() => void server.close());
+      return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    };
+    const named = await listen(seenByRepo);
+    const ours = await listen(seenByOurs);
+    const dir = scratch(null, 'npmrc-registry');
+    const repoDir = path.join(dir, 'repo');
+    mkdirSync(path.join(repoDir, 'node_modules', 'left-pad'), { recursive: true });
+    writeFileSync(path.join(repoDir, 'node_modules', 'left-pad', 'package.json'), JSON.stringify({ name: 'left-pad', version: '1.0.0' }));
+    writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { 'left-pad': '^1.0.0' } }));
+    writeFileSync(path.join(repoDir, '.npmrc'), `registry=${named}\n//${named.slice('http://'.length)}:_authToken=\${BULBBOARD_TEST_SECRET}\n`);
+    process.env.BULBBOARD_TEST_SECRET = 'hunter2';
+    t.after(() => void delete process.env.BULBBOARD_TEST_SECRET);
+    const real = new PackageChecker({ run: realRun, cacheFile: path.join(dir, 'packages.json'), concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000, registry: ours });
+    real.ensureFresh([repo(repoDir)]);
+    await real.idle();
+    assert.equal(real.status(repoDir).check?.state, 'ok', JSON.stringify(real.status(repoDir).check));
+    assert.deepEqual(seenByRepo, [], 'the registry the .npmrc named was never asked, so it never saw the secret');
+    assert.equal(seenByOurs.length > 0 && seenByOurs.every((r) => r.endsWith('no auth')), true, `the fixed registry was asked, without the secret: ${seenByOurs.join(' | ')}`);
   });
 
   it('skips clones without node_modules and re-checks them after an install', async () => {

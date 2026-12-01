@@ -107,7 +107,13 @@ describe('PackageChecker queue', () => {
     const packages = make();
     packages.ensureFresh([repo('/code/a')]);
     await packages.idle();
-    assert.deepEqual(calls[0]?.env, { npm_config_update_notifier: 'false', npm_config_fund: 'false' });
+    assert.deepEqual(calls[0]?.env, {
+      npm_config_update_notifier: 'false',
+      npm_config_fund: 'false',
+      npm_config_git: '/usr/bin/git',
+      npm_config_registry: 'https://registry.npmjs.org/',
+      npm_config_ignore_scripts: 'true',
+    });
   });
 });
 

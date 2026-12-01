@@ -49,6 +49,10 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
 - Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
   (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
+- The background `npm outdated` asks the public npm registry, not the `registry` that the `.npmrc` of a scanned
+  repo names, and runs no install scripts and no git program of the repo's choosing. Before, a repo's `.npmrc`
+  could name a registry and a token read from your environment (`${NAME}`) and so send that variable to a host of
+  its choice. Scoped registries (`@scope:registry`) and proxy settings in such a `.npmrc` are not covered yet.
 
 ## [1.0.0] - 2026-11-30
 
