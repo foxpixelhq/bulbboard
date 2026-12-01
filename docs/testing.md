@@ -453,9 +453,9 @@ The one exception is a skip that belongs to the OS, on the list in `test/allowed
   still fails the gate, and the same skip on another OS fails too. A todo test is never allowed.
 - The gate prints what it let pass, by name: `# Gate: skips allowed on linux by test/allowed-skips.json: 4`
   and a line each with its reason, so a skip that goes unnoticed cannot hide in `ℹ skipped 4`.
-- **On macOS the list is empty**: the gate there allows no skip at all. On Linux it holds the four tests that
-  need macOS: the real `osascript` (test/notify.test.ts), `find -flags +dataless` (test/repos.test.ts), an
-  ACL set with `chmod +a` (test/modules.test.ts) and the app for http links (test/launch.test.ts).
+- **On macOS the list is empty**: the gate there allows no skip at all. On Linux it holds the tests that
+  need macOS, each with its reason: the real `osascript`, `find -flags +dataless`, an ACL set with `chmod +a`, the
+  app for http links, heavy-run's file locks, the Mac app's build and socket. They run in the nightly full run on a Mac.
 - test/test-script.test.ts holds the list to its rules: every entry has a name, an OS and a reason, none is
   listed twice, and every name is the name of exactly one test in the suite (rename a test, or add another with
   the same name, and that test fails: the gate matches by name alone, so a second test of that name would pass
@@ -471,10 +471,11 @@ installed command tried) on both; the demo site for GitHub Pages builds on Ubunt
 is how to run the suite on Linux by hand, and what has not been run there.
 
 ```sh
+sudo apt-get install zsh                   # the login item's shell, which a test runs
 npm ci
 npm run typecheck
 npm test                                   # the unit tests, then the page tests; skips are not failures
-CI=1 npm test                              # gate mode: the four macOS-only skips are allowed, any other skip fails
+CI=1 npm test                              # gate mode: the macOS-only skips are allowed, any other skip fails
 npm run test:unit                          # only the tests that need no browser
 npx playwright install --with-deps chromium webkit    # once, for npm run test:visual
 ```

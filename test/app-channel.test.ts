@@ -173,7 +173,7 @@ describe('Health: where the Mac app’s notifications stand (Platform.appNotific
 });
 
 describe('the real server asks the app (src/main.ts, the appNotifications poller)', () => {
-  it('serves the tile while the app answers no denied and drops it once the app is closed', { timeout: 120_000 }, async () => {
+  it('serves the tile while the app answers no denied and drops it once the app is closed', { timeout: 120_000, skip: process.platform !== 'darwin' && 'macOS only: the Mac app has a socket there' }, async () => {
     const TOKEN = 'test-token-0123456789';
     // A short folder: the socket's path must fit a sockaddr_un (103 characters).
     const home = mkdtempSync(path.join(tmpdir(), 'bbs-'));

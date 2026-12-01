@@ -95,6 +95,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # The tests of the login item run its shell, zsh, which Ubuntu does not ship (a Mac has it).
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+        if: ${{ runner.os == 'Linux' }}
       - run: npm ci
       - run: npm run typecheck
       # CI is set here, so it runs in gate mode: a skipped test fails the run. None of the unit tests drives a

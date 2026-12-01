@@ -30,6 +30,41 @@
     "reason": "test/launch.test.ts: the default app for http links is read from macOS's Launch Services"
   },
   {
+    "name": "keeps the Mac awake for as long as the command runs (a PreventUserIdleSystemSleep assertion) and lets go when it ends",
+    "os": "linux",
+    "reason": "test/heavyRun.test.ts: pmset and caffeinate are macOS only"
+  },
+  {
+    "name": "the heavy-run slots a level sets",
+    "os": "linux",
+    "reason": "test/work-pace.test.ts: heavy-run locks files with O_EXLOCK, on macOS only; remove when heavy-run gets a Linux lock port"
+  },
+  {
+    "name": "the Mac app build script, mac/build-app.sh",
+    "os": "linux",
+    "reason": "test/mac-app.test.ts: the script builds the Mac app and is for macOS"
+  },
+  {
+    "name": "mac app: the notice channel",
+    "os": "linux",
+    "reason": "test/mac-notice.test.ts: compiles the Mac app with swiftc, which exists on macOS only"
+  },
+  {
+    "name": "is how npm start --open opens the page: open gets the redirect file, no command line holds the token",
+    "os": "linux",
+    "reason": "test/launch.test.ts: opens the page with macOS's /usr/bin/open and osascript, which the test fakes by path"
+  },
+  {
+    "name": "writes \"New work is paused\" to notifications.log when its limits cross the pause line, and shows it nowhere else",
+    "os": "linux",
+    "reason": "test/notify.test.ts: the server's notice goes through osascript on macOS (notify-send on Linux)"
+  },
+  {
+    "name": "serves the tile while the app answers no denied and drops it once the app is closed",
+    "os": "linux",
+    "reason": "test/app-channel.test.ts: the server asks the Mac app's socket on macOS only"
+  },
+  {
     "name": "is drawn in whole points and centred, at 1x and 2x, on a light and a dark bar",
     "os": "linux",
     "reason": "test/menubar.test.ts: draws the Mac app's lamp with AppKit, which exists on macOS only"

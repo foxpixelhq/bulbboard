@@ -225,12 +225,22 @@ describe("the comparison of Claude Code's configuration", () => {
     const silent = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 1 } });
     await silent.load();
     const cause = `git config of ${two.repo} did not answer in time`;
-    assert.deepEqual(await silent.check('w1', [two.repo]), [cause]);
-    assert.match(configTile(silent.pending())!.fix!, /did not answer in time/);
-    assert.equal(two.problems.length, 1);
-    assert.match(two.problems[0]!, /\.git\/config \(timeout\)/);
-    await silent.acknowledge();
-    assert.deepEqual(await silent.check('w2', [two.repo]), [cause], 'still held once acknowledged');
+    // A git that never answers, first on PATH: a real git can finish within the 1 ms limit on a fast machine (a Linux runner).
+    const hang = path.join(two.root, 'hang');
+    mkdirSync(hang);
+    writeFileSync(path.join(hang, 'git'), '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const path0 = process.env.PATH;
+    process.env.PATH = `${hang}${path.delimiter}${path0}`;
+    try {
+      assert.deepEqual(await silent.check('w1', [two.repo]), [cause]);
+      assert.match(configTile(silent.pending())!.fix!, /did not answer in time/);
+      assert.equal(two.problems.length, 1);
+      assert.match(two.problems[0]!, /\.git\/config \(timeout\)/);
+      await silent.acknowledge();
+      assert.deepEqual(await silent.check('w2', [two.repo]), [cause], 'still held once acknowledged');
+    } finally {
+      process.env.PATH = path0;
+    }
     assert.deepEqual(await here('w1', two.repo), [], 'and not for a check that gets its answer');
     const broken = path.join(two.root, 'broken');
     mkdirSync(broken);

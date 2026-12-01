@@ -205,7 +205,7 @@ Every step passes, none skipped; these are the steps of CI's full run (a pull re
 puts `npm test` in gate mode: a skipped or todo test fails the run instead of passing as `ℹ skipped`,
 and without Chrome the page tests fail instead of being skipped, so the gate cannot pass on tests that
 did not run. The one exception is a skip on the per-OS list in `test/allowed-skips.json` (empty on macOS;
-on Linux the four tests that need macOS), which the gate prints by name; see
+on Linux the tests that need macOS), which the gate prints by name; see
 [docs/testing.md](testing.md#gate-mode-and-allowed-skips). (How to run the suite on Linux is in
 [docs/testing.md](testing.md#on-linux).) The screenshots in the repo were
 taken on macOS 26, so `npm run test:visual` matches them only there (docs/testing.md). CI also runs
