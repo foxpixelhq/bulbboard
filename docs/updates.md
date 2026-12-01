@@ -168,8 +168,8 @@ you want to look at what came in first, turn it off.
   1. the [local release gate](#the-local-release-gate) passes on that commit, before any push, whether
      or not CI also runs; if it fails, the release is undone as described there;
   2. `git push origin main`;
-  3. where CI runs (the public repository; it is off in the private one), wait until it passes for that
-     commit (CI also runs on `v*` tags, on exactly what clones get);
+  3. wait until CI passes for that commit on GitHub (CI also runs the package job on `v*` tags, on exactly
+     what clones get);
   4. `git push origin vX.Y.Z`. From this moment clones update to it.
 
   A person does this, or the orchestrator once it is allowed to.
@@ -180,9 +180,9 @@ you want to look at what came in first, turn it off.
 
 ## The local release gate
 
-The release gate is local. CI (`.github/workflows/ci.yml`) is off in the private repository and runs in the
-public one; either way, a version goes out only after the same checks pass in the clone, on the commit
-`npm run release` made, and before any push:
+The release gate is local. CI (`.github/workflows/ci.yml`) runs on this repository too, after the push; a
+version goes out only after the same checks pass in the clone first, on the commit `npm run release` made,
+and before any push:
 
 ```sh
 npm ci                                    # the dependencies exactly as package-lock.json has them
@@ -262,7 +262,7 @@ moved tags included), and your own `refs/tags` are never touched. The rest is lo
    own version, which every release sets (so `npm ci` is needed), and whether `mac/` or the app's build
    script changes (so the Mac app has to be rebuilt).
 
-No network, no access to the repo (it is private, or credentials are missing), or no git clone at all:
+No network, no access to the repo (credentials are missing, say), or no git clone at all:
 the page says so in a line, with when the last check worked; nothing turns red. An `origin` over
 `git://`, `http://` or `ftp://` (no authentication) is not fetched from at all, and the page says why.
 git does not prompt (`GIT_TERMINAL_PROMPT=0`), and every command has a timeout.

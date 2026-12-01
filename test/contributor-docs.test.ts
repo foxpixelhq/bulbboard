@@ -128,16 +128,17 @@ describe('the pull request template', () => {
 });
 
 describe('what the docs say about CI and the release gate', () => {
-  it('say CI is off in the private repository and runs in the public one, and that the release gate is local', () => {
-    assert.match(flat(read('docs/updates.md')), /The release gate is local\. CI \(`\.github\/workflows\/ci\.yml`\) is off in the private repository and runs in the public one/);
-    for (const file of ['docs/updates.md', 'docs/security-model.md', 'scripts/release.ts', 'test/release.test.ts']) {
-      assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again/, file);
+  it('say CI runs on this repository after the push, and that the release gate is local', () => {
+    assert.match(flat(read('docs/updates.md')), /The release gate is local\. CI \(`\.github\/workflows\/ci\.yml`\) runs on this repository too, after the push/);
+    // No file speaks of a private repository, or of CI being off, or of the package job as never run.
+    for (const file of ['docs/updates.md', 'docs/security-model.md', 'docs/testing.md', 'scripts/release.ts', 'test/release.test.ts', '.github/workflows/package.yml']) {
+      assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again|off in the private|private repositor|Written, never run/, file);
     }
-    assert.match(flat(read('docs/security-model.md')), /CI runs in the public repository and is off in the private one/);
-    assert.match(read('scripts/release.ts'), /'  3\. where CI runs \(the public repository; it is off in the private one\), wait until it passes/);
-    const workflow = read('.github/workflows/package.yml');
-    assert.doesNotMatch(workflow, /CI is off for this private repository/);
-    assert.match(flat(workflow), /CI is off for the private repository and runs in the public one/);
+    assert.match(flat(read('docs/security-model.md')), /CI then runs on the pushed commit/);
+    assert.match(read('scripts/release.ts'), /'  3\. wait until CI passes for that commit on GitHub'/);
+    assert.match(flat(read('docs/testing.md')), /CI runs the tests on macOS only\. On Linux it runs the package job/);
+    // The Linux part of that sentence is true: package.yml has an ubuntu leg.
+    assert.match(read('.github/workflows/package.yml'), /os: \[macos-26, ubuntu-latest\]/);
   });
 });
 
