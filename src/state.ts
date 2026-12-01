@@ -605,6 +605,8 @@ export interface DashboardState {
   personOnly: HealthTile | null;
   /** Health's tile when Claude Code's configuration changed since the person last saw it (src/configWatch.ts); null when not. */
   configChange: HealthTile | null;
+  /** Health's quiet tile listing the changes Claude Code made by itself that held no worker (src/configWatch.ts); null when none. */
+  configPassed: HealthTile | null;
   /** Health's tile when the Bulbboard Mac app runs and macOS denied its notifications (src/healthTile.ts); null when not. */
   appNotifications: HealthTile | null;
   /** Health's tile while Push and open pull requests without asking is on and gh is not ready for it (src/ghReady.ts); null when not. */
@@ -666,6 +668,7 @@ export interface StateInputs {
   lawResearch?: HealthTile | null;
   personOnly?: HealthTile | null;
   configChange?: HealthTile | null;
+  configPassed?: HealthTile | null;
   appNotifications?: HealthTile | null;
   ghReady?: HealthTile | null;
   /** Starts macOS refused and the check after an update (src/macAccess.ts); left out where nothing reads them. */
@@ -891,6 +894,7 @@ export function buildState(inputs: StateInputs): DashboardState {
     lawResearch: inputs.lawResearch ?? null,
     personOnly: inputs.personOnly ?? null,
     configChange: inputs.configChange ?? null,
+    configPassed: inputs.configPassed ?? null,
     appNotifications: inputs.appNotifications ?? null,
     ghReady: inputs.ghReady ?? null,
     startAtLogin: inputs.startAtLogin ?? null,

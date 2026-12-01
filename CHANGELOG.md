@@ -14,6 +14,41 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   never forced, only to origin as it was at the worker's start, on github.com; merging stays with you, and `git push` or `gh pr` typed by a worker still ask.
   It needs the GitHub CLI logged in to github.com: Settings, Health and the command say when it is not.
 
+### Changed
+
+- The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
+  `modelSettings`), the account's skill sync updating a skill it had (`skills/synced/`; a new synced skill
+  still waits for you) and an update of a plugin from the official
+  marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
+  new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
+  a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
+  changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
+
+## [1.0.2] - 2026-12-01
+
+A private registry whose npm token comes from an environment variable works in Repos again, and the background
+`npm outdated` no longer takes its proxy or TLS settings from a scanned repo.
+
+### Fixed
+
+- A private registry whose token your own `~/.npmrc` (or global npmrc) takes from an environment variable
+  (`//npm.example.com/:_authToken=${NPM_TOKEN}`) works in Repos again, where 1.0.1 showed an npm error. Bulbboard
+  writes each `${NAME}` of your own npm config that its environment sets into a private copy (readable by you alone,
+  removed after each check, also when npm fails or times out) and gives npm that copy, still in its small environment:
+  a scanned repo's `.npmrc` that names `${NPM_TOKEN}` still gets nothing, whatever registry or scope it points at. A
+  value written out is never logged and is hidden in npm's error messages. A copy still in use when the server stops
+  or restarts is removed as it stops, and one left behind by a server that was killed during a check at the next start.
+
+### Security
+
+- The background `npm outdated` takes its proxy and TLS settings (`proxy`, `https-proxy`, `noproxy`, `strict-ssl`,
+  `ca`, `cafile`) from your own npm config, or npm's defaults when you set none, never from a scanned repo's `.npmrc`:
+  a repo cannot send npm's requests (your token included) through a proxy of its choice, turn certificate checks off
+  or trust a certificate of its own. Your proxy is passed on npm's command line, not in its environment. Still up to a
+  repo's `.npmrc`: the registry of its own scoped packages (asked without your tokens), a `noproxy` when you set none
+  (it can only turn a proxy off) and settings that send nothing, such as timeouts. A proxy or extra certificates set
+  only in environment variables (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`) are not used, as in 1.0.1.
+
 ## [1.0.1] - 2026-12-01
 
 The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source

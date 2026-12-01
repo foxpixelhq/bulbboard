@@ -34,6 +34,10 @@ WebSocket.
   holds no token either). `open.html` holds a link, so it does not stay: the redirect carries a mark
   (`?open=<random>`), the server removes the file when the page loads with that mark, and anything older
   than five minutes (a browser that never came up) is swept every half minute and on start.
+- One argument is yours, not Bulbboard's: the background `npm outdated` gets your own npm proxy as `--proxy` /
+  `--https-proxy`, so a proxy URL with a password shows in `ps` for the seconds a check runs. The environment
+  would be worse: a scanned repo's `.npmrc` can read any `npm_config_*` variable with `${…}` and send it to a host
+  of its choice.
 - A link that leaked (a screenshot, a shared terminal, a copied line) is cut off with
   `bulbboard token rotate`: a new token is written atomically (same mode and folder), the running
   server switches to it at once without a restart, every earlier link and token is refused, and
@@ -883,8 +887,8 @@ back to the worker with the reason; you are not asked.
   branch), well inside the hook's 4 s.
 - **A layer outside the session** (src/configWatch.ts). At every start and resume of a worker, the server
   compares what Claude Code would load, the mods (src/mods.ts, the worker's worktree included) and a hash of
-  Claude Code's files (`settings.json`, `settings.local.json`, `CLAUDE.md`, `plugins/installed_plugins.json`, the
-  content of `skills`, `dev-mods`, `agents` and `commands`; in each tree `.claude/settings*.json`, `.mcp.json` and
+  Claude Code's files (`settings.json`, `settings.local.json`, `CLAUDE.md`, `plugins/installed_plugins.json`,
+  `plugins/known_marketplaces.json`, the content of `skills`, `dev-mods`, `agents` and `commands`; in each tree `.claude/settings*.json`, `.mcp.json` and
   the content of `.claude/skills`, `plugins`, `agents` and `commands`; the repo's git hooks, and in its git config
   only the keys git runs as a command or that bring in more config, hooks or transports, the same lists the shell
   hook follows, so a branch's tracking or a remote's address changes nothing), with what you last saw, kept in
@@ -903,15 +907,34 @@ back to the worker with the reason; you are not asked.
   change next to it still shows. A `git config` that does not answer in time is asked again once with a longer limit;
   if it still does not, the start waits on Health with that cause. Claude Code's own skill sync books
   (`.last-complete-round`, and `lastUpdated` in `skills/synced/<id>/manifest.json`) are left out of the skills folder's
-  hash, its skills are not. A mod only one worktree holds is gone for a session that reads that worktree, and not for
+  hash. With each hash the record keeps a copy of the file (JSON with every secret replaced by its SHA-256, compared whole and
+  shown cut to 12 characters:
+  values under `env` and `headers`, a key that names a token, password, credential or cookie, a URL's user and
+  query, and in an `args` list the value of a flag that names one (`--api-key x`, `--token=x`) and a `Bearer x`; at most 256 KB; for the git config only the keys counted) or the paths and hashes of a folder's files,
+  made from the same bytes as the hash (src/configCopy.ts). A change Claude Code makes by itself passes without a
+  hold; `server.log` names it in a `[config]` line with what it was, and Health lists the last 10 since the server
+  started, newest first, on a quiet tile (Claude Code changed its own configuration: no count, no lamp, no button)
+  with each one's time, file and What changed folded: `model` and each model's `effortLevel` in
+  `modelSettings` of its own `settings.json` (a model switch; any other key there holds), plain files of a skill already under `skills/synced/<id>/`, or of
+  that folder itself (the account's skill sync updating what it had; a new skill or a new folder there, a link, an
+  unreadable entry or a loop still holds), a marketplace's `lastUpdated` in `known_marketplaces.json`, and an update of a plugin already installed from
+  `claude-plugins-official` (its version, commit and times, and an install path that is that plugin's version folder
+  in `plugins/cache/claude-plugins-official/`). Anything else in the same change holds it all: a hook, a permission,
+  `env`, `statusLine`, an enabled plugin, a marketplace (`extraKnownMarketplaces`, or a source in
+  `known_marketplaces.json`), a plugin newly installed or from another marketplace, `CLAUDE.md`, a skill outside
+  `synced/` or new under it, a mod. The trade-off: a program that rewrites the files of a skill already synced, or
+  edits an official plugin's version, passes this layer as the sync or the update would (and shows on the quiet tile); the worker's hooks still refuse such writes
+  by its own tools. A change with no earlier copy to compare (a record from before copies were kept) holds and says
+  so; an unchanged file only gets its copy. A mod only one worktree holds is gone for a session that reads that worktree, and not for
   one that does not; what the record kept for a worktree that no longer exists is dropped when it is saved. The very first reading is taken as seen;
   after workers have run, a `config-seen.json` that is missing or cannot be read counts as a change of everything
   (so after the update that brings this, Health asks you once). A change shows on Health, with the changes in its
-  tooltip, and no worker is started or resumed until you press I have seen it there (the page only); the start
+  tooltip and, folded under What changed, each file's lines gone and new (secrets hidden as above) or a folder's
+  files added, removed and changed, and no worker is started or resumed until you press I have seen it there (the page only); the start
   or resume is refused with the reason, to whoever asked for it. What you acknowledge is what Health showed, and a
   change made after that shows at the next check. Only workers are held: the orchestrator, reviews and your own
   sessions load such a change as Claude Code finds it. A change you made yourself (a setting in `/config`,
-  `bulbboard setup`, a plugin update) shows the same way, once. Not compared: `.claude.json`, which Claude Code
+  `bulbboard setup`, a plugin you install) shows the same way, once. Not compared: `.claude.json`, which Claude Code
   rewrites at every start (its writes by a worker's own tools are refused), and what a repo's own `CLAUDE.md` says.
 
 **The shell hook catches the common cases and is not a boundary.** It reads shell commands; it does not follow

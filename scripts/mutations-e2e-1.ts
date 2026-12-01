@@ -411,7 +411,7 @@ export const E2E_BATCH_1: Mutation[] = [
     ['leftovers-error-tile', 'a failed clean-up of leftover processes is not on Health', 'if (state.leftovers?.error) tiles.push(', 'if (false) tiles.push('],
   ]),
   ...forModule('public/app.js', HEALTH, [
-    ['tile-cause', 'a tile does not say what is wrong', "h('p', { dataset: { healthText: '' }, title: t.tip ?? null }, t.text), t.action", 't.action'],
+    ['tile-cause', 'a tile does not say what is wrong', "h('p', { dataset: { healthText: '' }, title: t.tip ?? null }, t.text), tileDetails(t)", 'tileDetails(t)'],
     ['queue-reason-sentence', 'a queue row says its reason as a second sentence instead of as the tooltip', "${e.fromPage ? '' : ' by a session'}.`),", "${e.fromPage ? '' : ' by a session'}. ${e.why}`),"],
     ['queue-name-not-edit', 'a start’s name does not open Edit', 'e.editable\n                  ? h(', 'false\n                  ? h('],
     ['queue-text-unmarked', 'a queue row’s sentence is drawn without the Health text mark', "h('small', { class: 'block', dataset: { healthText: '' }, title: e.why }", "h('small', { class: 'block', title: e.why }"],

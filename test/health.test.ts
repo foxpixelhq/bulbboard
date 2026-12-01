@@ -6,13 +6,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
 import { demoState } from '../src/demo.ts';
 import { lawSandboxTile } from '../src/healthTile.ts';
-import { configTile } from '../src/configWatch.ts';
+import { configPassedTile, configTile } from '../src/configWatch.ts';
 import { GH_INSTALL, GH_LOGIN, ghTile } from '../src/ghReady.ts';
 import { PersonGate } from '../src/personOnly.ts';
 
@@ -166,6 +166,10 @@ describe('the lamps of Health', () => {
     const gh = healthTiles({ ...state, ghReady: ghTile(`The GitHub CLI (gh) is not logged in to github.com. ${GH_LOGIN}`) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.docs === 'github-cli') as Any;
     assert.deepEqual([gh?.tone, gh?.title, gh?.text, gh?.tip], ['warn', 'GitHub CLI not ready for push-branch', 'Workers cannot push or open pull requests without asking.', `The GitHub CLI (gh) is not logged in to github.com. ${GH_LOGIN}`]);
     assert.equal(healthTiles({ ...state, ghReady: null }, { tilde, setup: [], untrusted: [] }).some((t: Any) => t.docs === 'github-cli'), false);
+    // A change Claude Code made by itself passed: a quiet tile with what changed folded, which calls nobody and counts nowhere.
+    const pass = { who: 'w1', at: 1, file: '/Users/ada/.claude/settings.json', lines: ['+ model = "b"'] };
+    const passed = healthTiles({ ...state, configPassed: configPassedTile([pass]) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.title === 'Claude Code changed its own configuration') as Any;
+    assert.deepEqual([passed?.informational, passed?.action, passed?.details?.slice(1), healthCount([passed]).n], [true, undefined, ['  + model = "b"'], 0]);
     for (const t of [...tiles, changed, gh]) {
       assert.ok(['warn', 'bad'].includes(t.tone), t.title);
       assert.ok(!(t.action && t.docs), `${t.title}: one action`);
