@@ -28,8 +28,7 @@
   },
   "bulbboard": {
     "claudeCode": "2.1.330",
-    "lastSecurityFix": "0.96.11",
-    "changelogAfter": "0.99.4"
+    "lastSecurityFix": "1.0.0"
   },
   "files": [
     "bin/bulbboard.mjs",

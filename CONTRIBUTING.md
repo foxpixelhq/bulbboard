@@ -15,7 +15,8 @@ Everyone is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Run it
 
 You need Node 24.3 or newer, git, and for the real thing Claude Code 2.1.330 or newer. The demo needs no
-Claude Code.
+Claude Code. Bulbboard is for users on macOS; Linux is for CI and contributors, who can work on the code
+and run the tests there, and nothing there is supported as a way to use it.
 
 ```sh
 git clone https://github.com/foxpixelhq/bulbboard.git && cd bulbboard

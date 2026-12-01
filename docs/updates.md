@@ -138,8 +138,9 @@ you want to look at what came in first, turn it off.
 - **A released section never changes.** Once `vX.Y.Z` is tagged, its `## [X.Y.Z]` section stays exactly
   as the tag's commit has it; new entries go under `Unreleased`. Merging a branch opened before a
   release can put the branch's entries into the released section without a conflict.
-  The releases up to `bulbboard.changelogAfter` in `package.json` (0.99.4) are history this file sums up in
-  one paragraph: their tags are not compared.
+  An optional `bulbboard.changelogAfter` in `package.json` names a version whose release and older ones this
+  file sums up in one paragraph: their tags are not compared. This repository's history starts at 1.0.0 and
+  has none.
   `test/changelog.test.ts` compares every `## [X.Y.Z]` section
   with the one in its tag's commit, for each tag `vX.Y.Z` the clone has: its own (`refs/tags`) and
   origin's, as the server's update check last fetched them (`refs/bulbboard/origin-tags`, below). It
@@ -156,7 +157,8 @@ you want to look at what came in first, turn it off.
   `package-lock.json`, commits `Release vX.Y.Z` and makes the annotated tag `vX.Y.Z`. It also sets
   `bulbboard.lastSecurityFix` in `package.json` to the newest version (up to this one) whose changelog
   section lists something under Security (an empty Security group does not count), and keeps the
-  earlier value when this release has none; it leaves the field out when no release ever had one. The
+  earlier value when this release has none; it leaves the field out when no release ever had one (this
+  repository starts it at `1.0.0`, its first release, so an install of 1.0.0 is not behind any fix). The
   published manifest carries it, which is how a Homebrew or npm install, that reads no changelog before
   it updates, shows **Security** for an update, even one that skips versions. The server decides the
   mark for a clone as well (one rule, `hasSecurityGroup`, shared with this script) and sends the page
