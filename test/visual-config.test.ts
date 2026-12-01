@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import config, { projects, webkitSpec } from '../playwright.config.ts';
 import { LOOK_EVERY_MS, waitForCalm } from './visual/calm.ts';
+import { tabToEveryControl } from './visual/keyboard.ts';
 
 /** The config as `npx playwright test` reads it on a Mac (no CI) with `env`: its workers and project names. */
 function configWith(env: Record<string, string>): { workers: unknown; projects: string[] } {
@@ -49,8 +50,21 @@ describe('WebKit in the visual tests', () => {
     assert.deepEqual(none.projects.filter((name) => name.startsWith('webkit')), []);
   });
 
-  it('waits for a calm Mac before a browser starts (globalSetup)', () => {
-    assert.match(String(config.globalSetup), /test\/visual\/calm\.ts$/);
+  it('waits for a calm Mac and lets Tab in WebKit reach every control before a browser starts (globalSetup)', () => {
+    assert.deepEqual(config.globalSetup, ['./test/visual/calm.ts', './test/visual/keyboard.ts']);
+    // Keyboard navigation on for Playwright's WebKit alone, and what was there before put back after the run.
+    const rows: Array<[before: string | null, after: string]> = [
+      [null, 'write 2, remove'],
+      ['0', 'write 2, write 0'],
+      ['2', 'write 2, write 2'],
+    ];
+    const wrong = rows.flatMap(([before, want]) => {
+      const done: string[] = [];
+      const restore = tabToEveryControl({ read: () => before, write: (v) => done.push(`write ${v}`), remove: () => done.push('remove') });
+      restore();
+      return done.join(', ') === want ? [] : [`${before}: ${done.join(', ')}`];
+    });
+    assert.deepEqual(wrong, []);
   });
 });
 
