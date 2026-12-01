@@ -46,12 +46,30 @@ function hideInUrl(value: string): string {
   return `${url.protocol}//${user}${url.host}${url.pathname}${rest}`;
 }
 
+/** A command-line flag that names a secret: `--api-key`, `--token=…`, `-password`. */
+const SECRET_FLAG = /^--?[\w.-]*(token|secret|passw|credential|cookie|bearer|auth|api[-_]?key)[\w.-]*(=|$)/i;
+
+/**
+ * A program's arguments (an MCP server's `args`) with the value of each flag that names a secret hidden, whether it is
+ * written `--token=x` or `--token x`, and any `Bearer x`.
+ */
+function redactArgs(args: unknown[], secret: boolean): unknown[] {
+  return args.map((arg, i) => {
+    if (secret || typeof arg !== 'string') return redact(arg, secret);
+    const flag = SECRET_FLAG.exec(arg);
+    if (flag && flag[2] === '=') return `${arg.slice(0, flag.index + flag[0].length)}${hidden(arg.slice(flag[0].length))}`;
+    const before = args[i - 1];
+    if (typeof before === 'string' && SECRET_FLAG.test(before) && !before.includes('=') && !arg.startsWith('-')) return hidden(arg);
+    return redact(arg.replace(/\b(bearer)\s+\S+/gi, (_m, word: string) => `${word} ${hidden(_m)}`), false);
+  });
+}
+
 /** `value` with every secret in it replaced by a short hash of it: a change of a secret shows, the secret does not. */
-export function redact(value: unknown, secret = false): unknown {
-  if (Array.isArray(value)) return value.map((v) => redact(v, secret));
+export function redact(value: unknown, secret = false, key: string | null = null): unknown {
+  if (Array.isArray(value)) return key === 'args' ? redactArgs(value, secret) : value.map((v) => redact(v, secret));
   if (value !== null && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = redact(v, secret || SECRET_KEY.test(k) || SECRET_PARENT.has(k));
+    for (const [k, v] of Object.entries(value)) out[k] = redact(v, secret || SECRET_KEY.test(k) || SECRET_PARENT.has(k), k);
     return out;
   }
   if (secret && value !== null) return hidden(String(value));

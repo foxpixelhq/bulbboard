@@ -839,9 +839,11 @@ back to the worker with the reason; you are not asked.
   (`.last-complete-round`, and `lastUpdated` in `skills/synced/<id>/manifest.json`) are left out of the skills folder's
   hash. With each hash the record keeps a copy of the file (JSON with every secret replaced by a short hash of it:
   values under `env` and `headers`, a key that names a token, password, credential or cookie, a URL's user and
-  query; at most 256 KB; for the git config only the keys counted) or the paths and hashes of a folder's files,
+  query, and in an `args` list the value of a flag that names one (`--api-key x`, `--token=x`) and a `Bearer x`; at most 256 KB; for the git config only the keys counted) or the paths and hashes of a folder's files,
   made from the same bytes as the hash (src/configCopy.ts). A change Claude Code makes by itself passes without a
-  hold, and `server.log` names it in a `[config]` line with what it was: `model` and `modelSettings` in its own
+  hold; `server.log` names it in a `[config]` line with what it was, and Health lists the last 10 since the server
+  started, newest first, on a quiet tile (Claude Code changed its own configuration: no count, no lamp, no button)
+  with each one's time, file and What changed folded: `model` and `modelSettings` in its own
   `settings.json` and `settings.local.json` (a model switch), plain files under `skills/synced/` (the account's skill
   sync; a link, an unreadable entry or a loop there still holds), a marketplace's `lastUpdated` in `known_marketplaces.json`, and an update of a plugin already installed from
   `claude-plugins-official` (its version, commit and times, and an install path that is that plugin's version folder

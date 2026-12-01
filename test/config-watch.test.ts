@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SessionControl } from '../src/control.ts';
-import { ConfigWatch, MAX_FILES, configTile, resumeHold, startHold } from '../src/configWatch.ts';
+import { ConfigWatch, MAX_FILES, MAX_PASSES, configPassedTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
 import { outwardHookOutput } from '../src/workerSettings.ts';
 import { background, fakePtys, result, scratch } from './helpers.ts';
 
@@ -380,6 +380,11 @@ describe("the comparison of Claude Code's configuration", () => {
         assert.deepEqual(lines, [], `${what}: no hold`);
         assert.equal(watch.pending(), null, `${what}: nothing on Health`);
         assert.match(problems.join('\n'), /^w1: passed without a hold, a change Claude Code makes by itself: /, `${what}: server.log says what passed`);
+        // Health lists it first on a quiet tile, with its time, its file and what changed, folded.
+        const quiet = configPassedTile(watch.passes())!;
+        assert.deepEqual([quiet.informational, quiet.action, quiet.tone], [true, undefined, 'warn'], `${what}: only informs`);
+        assert.match(quiet.details![0]!, /^\d{4}-\d\d-\d\d \d\d:\d\d {2}\/.+ \(found when w1 started or resumed\)$/, `${what}: ${quiet.details![0]}`);
+        assert.match(quiet.details![1]!, /^ {2}[-+~] /, `${what}: what changed`);
         continue;
       }
       assert.ok(lines.length > 0, `${what}: held`);
@@ -390,6 +395,16 @@ describe("the comparison of Claude Code's configuration", () => {
     }
     // A secret is in neither the record nor Health: only a short hash of it, so its change still shows.
     assert.equal(readFileSync(file, 'utf8').includes('s3cret'), false, 'the record keeps no secret');
+    // The quiet tile keeps the last MAX_PASSES passes, newest first; a held change is never among them.
+    assert.deepEqual(watch.passes().map((p) => path.basename(p.file.replace(/\/$/, ''))), ['known_marketplaces.json', 'installed_plugins.json', 'skills', 'settings.json']);
+    for (let i = 0; i <= MAX_PASSES; i += 1) {
+      s = { ...s, model: `m${i}` };
+      write();
+      assert.deepEqual(await watch.check('w1', [wt]), []);
+    }
+    assert.equal(watch.passes().length, MAX_PASSES);
+    assert.ok(watch.passes()[0]!.lines.includes(`+ model = "m${MAX_PASSES}"`), 'the newest first');
+    assert.equal(configPassedTile([]), null, 'no tile when nothing passed');
 
     // A record kept before copies were: an unchanged file gets its copy without a hold; a changed one holds, saying no
     // copy was kept, since what changed cannot be told.

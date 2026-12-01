@@ -8,7 +8,7 @@ import { assertGuideSteps, assertMark, assertNavDots, assertNowLooks, assertThre
 import { cutLamps } from './lamp-clip-probe.ts';
 import { finishedGuide } from './states.ts';
 import { demoState } from '../../src/demo.ts';
-import { configTile } from '../../src/configWatch.ts';
+import { configPassedTile, configTile } from '../../src/configWatch.ts';
 import { lawSandboxTile } from '../../src/healthTile.ts';
 
 test.describe('the three looks on every surface', () => {
@@ -183,15 +183,17 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
     await expect(changed.locator('pre')).toHaveText('/Users/ada/.claude/settings.json\n  + permissions.allow[0] = "Bash(curl:*)"');
     await app.demo.untweak();
     await app.demo.pollNow();
-    // Tiles that only inform show in Health and light nothing: a folder in iCloud, a WSL note, a listed mod, a warning.
-    const informs: Array<[string, (s: any) => void, string]> = [
+    // Tiles that only inform show in Health and light nothing: a folder in iCloud, a WSL note, a listed mod, a warning,
+    // a change Claude Code made by itself that held no worker.
+    const informs: Array<[string, (s: any, tile?: any) => void, string, unknown?]> = [
+      ['Claude Code changed its own configuration', (s, tile) => (s.configPassed = tile), 'Claude Code changed its own configuration', configPassedTile([{ who: 'w1', at: 1, file: '/Users/ada/.claude/settings.json', lines: ['+ model = "b"'] }])],
       ['Bulbboard warns', (s) => (s.warnings = ['one thing looked wrong']), 'Bulbboard warns'],
       ['a repo folder macOS or iCloud may get in the way of', (s) => (s.checkup.folders = [{ path: '/Users/ada/Documents/app' }]), 'Repo folder'],
       ['WSL may stop while sessions run', (s) => (s.checkup.wsl = { idle: 'It may stop.', files: null }), 'WSL: idle shutdown'],
       ['a Claude Code mod can switch off the worker guard', (s) => (s.checkup.mods = { mods: ['m'], text: 'A mod.', advice: 'Remove it.' }), 'Worker guard: Claude Code mods'],
     ];
-    for (const [what, change, title] of informs) {
-      await app.demo.tweakState(change);
+    for (const [what, change, title, arg] of informs) {
+      await app.demo.tweakState(change, arg);
       await app.demo.pollNow();
       await expect(tiles.filter({ hasText: title }), `${what}: Health shows it`).toHaveCount(1);
       await expect(dot(app, 'health'), `${what}: the lamp stays out`).toHaveAttribute('data-tone', '');

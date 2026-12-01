@@ -17,6 +17,9 @@ describe('a copy of a watched file', () => {
       ['a header', json({ mcpServers: { m: { headers: { 'X-Key': 'tok-2' } } } }), 'tok-2', '"X-Key":"‹hidden '],
       ['a key named a token', json({ m: { authToken: 'tok-3' } }), 'tok-3', '"authToken":"‹hidden '],
       ["a URL's user and query", json({ url: 'https://u:tok-4@h.example/p?k=tok-5' }), 'tok-', '"url":"https://‹hidden '],
+      ["a flag's value in a server's args", json({ mcpServers: { m: { args: ['--api-key', 'tok-7', '--port', '8080'] } } }), 'tok-7', '"--port","8080"'],
+      ['a flag written with =', json({ mcpServers: { m: { args: ['--token=tok-8'] } } }), 'tok-8', '"--token=‹hidden '],
+      ['a bearer header in args', json({ mcpServers: { m: { args: ['-H', 'Authorization: Bearer tok-9'] } } }), 'tok-9', '"Authorization: Bearer ‹hidden '],
       ['a git credential helper', gitCopy(['credential.helper\n!echo tok-6', 'alias.st\n!git status']).lines.join('|'), 'tok-6', 'alias.st = !git status'],
     ];
     for (const [what, text, secret, kept] of rows) {
@@ -39,7 +42,7 @@ describe('a copy of a watched file', () => {
     for (const [what, key, before, after, own] of rows) assert.equal(ownFileChange(key, config, { json: before }, { json: after }), own, what);
     assert.equal(ownFileChange(`${config}/CLAUDE.md`, config, { lines: ['a'] }, { lines: ['b'] }), false, 'a text is never its own');
     const skills = `${config}/skills/`;
-    const [h1, h2, h3] = ['1', '2', '3'].map((d) => d.repeat(32));
+    const [h1, h2, h3] = ['1'.repeat(32), '2'.repeat(32), '3'.repeat(32)];
     const folders: Array<[what: string, key: string, before: Record<string, string[]>, after: Record<string, string[]>, own: boolean]> = [
       ['the skill sync', skills, { 'synced/x/SKILL.md': [h1] }, { 'synced/x/SKILL.md': [h2], 'synced/y/SKILL.md': [h3] }, true],
       ['a synced skill removed', skills, { 'synced/x/SKILL.md': [h1] }, {}, true],

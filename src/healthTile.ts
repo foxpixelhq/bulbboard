@@ -18,6 +18,8 @@ export interface HealthTile {
   word?: string;
   /** Lines Health shows folded under the cause, as they are (what changed in Claude Code's configuration, src/configWatch.ts). */
   details?: string[];
+  /** A tile that only informs: Health shows it, the lamp and the count do not count it. */
+  informational?: true;
 }
 
 /**

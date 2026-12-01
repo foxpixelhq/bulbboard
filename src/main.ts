@@ -30,7 +30,7 @@ import { anchorHookSettings, sessionSettingsFor } from './anchorHook.ts';
 import { briefIn, resumeSettings, transcriptBrief, transcriptOf, workerSettings } from './workerSettings.ts';
 import { type WorkerKind, WorkerKinds } from './workerKinds.ts';
 import { KNOWN_REPOS_FILE } from './refGuard.ts';
-import { ConfigWatch, configTile, resumeHold, startHold } from './configWatch.ts';
+import { ConfigWatch, configPassedTile, configTile, resumeHold, startHold } from './configWatch.ts';
 import { type BriefingDeps, anchorFor, writeHandoffNote } from './briefing.ts';
 import { DecisionStore, AGED_SHOWN_MS, MAX_ACTIVE as MAX_DECISIONS, MAX_PINNED, RECENT_KEPT, WAITING_KEPT } from './decisions.ts';
 import { TypedLedger } from './quoteCheck.ts';
@@ -1230,6 +1230,7 @@ async function dashboardState(): Promise<DashboardState> {
     lawResearch: lawSandboxTile(lawSandbox.view()),
     personOnly: personGate.tile(),
     configChange: configTile(configWatch.pending()),
+    configPassed: configPassedTile(configWatch.passes()),
     appNotifications: appNotifications ? appNotificationsTile(appNotificationsPoller!.snapshot.data?.state ?? 'none', appNotifications.denied) : null,
     startAtLogin: platform.startAtLogin?.status() ?? null,
     noStartAtLogin: platform.noStartAtLogin,

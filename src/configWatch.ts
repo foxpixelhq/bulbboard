@@ -66,6 +66,19 @@ export interface ConfigChange {
   details?: Record<string, string[]>;
 }
 
+/** A change Claude Code made by itself that passed without a hold, as Health lists it. */
+export interface ConfigPass {
+  /** The worker whose start or resume found it. */
+  who: string;
+  at: number;
+  file: string;
+  /** What changed in it (configDetails' lines). */
+  lines: string[];
+}
+
+/** How many passes Health lists, newest first; server.log keeps all of them. */
+export const MAX_PASSES = 10;
+
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
 
 /** Whether a read failed because there is nothing there (not because it could not be read). */
@@ -498,6 +511,8 @@ export class ConfigWatch {
   #now: () => number;
   #seen: ConfigPrint | null = null;
   #pending: ConfigChange | null = null;
+  /** What passed as Claude Code's own, newest first; kept in memory only (server.log has every one). */
+  #passes: ConfigPass[] = [];
   /** What Health shows: the readings that found the changes waiting, which become what the person saw on acknowledge. */
   #shown: ConfigPrint | null = null;
   /** Why the record of what the person saw is not to be trusted (missing after earlier runs, or not in its shape); null when it is. */
@@ -558,6 +573,11 @@ export class ConfigWatch {
   /** The change waiting for the person on Health; null when none. */
   pending(): ConfigChange | null {
     return this.#pending;
+  }
+
+  /** The last MAX_PASSES changes that passed as Claude Code's own since the server started, newest first. */
+  passes(): readonly ConfigPass[] {
+    return this.#passes;
   }
 
   /**
@@ -627,8 +647,9 @@ export class ConfigWatch {
       const [copyWas, copyIs, listWas, listIs] = [seen.copies?.[file], now.copies?.[file], seen.entries?.[file], now.entries?.[file]];
       const own = file.endsWith('/') ? listWas !== undefined && listIs !== undefined && ownFolderChange(file, config, listWas, listIs) : copyWas !== undefined && copyIs !== undefined && ownFileChange(file, config, copyWas, copyIs);
       if (!own) continue;
-      const what = file.endsWith('/') ? entriesDiff(listWas!, listIs!) : copyDiff(copyWas!, copyIs!);
-      this.#inputs.problem?.(`${who}: passed without a hold, a change Claude Code makes by itself: ${file} (${capped(what).join('; ')})`);
+      const what = capped(file.endsWith('/') ? entriesDiff(listWas!, listIs!) : copyDiff(copyWas!, copyIs!));
+      this.#inputs.problem?.(`${who}: passed without a hold, a change Claude Code makes by itself: ${file} (${what.join('; ')})`);
+      this.#passes = [{ who, at: this.#now(), file, lines: what }, ...this.#passes].slice(0, MAX_PASSES);
       take(seen, now, file);
       added = true;
     }
@@ -727,6 +748,31 @@ export class ConfigWatch {
     this.#prune();
     await this.#write(this.#file, `${JSON.stringify(this.#seen, null, 1)}\n`);
   }
+}
+
+/** A moment as Health's folded lines name it: local date and time to the minute. */
+function stamp(at: number): string {
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/**
+ * Health's quiet tile for the changes Claude Code made by itself that passed without a hold: only informs (no count, no
+ * lamp, no button), with the last ones, newest first, each with its time, its file and what changed in it, folded. Null
+ * when none passed since the server started.
+ */
+export function configPassedTile(passes: readonly ConfigPass[]): HealthTile | null {
+  if (passes.length === 0) return null;
+  return {
+    tone: 'warn',
+    informational: true,
+    title: 'Claude Code changed its own configuration',
+    word: 'passed',
+    cause: `${passes.length === 1 ? 'One change' : `The last ${passes.length} changes`} Claude Code makes by itself did not hold workers.`,
+    fix: 'A model switch, the sync of your account\'s skills, or an update of a plugin from the official marketplace. If you did not expect one, look at What changed.',
+    details: passes.flatMap((p) => [`${stamp(p.at)}  ${p.file} (found when ${p.who} started or resumed)`, ...p.lines.map((l) => `  ${l}`)]),
+  };
 }
 
 /**

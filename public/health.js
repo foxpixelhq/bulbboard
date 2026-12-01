@@ -219,6 +219,8 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
   // Claude Code's configuration changed since the person last saw it: workers wait for the button (src/configWatch.ts),
   // and what changed in each file is folded under the tile.
   if (state.configChange) tiles.push({ tone: state.configChange.tone, title: state.configChange.title, text: state.configChange.cause, tip: state.configChange.fix ?? undefined, action: state.configChange.action, word: state.configChange.word, details: state.configChange.details });
+  // The changes Claude Code made by itself that held no worker: a quiet tile under it, counted nowhere.
+  if (state.configPassed) tiles.push({ tone: state.configPassed.tone, title: state.configPassed.title, text: state.configPassed.cause, tip: state.configPassed.fix ?? undefined, word: state.configPassed.word, details: state.configPassed.details, informational: state.configPassed.informational });
   // The Bulbboard Mac app runs and macOS denied its notifications: the server words it (src/healthTile.ts appNotificationsTile).
   if (state.appNotifications) {
     const n = state.appNotifications;
