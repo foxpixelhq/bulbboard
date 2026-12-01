@@ -84,21 +84,39 @@ describe('CONTRIBUTING.md', () => {
     const ci = read('.github/workflows/ci.yml');
     const claims: Array<[RegExp, RegExp]> = [
       [/the typecheck/, /npm run typecheck/],
-      // The unit tests on both Node versions, the page tests (npm test) on the oldest only.
-      [/the tests in gate mode on Node 24\.3 and 24, the page tests on 24\.3 alone/, /node: '24\.3\.0'\s+pages: true\s+- node: '24'\s+pages: false[^]*run: npm test\s+if: \$\{\{ matrix\.pages \}\}\s+[^]*run: npm run test:unit\s+if: \$\{\{ !matrix\.pages \}\}/],
-      // The two names the branch ruleset requires of the Node jobs.
-      [/Node 24\.3 and 24/, /name: test \(Node \$\{\{ matrix\.node \}\}\)/],
+      // The unit tests on both Node versions, in gate mode (CI is set); no page test among them.
+      [/the unit tests on Node 24\.3 and 24/, /node: \['24\.3\.0', '24'\][^]*run: npm run test:unit/],
       [/a dry run of the mutation list/, /mutation-check\.ts --dry/],
       [/the demo build/, /build-demo\.ts/],
       [/a Swift typecheck of the Mac app/, /swiftc -typecheck/],
-      [/the visual tests in Chromium and WebKit on macOS 26, in three shards/, /runs-on: macos-26[^]*shard: \[1, 2, 3\][^]*playwright install chromium webkit[^]*npm run test:visual/],
-      // The one check the ruleset requires for all the shards: it needs them, and runs (and fails) when one failed.
-      [/the visual tests in Chromium and WebKit/, /visual:\s+#[^]*needs: visual-shard\s+if: \$\{\{ !cancelled\(\) \}\}[^]*name: visual \(Chromium, WebKit\)[^]*test "\$SHARDS" = success/],
+      // The pull request gate: the page tests the change reaches, once each, and the Chromium smoke.
+      [/the page tests the change can reach \(`npm run test:diff`\)/, /pages-diff:[^]*merge_group[^]*node scripts\/test-diff\.ts --base "\$BASE" --once --only e2e/],
+      [/the visual specs of the areas the change touches, in Chromium/, /select:[^]*node scripts\/visual-select\.ts --base "\$BASE"[^]*visual-pr:[^]*needs: select[^]*runs-on: macos-26[^]*--project chromium/],
+      // The full run: every page test in shards, the visual tests in both browsers in shards.
+      [/every page test/, /pages:[^]*run: npm run test:e2e -- --shard=/],
+      [/the visual tests in Chromium and WebKit on macOS 26, in three shards/, /visual-shard:[^]*runs-on: macos-26[^]*shard: \[1, 2, 3\][^]*playwright install chromium webkit[^]*npm run test:visual/],
+      // The one check the ruleset requires: it needs every job, runs (and fails) when one failed, and names what the tier needs.
+      [/one required check, `CI gate`/, /gate:\s+#[^]*needs: \[unit, pages-diff, select, visual-pr, pages, visual-shard\]\s+if: \$\{\{ !cancelled\(\) && github\.event\.action != 'closed' \}\}[^]*name: CI gate[^]*pull_request\|merge_group\) required="unit pages-diff select visual-pr"[^]*required="unit pages visual"[^]*\[ "\$SELECT_MODE" = none \] && want=skipped[^]*\[ "\$result" = "\$want" \]/],
+      // A failed full run on main opens the issue, with the permission on that job alone.
+      [/opens the issue "main is red"/, /main-red:[^]*github\.ref == 'refs\/heads\/main'[^]*permissions:\s+issues: write[^]*--title "main is red"/],
+      // A tag builds the release package after the gate.
+      [/builds the release package only when its full run passed/, /package:\s+#[^]*needs: gate\s+if: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}[^]*uses: \.\/\.github\/workflows\/package\.yml/],
     ];
     for (const [said, done] of claims) {
       assert.match(text, said);
       assert.match(ci, done, `ci.yml does not do: ${said}`);
     }
+    // Runs that no longer matter end by themselves: a push, and merging or closing, cancel a pull request's run; a push to main cancels the older.
+    assert.match(text, /A new push to a pull request, and merging or closing it, cancels its running CI, and a new push to `main` cancels the older run on `main`/);
+    assert.match(ci, /types: \[opened, synchronize, reopened, closed\][^]*concurrency:\s+group: ci-\$\{\{ github\.event_name \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\s+cancel-in-progress: true/);
+    // Every job skips the event that only cancels (a closed pull request), the gate included.
+    const jobs = ci.split(/^  (?=[\w-]+:\n)/m).filter((j) => /^[\w-]+:\n/.test(j) && !j.startsWith('concurrency'));
+    for (const job of jobs.filter((j) => /^(?:unit|pages-diff|select|visual-pr|gate):/.test(j))) assert.match(job, /github\.event\.action != 'closed'/, job.split('\n')[0]);
+    assert.match(read('.github/workflows/package.yml'), /types: \[opened, synchronize, reopened, closed\][^]*if: \$\{\{ github\.event\.action != 'closed' \}\}[^]*cancel-in-progress: true/);
+    // Read-only by default; the one write permission is the issue job's.
+    assert.match(ci, /^permissions:\n  contents: read\n/m);
+    assert.equal(ci.match(/issues: write/g)?.length, 1);
+    assert.doesNotMatch(read('.github/workflows/package.yml'), /^\s+push:/m, 'a tag reaches the package job through ci.yml only');
     assert.doesNotMatch(read('docs/testing.md'), /CI is off/, 'docs/testing.md agrees with it');
   });
 

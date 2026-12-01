@@ -6,6 +6,8 @@
 //   npm run test:diff -- --base origin/main another base (default: main, else origin/main)
 //   npm run test:diff -- test/a.test.ts     these files, no choice
 //   npm run test:diff -- --full             the whole suite once (npm test)
+//   npm run test:diff -- --once --only e2e  CI's pull request gate: the page tests chosen, each once (tiers merged); --only
+//                                           takes unit or e2e and skips the mutation dry run; with CI set a skipped test fails it
 //
 // A test file is affected when it changed, or when it imports (at any depth) a file that changed. Imports are
 // read from the quoted relative paths in each file: `from './x.ts'`, `import('../src/y.ts')`, and
@@ -28,7 +30,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
 import path from 'node:path';
-import { GROUPS, byGroup } from './browser-tests.ts';
+import { GROUPS, byGroup, ciSet } from './browser-tests.ts';
 import { makeScratch } from './isolated-env.ts';
 import { testEnv, testFiles, nodeArgs, main as fullSuite, type Group } from './test.ts';
 
@@ -317,15 +319,34 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
   const baseAt = argv.indexOf('--base');
   const base = baseAt >= 0 ? argv[baseAt + 1] : undefined;
   const named = argv.filter((a, i) => !a.startsWith('--') && (baseAt < 0 || i !== baseAt + 1) && a.endsWith('.ts')).map((a) => path.resolve(root, a));
+  // --only <group>: the files of that group alone (CI runs the unit tests whole, and takes the page tests from here).
+  // --once: every chosen file in one run, not 3 in a row and 3 in parallel (CI: a run that is not a test of flakiness).
+  const onlyAt = argv.indexOf('--only');
+  const only = onlyAt >= 0 ? (argv[onlyAt + 1] as Group | undefined) : undefined;
+  if (onlyAt >= 0 && !(GROUPS as readonly (string | undefined)[]).includes(only)) {
+    write(`# --only takes one of: ${GROUPS.join(', ')}.\n`);
+    return 1;
+  }
+  const once = argv.includes('--once');
   let tiers: Tiers = { tier1: named, tier2: [] };
   let wide = false;
+  let changedCount = 0;
   if (!named.length) {
     const from = options.changed ? null : resolveBase(root, base ?? 'main');
     const changed = options.changed ?? changedFiles(root, from!);
     tiers = tiersOf(root, changed, options.added ?? (from ? addedFiles(root, from) : []));
-    wide = changed.length > 0;
-    write(`# ${changed.length} files changed; ${tiers.tier1.length + tiers.tier2.length} test files affected: ${tiers.tier1.length} in tier 1 (3 in a row, 3 in parallel), ${tiers.tier2.length} in tier 2 (once).\n`);
-  } else write(`# ${named.length} test files named, all in tier 1.\n`);
+    wide = changed.length > 0 && !only;
+    changedCount = changed.length;
+  }
+  if (only) {
+    const inGroup = new Set(testFiles(path.join(root, 'test'))[only]);
+    tiers = { tier1: tiers.tier1.filter((f) => inGroup.has(f)), tier2: tiers.tier2.filter((f) => inGroup.has(f)) };
+  }
+  if (once) tiers = { tier1: [...new Set([...tiers.tier1, ...tiers.tier2])].sort(), tier2: [] };
+  const what = `${only ? `${only} ` : ''}test files`;
+  if (once) write(`# ${named.length ? `${named.length} ${what} named` : `${changedCount} files changed; ${tiers.tier1.length} ${what} affected`}, each run once.\n`);
+  else if (named.length) write(`# ${named.length} ${what} named, all in tier 1.\n`);
+  else write(`# ${changedCount} files changed; ${tiers.tier1.length + tiers.tier2.length} ${what} affected: ${tiers.tier1.length} in tier 1 (3 in a row, 3 in parallel), ${tiers.tier2.length} in tier 2 (once).\n`);
   const list = (title: string, files: string[]) => {
     write(`# ${title}:\n`);
     for (const f of files) write(`#   ${path.relative(root, f)}\n`);
@@ -346,26 +367,33 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
     for (const f of outside) files[GROUPS.find((g) => found[g].includes(f)) ?? 'unit'].push(f);
     return files;
   };
-  const nSerial = options.serial ?? 3;
-  const nParallel = options.parallel ?? 3;
+  const nSerial = options.serial ?? (once ? 1 : 3);
+  const nParallel = options.parallel ?? (once ? 0 : 3);
+  // A gate run (CI set) with --once has no other run to catch what a skip hides: a skipped test fails it, as in npm test.
+  const strict = once && ciSet(process.env);
+  const run = async (name: string, files: Record<Group, string[]>): Promise<RunResult> => {
+    const r = await oneRun(name, files, logDir);
+    if (!strict || !r.skipped) return r;
+    return { ...r, ok: false, detail: `${r.detail}\n${r.skipped} skipped: a gate run needs every test to run`.trim() };
+  };
   const results: RunResult[] = [];
   const seconds = (from: number) => `${((Date.now() - from) / 1000).toFixed(1)}s`;
   if (tiers.tier1.length) {
     const files = split(tiers.tier1);
     const started = Date.now();
     for (let i = 1; i <= nSerial; i++) {
-      const r = await oneRun(`serial-${i}`, files, logDir);
+      const r = await run(`serial-${i}`, files);
       results.push(r);
       write(`${summaryLine(r)}\n`);
     }
-    const parallel = await Promise.all(Array.from({ length: nParallel }, (_, i) => oneRun(`parallel-${i + 1}`, files, logDir)));
+    const parallel = await Promise.all(Array.from({ length: nParallel }, (_, i) => run(`parallel-${i + 1}`, files)));
     for (const r of parallel) write(`${summaryLine(r)}\n`);
     results.push(...parallel);
     write(`# Tier 1 took ${seconds(started)}.\n`);
   }
   if (tiers.tier2.length) {
     const started = Date.now();
-    const r = await oneRun('tier2-once', split(tiers.tier2), logDir);
+    const r = await run('tier2-once', split(tiers.tier2));
     results.push(r);
     write(`${summaryLine(r)}\n`);
     write(`# Tier 2 took ${seconds(started)}.\n`);

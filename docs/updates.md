@@ -199,7 +199,7 @@ The local gate (not CI) runs `npm run test:visual:smoke` in place of the last st
 1440 px in the dark, screenshots included ([docs/testing.md](testing.md#running-it)). The whole visual suite stays a run by
 hand for a change to the page.
 
-Every step passes, none skipped; these are CI's steps, in its order. `CI=1` (or `npm test -- --gate`)
+Every step passes, none skipped; these are the steps of CI's full run (a pull request gets a lighter one, docs/testing.md). `CI=1` (or `npm test -- --gate`)
 puts `npm test` in gate mode: a skipped or todo test fails the run instead of passing as `ℹ skipped`,
 and without Chrome the page tests fail instead of being skipped, so the gate cannot pass on tests that
 did not run. The one exception is a skip on the per-OS list in `test/allowed-skips.json` (empty on macOS;
@@ -207,7 +207,8 @@ on Linux the four tests that need macOS), which the gate prints by name; see
 [docs/testing.md](testing.md#gate-mode-and-allowed-skips). (How to run the suite on Linux is in
 [docs/testing.md](testing.md#on-linux).) The screenshots in the repo were
 taken on macOS 26, so `npm run test:visual` matches them only there (docs/testing.md). CI also runs
-`npm test` on Node 24.3.0, the oldest `engines` allows; locally it runs on the Node you have.
+the unit tests and the page tests on Node 24.3.0, the oldest `engines` allows; locally they run on the Node you have.
+On a `v*` tag CI builds the release package (`.github/workflows/package.yml`) only after the full run of that commit passed.
 
 ### The test count
 

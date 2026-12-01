@@ -176,6 +176,38 @@ describe('test:diff runs what it chose 3 times in a row and 3 times in parallel'
     assert.match(readFileSync(log, 'utf8'), /flakes/);
   });
 
+  it('--once runs each chosen file once (tiers merged), --only keeps one group, and a gate run fails a skipped test', async () => {
+    // CI's page-test step: node scripts/test-diff.ts --base <ref> --once --only e2e (.github/workflows/ci.yml).
+    const marks = path.join(root, 'once-marks.txt');
+    write(root, 'src/o.ts', 'export const o = 1;\n');
+    write(root, 'test/once.test.ts', `import '../src/o.ts';\nimport { appendFileSync } from 'node:fs';\n${PASSING}appendFileSync(${JSON.stringify(marks)}, 'x');\n`);
+    write(root, 'test/e2e/never.spec.ts', `import '../../src/o.ts';\nthrow new Error('a page spec must not run under --only unit');\n`);
+    let out = '';
+    // The spec imports the changed file too, so it is chosen; --only unit leaves it out.
+    assert.equal(await main(['--once', '--only', 'unit'], { root, changed: ['src/o.ts'], logDir, write: (t) => (out += t) }), 0, out);
+    assert.match(out, /1 files changed; 1 unit test files affected, each run once\./);
+    assert.match(out, /^ok   serial-1: 1 passed/m);
+    assert.doesNotMatch(out, /parallel|tier2|never\.spec/);
+    assert.equal(readFileSync(marks, 'utf8'), 'x', 'ran once');
+    let bad = '';
+    assert.equal(await main(['--only', 'nope'], { root, write: (t) => (bad += t) }), 1);
+    assert.match(bad, /--only takes one of: unit, e2e/);
+    // A skipped test: passes outside a gate run, fails inside one (CI set), as npm test does.
+    write(root, 'test/skippy.test.ts', `import { it } from 'node:test';\nit('runs', () => {});\nit.skip('later', () => {});\n`);
+    const before = process.env.CI;
+    try {
+      delete process.env.CI;
+      assert.equal(await main(['--once', 'test/skippy.test.ts'], { root, logDir, write: () => {} }), 0);
+      process.env.CI = '1';
+      let gate = '';
+      assert.equal(await main(['--once', 'test/skippy.test.ts'], { root, logDir, write: (t) => (gate += t) }), 1, gate);
+      assert.match(gate, /1 skipped: a gate run needs every test to run/);
+    } finally {
+      if (before === undefined) delete process.env.CI;
+      else process.env.CI = before;
+    }
+  });
+
   it('fails a run in which no test ran', async () => {
     write(root, 'test/empty.test.ts', `import { it } from 'node:test';\nit.skip('later', () => {});\n`);
     let out = '';
