@@ -52,6 +52,9 @@ describe('npm test', () => {
     const specs = [path.join(TEST_DIR, 'e2e', 'team.spec.ts')];
     const e2e = nodeArgs('e2e', specs, ['--test-concurrency=4', '--test-name-pattern=lamp']);
     assert.deepEqual(e2e, [path.join(TEST_DIR, '..', 'scripts', 'e2e-run.ts'), '--grep', 'lamp', ...specs]);
+    // A shard (CI splits the page tests over runners) goes through; a malformed one does not reach Playwright.
+    assert.deepEqual(nodeArgs('e2e', [], ['--shard=2/3']).slice(1), ['--shard=2/3']);
+    assert.deepEqual(nodeArgs('e2e', [], ['--shard=2', '--shard=a/b']).slice(1), []);
   });
 
   it('runs the unit tests in parallel, as many at once as node --test or the caller says', () => {
