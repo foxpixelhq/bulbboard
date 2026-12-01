@@ -45,9 +45,9 @@ jobs:
   # ---- The nightly run ----
   plan:
     # Whether the nightly run, or a tag's, has anything to do: it does not when a full run (nightly, tag or by hand)
-    # already passed on this commit. A release is so: the full run by hand on main first, then the tag, whose run only
-    # builds the package. A run by hand always runs. Only the jobs of the full run read the answer; a failure here only
-    # means the run goes on.
+    # already passed on this commit. A tag on a merge commit that a full run (by hand, or the nightly one) already
+    # passed then ends at once, and package.yml's release job, which waits for this run, publishes sooner. A run by
+    # hand always runs. Only the jobs of the full run read the answer; a failure here only means the run goes on.
     if: ${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

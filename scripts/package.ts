@@ -8,9 +8,12 @@
 //      the same version inside, the size limits of 2.5
 //   4. every runtime dependency in package-lock.json was published at least 2 days ago (brew's
 //      --min-release-age=1 would refuse a younger one)
-//   5. smoke: the tarball installed into a temp prefix, then --version, selftest, url, and serve on a free
-//      port with a temp BULBBOARD_HOME and GET / = 200, then stopped
-//   6. sha256, and dist/release/bulbboard.rb rendered from scripts/formula.rb.tmpl
+//   5. the checksums, before anything of the registry runs: the .sha256 and the .integrity (npm pack's own, which
+//      must be the tarball's), and dist/release/bulbboard.rb rendered from scripts/formula.rb.tmpl
+//   6. smoke: a copy of the tarball, in a temp folder, installed into a temp prefix, then --version, selftest, url,
+//      and serve on a free port with a temp BULBBOARD_HOME and GET / = 200, then stopped. The install runs the
+//      install scripts of dependencies from the registry, so afterwards the tarball and its checksums must still be
+//      as step 5 wrote them: the release job publishes exactly what npm pack made
 //   7. the publish steps, printed in order. This script runs none of them: the release job of package.yml
 //      (scripts/publish.ts) publishes a pushed v* tag's tarball, and a person updates the tap.
 //
@@ -24,6 +27,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { type Runner, run } from '../src/run.ts';
+import { integrityOf } from './publish.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -207,7 +211,7 @@ export function publishSteps(version: string, outDir: string): string[] {
   const tgz = `${outDir}/bulbboard-${version}.tgz`;
   return [
     'Nothing was published by this script. On the pushed tag v' + version + ', the release job of package.yml (scripts/publish.ts) publishes this tarball, in this order:',
-    `  1. checks ${tgz} against its .sha256, that v${version} is on origin's main, and waits until CI's full run of that commit passed`,
+    `  1. checks the environment npm and the ruleset "release tags", ${tgz} against its .sha256 and .integrity, that v${version} is on origin's main, and waits until CI's full run of that commit passed`,
     `  2. gh release create v${version} ${tgz} ${tgz}.sha256 --verify-tag --notes-file <this version's section of CHANGELOG.md>`,
     `  3. npm publish ${tgz} --provenance --access public --ignore-scripts   (trusted publishing: no token, no OTP)`,
     `     then npm view bulbboard@${version} dist.integrity    must equal the integrity above (a re-run publishes nothing twice)`,
@@ -368,6 +372,56 @@ export async function smokeInstall(tarball: string, version: string, log: (line:
   return { problems, passed };
 }
 
+export interface Checksums {
+  sha256: string;
+  /** npm's dist.integrity of the tarball (sha512), as npm pack reported it. */
+  integrity: string;
+}
+
+const sumLines = (tarball: string, sums: Checksums) => ({
+  [`${tarball}.sha256`]: `${sums.sha256}  ${path.basename(tarball)}\n`,
+  [`${tarball}.integrity`]: `${sums.integrity}  ${path.basename(tarball)}\n`,
+});
+
+/**
+ * Step 5: writes <tarball>.sha256 and <tarball>.integrity, the checksums the release job holds the tarball to
+ * (scripts/publish.ts). `packed` is the integrity npm pack reported; it must be the tarball's own. Throws otherwise.
+ */
+export function writeChecksums(tarball: string, packed: string | undefined): Checksums {
+  const bytes = readFileSync(tarball);
+  const integrity = integrityOf(bytes);
+  if (!packed) throw new Error('npm pack --json reported no integrity for the tarball');
+  if (packed !== integrity) throw new Error(`npm pack reported the integrity ${packed}, and the tarball on disk has ${integrity}`);
+  const sums = { sha256: createHash('sha256').update(bytes).digest('hex'), integrity };
+  for (const [file, line] of Object.entries(sumLines(tarball, sums))) writeFileSync(file, line);
+  return sums;
+}
+
+/**
+ * Step 6: the smoke install of a copy of the tarball in a temp folder of its own, never of the file that ships. The
+ * install runs the install scripts of dependencies from the registry; afterwards the tarball, its .sha256 and its
+ * .integrity must still be exactly as step 5 wrote them, or nothing ships.
+ */
+export async function smokeFromCopy(tarball: string, sums: Checksums, smoke: (copy: string) => Promise<{ problems: string[]; passed: string[] }>): Promise<{ problems: string[]; passed: string[] }> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'bulbboard-smoke-copy-'));
+  let result: { problems: string[]; passed: string[] };
+  try {
+    const copy = path.join(dir, path.basename(tarball));
+    copyFileSync(tarball, copy);
+    result = await smoke(copy);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const problems = [...result.problems];
+  const now = existsSync(tarball) ? createHash('sha256').update(readFileSync(tarball)).digest('hex') : '(gone)';
+  if (now !== sums.sha256) problems.push(`${path.basename(tarball)} changed during the smoke install (sha256 ${now}, packed ${sums.sha256}): it is not shipped`);
+  for (const [file, line] of Object.entries(sumLines(tarball, sums))) {
+    const there = existsSync(file) ? readFileSync(file, 'utf8') : '(gone)';
+    if (there !== line) problems.push(`${path.basename(file)} changed during the smoke install: it is not shipped`);
+  }
+  return { problems, passed: result.passed };
+}
+
 export interface PackageOptions {
   root: string;
   /** Where the tarball and the formula go. */
@@ -385,7 +439,7 @@ export interface PackageOptions {
 }
 
 export type PackageResult =
-  | { ok: true; tarball: string; sha256: string; integrity: string | undefined; formula: string; steps: string[]; warnings: string[]; passed: string[] }
+  | { ok: true; tarball: string; sha256: string; integrity: string; formula: string; steps: string[]; warnings: string[]; passed: string[] }
   | { ok: false; problems: string[]; warnings: string[] };
 
 /**
@@ -512,7 +566,22 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     return refuse(problems);
   }
 
-  // 5
+  // 5: before anything of the registry runs (step 6).
+  const formula = path.join(o.outDir, 'bulbboard.rb');
+  const discard = () => {
+    for (const file of [tarball, `${tarball}.sha256`, `${tarball}.integrity`, formula]) rmSync(file, { force: true });
+  };
+  let sums: Checksums;
+  try {
+    sums = writeChecksums(tarball, info.integrity);
+  } catch (error) {
+    discard();
+    return refuse([(error as Error).message]);
+  }
+  const template = readFileSync(path.join(import.meta.dirname, 'formula.rb.tmpl'), 'utf8');
+  writeFileSync(formula, renderFormula(template, { version, sha256: sums.sha256 }));
+
+  // 6
   const passed: string[] = [];
   const plan = smokePlan(o.smoke, o.platform ?? process.platform);
   if (plan.skipped) {
@@ -520,23 +589,16 @@ export async function packageRelease(o: PackageOptions): Promise<PackageResult> 
     o.log(plan.skipped);
   }
   if (plan.run) {
-    const smoke = await smokeInstall(tarball, version, o.log);
+    const smoke = await smokeFromCopy(tarball, sums, (copy) => smokeInstall(copy, version, o.log));
     passed.push(...smoke.passed);
     if (smoke.problems.length) {
-      rmSync(tarball, { force: true });
+      discard();
       return refuse(smoke.problems);
     }
   }
 
-  // 6
-  const sha256 = createHash('sha256').update(readFileSync(tarball)).digest('hex');
-  writeFileSync(`${tarball}.sha256`, `${sha256}  ${info.filename}\n`);
-  const template = readFileSync(path.join(import.meta.dirname, 'formula.rb.tmpl'), 'utf8');
-  const formula = path.join(o.outDir, 'bulbboard.rb');
-  writeFileSync(formula, renderFormula(template, { version, sha256 }));
-
   // 7
-  return { ok: true, tarball, sha256, integrity: info.integrity, formula, steps: o.dev ? [] : publishSteps(version, path.relative(o.root, o.outDir) || '.'), warnings, passed };
+  return { ok: true, tarball, sha256: sums.sha256, integrity: sums.integrity, formula, steps: o.dev ? [] : publishSteps(version, path.relative(o.root, o.outDir) || '.'), warnings, passed };
 }
 
 // Run as a script (npm run package). The same test as import.meta.main.

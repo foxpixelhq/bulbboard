@@ -1,14 +1,17 @@
 name: Package
 
-# Two jobs (docs/release.md):
+# Three jobs (docs/release.md):
 #
-#   package  npm run package on a pushed v* tag (a release), and a dev run on a pull request or by hand: npm pack, the
-#            content check, the tarball installed into a temp prefix, and the installed command run (--version,
-#            selftest, serve with GET / = 200, url), then npm publish --dry-run of that tarball. It publishes nothing.
-#   release  on a pushed v* tag only, after both legs of package: the tarball the macOS leg built (the
-#            bulbboard-release artifact) is checked against its sha256, the tag's commit must be on main and CI's
-#            full run of it green (it waits for that run), then the GitHub Release is made from it and npm last
-#            (scripts/publish.ts). npm trusts this workflow file by its name (trusted publishing, OIDC): no token.
+#   package          npm run package on a pushed v* tag (a release), and a dev run on a pull request or by hand: npm
+#                    pack, the content check, the checksums, a copy of the tarball installed into a temp prefix and the
+#                    installed command run (--version, selftest, serve with GET / = 200, url), then npm publish
+#                    --dry-run of that tarball. It publishes nothing.
+#   release          on a pushed v* tag only, after both legs of package: GitHub's settings around the release are
+#                    checked, the tarball the macOS leg built (the bulbboard-release artifact) is checked against its
+#                    sha256 and npm pack's integrity, the tag's commit must be on main and CI's full run of it green
+#                    (it waits for that run), then the GitHub Release is made from it and npm last (scripts/publish.ts).
+#                    npm trusts this workflow file by its name (trusted publishing, OIDC): no token.
+#   release-dry-run  on a pull request: the release job's checks, without a tag and without any right to publish.
 #
 # The tag starts this workflow by itself (push: tags). Until 1.0.2 ci.yml called it for a tag after its gate, as a job
 # with needs: gate and no status function in its `if`: GitHub skips such a job when any job before it in the chain was
@@ -59,9 +62,10 @@ jobs:
         with:
           # The tag must be there: step 1 of the script wants HEAD to be v<version>.
           fetch-depth: 0
+      # The Node (and so the npm) of the release job, which publishes this tarball: one version in .github/node-version.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version-file: .github/node-version
           cache: npm
       # Only tsc is needed to build lib/ (prepack); the terminal library is installed from the tarball.
       - run: npm ci --ignore-scripts
@@ -74,7 +78,8 @@ jobs:
       # one. The release job decides that itself, by integrity.
       - name: npm publish --dry-run
         run: npm publish "dist/release/bulbboard-$(node -p 'require("./package.json").version').tgz" --dry-run --force --ignore-scripts --access public
-      # What the release job publishes: the tarball the macOS leg checked, installed and ran.
+      # What the release job publishes: the tarball the macOS leg packed and checked, with the .sha256 and the
+      # .integrity written before the smoke install (of a copy) ran anything of the registry.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.os == 'macos-26'
         with:
@@ -106,16 +111,18 @@ jobs:
           # origin's main, to check the tag's commit is on it. No token is left in the checkout.
           fetch-depth: 0
           persist-credentials: false
-      # Pinned: trusted publishing needs npm 11.5.1 or newer; Node 24.22.3 ships npm 11.19.1. No npm ci and no cache:
-      # nothing of node_modules runs in this job (scripts/publish.ts uses Node's own modules only).
+      # Pinned in .github/node-version: trusted publishing needs npm 11.5.1 or newer; Node 24.22.3 ships npm 11.19.1.
+      # No npm ci and no cache: nothing of node_modules runs in this job (scripts/publish.ts uses Node's own modules only).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .github/node-version
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: bulbboard-release
           path: dist/release
-      - name: check the tarball, its sha256, npm and the tag's commit on main
+      - name: check the environment, the tag ruleset, the tarball, npm and the tag's commit on main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/publish.ts check
       - name: wait for CI's full run of the tag's commit
         env:
@@ -127,3 +134,35 @@ jobs:
         run: node scripts/publish.ts github-release
       - name: npm publish, last
         run: node scripts/publish.ts npm
+
+  release-dry-run:
+    # The release job's checks on a pull request that changes the packaging, so a broken release job shows before a
+    # tag needs it (a tag is never moved, so a fix there is a new version): the same Node, the same artifact, and
+    # `publish.ts check --dry-run`. No tag: package.json's version, no check of main, and CI's runs of the pull
+    # request's head commit read once. No environment and no id-token: it can publish nothing.
+    needs: package
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    concurrency:
+      group: release-dry-run-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .github/node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bulbboard-release
+          path: dist/release
+      - name: the release job's checks, without a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/publish.ts check --dry-run

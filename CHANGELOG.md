@@ -23,7 +23,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   no npm token exists anywhere, and the package carries a provenance statement that ties it to the commit and the
   workflow run that built it (`npm audit signatures` checks it). It goes out only for a `v*` tag on `main` that only
   an admin can push, after CI's full run of that commit passed, and only after the GitHub Release with the same
-  tarball (the same sha256 that the Homebrew formula checks).
+  tarball (the same sha256 that the Homebrew formula checks): the one `npm pack` made, whose checksums are written
+  before the trial install runs anything from the registry.
 
 ## [1.0.2] - 2026-12-01
 

@@ -50,7 +50,8 @@ describe('npm run package, for real (--dev: this checkout is not at a tag)', { t
     const formula = readFileSync(result.formula, 'utf8');
     assert.ok(formula.includes(`sha256 "${result.sha256}"`));
     assert.ok(formula.includes(`/v${VERSION}/bulbboard-${VERSION}.tgz`));
-    assert.deepEqual(readdirSync(out).sort(), ['bulbboard.rb', `bulbboard-${VERSION}.tgz`, `bulbboard-${VERSION}.tgz.sha256`].sort());
+    assert.match(readFileSync(`${result.tarball}.integrity`, 'utf8'), new RegExp(`^${result.integrity.replace(/[+/]/g, '\\$&')}  bulbboard-${VERSION}\\.tgz\\n$`));
+    assert.deepEqual(readdirSync(out).sort(), ['bulbboard.rb', `bulbboard-${VERSION}.tgz`, `bulbboard-${VERSION}.tgz.sha256`, `bulbboard-${VERSION}.tgz.integrity`].sort());
   });
 
   it('is in the size limits, with room', () => {

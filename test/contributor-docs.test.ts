@@ -155,8 +155,21 @@ describe('CONTRIBUTING.md', () => {
     assert.doesNotMatch(ci, /id-token: write|contents: write/);
     const code = release.replace(/^\s*#.*\n/gm, '');
     assert.doesNotMatch(code, /npm ci|npm install|cache:/, 'no dependency runs next to the publish token');
-    assert.match(release, /node-version: '24\.22\.3'/, 'a pinned Node, whose npm can publish with trusted publishing');
+    // One pinned Node for the jobs that pack, check and publish: the npm that packs is the npm that publishes.
+    assert.match(read('.github/node-version'), /^\d+\.\d+\.\d+\n$/, 'a pinned Node, whose npm can publish with trusted publishing');
+    const dryRun = jobs.find((j) => j.startsWith('release-dry-run:')) ?? '';
+    for (const [name, job] of [['package', packageJob], ['release', release], ['release-dry-run', dryRun]] as const) {
+      assert.match(job, /actions\/setup-node@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+node-version-file: \.github\/node-version\n/, name);
+    }
+    assert.doesNotMatch(pkg, /^\s+node-version:/m, 'no Node of its own anywhere else');
     assert.match(release, /persist-credentials: false/);
+    // The check reads GitHub's settings (the environment's policy, the tag ruleset) with the job's token.
+    assert.match(release, /env:\n\s+GH_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/publish\.ts check\n/);
+    // A pull request runs the same checks without a tag, and can publish nothing.
+    assert.match(dryRun, /^\s+needs: package\n\s+if: \$\{\{ github\.event_name == 'pull_request' && github\.event\.action != 'closed' \}\}$/m);
+    assert.match(dryRun, /permissions:\n\s+contents: read\n\s+actions: read\n/);
+    assert.doesNotMatch(dryRun.replace(/^\s*#.*\n/gm, ''), /environment:|id-token|contents: write/);
+    assert.match(dryRun, /actions\/download-artifact@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+name: bulbboard-release\n[^]*HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n\s+run: node scripts\/publish\.ts check --dry-run\n/);
     const steps = ['check', 'wait-ci', 'github-release', 'npm'].map((step) => release.indexOf(`run: node scripts/publish.ts ${step}\n`));
     assert.ok(steps.every((at) => at > 0), `every step is there: ${steps.join(',')}`);
     assert.deepEqual([...steps].sort((a, b) => a - b), steps, 'in order: checks, CI, the Release, npm last');

@@ -1289,7 +1289,16 @@ above, and what does not:
   `package.yml` on a `v*` tag (trusted publishing: no npm token anywhere), in the environment `npm`
   that only `v*` tags may deploy to, after CI's full run of the tag's commit on `main` passed; only an admin
   creates, moves or deletes a `v*` tag (the ruleset "release tags"); and a protected tap branch
-  ([docs/release.md](release.md)).
+  ([docs/release.md](release.md)). The release job checks the environment's policy and the ruleset before it
+  publishes, and the tarball against the checksums written before the smoke install ran anything of the registry.
+- **An accepted risk: the one factor of a publish is an admin's tag push.** Before, every npm publish needed the
+  maintainer's 2FA code at a terminal. Now a `v*` tag pushed by an admin of the repository publishes, with no
+  reviewer and no second factor of npm's (the environment `npm` has no required reviewers, by choice: the pushed tag
+  is the decision). Whoever holds an admin's GitHub session or credentials can publish a version: a commit on `main`,
+  green in CI's full run, and nothing else. What is still required: the commit is on `main` (so it passed the pull
+  request ruleset of `main`), and every publish carries npm's provenance, which names the commit and the workflow
+  run, so a version published this way can be traced. Once the first publish from CI went through, the package's
+  npm setting "Require two-factor authentication and disallow tokens" closes the old path of a token.
 - **The way back is on disk before the tab opens**: `last-update.json` holds from, to, the kind and the
   command that goes back (`npm i -g bulbboard@<previous>` for npm); Homebrew keeps no older versions, so for
   brew it says so and names the npm command. Without that record no tab opens. `npm run rollback` reads it

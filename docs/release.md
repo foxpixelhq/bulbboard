@@ -12,7 +12,8 @@ installs learn about a release.
    `[Release] Bulbboard X.Y.Z` (signed off) on a new branch `release-X.Y.Z`. No tag, no push.
 2. The [local release gate](updates.md#the-local-release-gate) passes on that commit.
 3. `git push -u origin release-X.Y.Z` and a pull request of it into `main`: the ruleset of `main` takes no direct
-   push. Its CI gate and the Package check (both legs, with `npm publish --dry-run`) run on it. Merge it.
+   push. Its CI gate and the Package checks (both legs, with `npm publish --dry-run`, and release-dry-run) run on it.
+   Merge it.
 4. `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
    on the merge commit, and refuses unless `main` is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
    CHANGELOG.md has its section, and neither the clone nor origin has the tag.
@@ -30,17 +31,23 @@ A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or m
 `package.yml` has two jobs on a `v*` tag:
 
 - **package**, on macOS 26 and on Ubuntu: `npm run package` (scripts/package.ts) checks that HEAD is the tag and the
-  tree is clean, packs the tarball, checks what is in it, installs and runs it (macOS only: the package is
-  darwin-only), writes its sha256 and the formula, and runs `npm publish --dry-run` of it. The macOS leg uploads
-  `dist/release/` as the artifact `bulbboard-release`.
+  tree is clean, packs the tarball and checks what is in it. Then, before anything of the registry runs, it writes
+  the tarball's `.sha256` and `.integrity` (npm pack's own integrity, which must be the file's) and the formula. Only
+  then does it install a copy of the tarball, from a temp folder, and run it (macOS only: the package is
+  darwin-only). That install runs the install scripts of dependencies from the registry; afterwards the tarball and
+  both checksum files must be exactly as written, or nothing ships. Last, `npm publish --dry-run` of the tarball.
+  The macOS leg uploads `dist/release/` as the artifact `bulbboard-release`.
 - **release**, on Ubuntu, after both legs passed (scripts/publish.ts, one step each):
-  1. `check`: npm is 11.5.1 or newer (Node 24.22.3, pinned, ships 11.19.1), the tarball matches its `.sha256`, its
-     `package.json` is `bulbboard@X.Y.Z` with `"os": ["darwin"]`, the tag is still on the commit the run is for, and
-     that commit is on origin's `main`.
+  1. `check`: GitHub's settings around the release are as below (the environment `npm` lets exactly the tags `v*`
+     deploy; the ruleset "release tags" is active on `refs/tags/v*` with creation, update and deletion, and its bypass
+     list, when GitHub shows it, is the admin role alone). npm is 11.5.1 or newer. The tarball matches its `.sha256`
+     and npm pack's `.integrity`, and its `package.json` is `bulbboard@X.Y.Z` with `"os": ["darwin"]`. The tag is
+     still on the commit the run is for, and that commit is on origin's `main`.
   2. `wait-ci`: CI's full run of that commit passed. A full run is one of `ci.yml` started by a tag, the nightly
      schedule or by hand; a pull request's run is the lighter gate and does not count. While the tag's own run is
-     running (up to about 45 minutes), the job waits for it; it stops at a failed run, at no full run after 15
-     minutes, and after 100 minutes in all. Nothing is published then.
+     running (up to about 45 minutes), the job waits for it. It stops at a failed run of the tag (even when another
+     full run of the commit passed: re-run the tag's run to go on), at a failed full run with none that passed, at
+     no full run after 15 minutes, and after 100 minutes in all. Nothing is published then.
   3. `github-release`: `gh release create vX.Y.Z <tgz> <tgz>.sha256 --verify-tag` with the version's CHANGELOG.md
      section as notes. `--verify-tag`: the Release is made for the pushed tag, never for a new one.
   4. `npm`, last: `npm publish <tgz> --provenance --access public --ignore-scripts`, then
@@ -49,7 +56,15 @@ A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or m
 
 The job installs nothing (no `npm ci`, no cache): scripts/publish.ts uses Node's own modules only, so no dependency
 runs next to the publish token. It alone has `contents: write` (the Release) and `id-token: write` (npm's OIDC
-token); the rest of the workflow reads only.
+token); the rest of the workflow reads only. Its Node is the package job's, one version in `.github/node-version`
+(24.22.3, which ships npm 11.19.1), so the npm that packs is the npm that publishes.
+
+**A pull request runs the release job's checks first.** The job **release-dry-run** of `package.yml` runs on a pull
+request that changes the packaging: the same Node, the same artifact, and `node scripts/publish.ts check --dry-run`.
+That is the step `check` without a tag: the version of `package.json`, no check of `main`, and CI's runs of the pull
+request's head commit read once, not waited for. It has no environment and no `id-token`, so it can publish nothing.
+A tag is never moved, so a release job that breaks on its tag is fixed only by a new version: this is where it
+breaks first.
 
 **A re-run publishes nothing twice.** A GitHub Release that is already there with the same tarball (same sha256)
 counts as made, and a version npm already has with the same `dist.integrity` counts as published. With another
@@ -74,7 +89,9 @@ things follow from npm's rules:
 
 ## What GitHub enforces
 
-Two settings of the repository, both made with `gh api` by its admin:
+Two settings of the repository, both made with `gh api` by its admin, and both read by the step `check` of the release
+job (and of release-dry-run) before anything is published (`checkEnvironment` in scripts/publish.ts). A deleted
+environment would not stop a run on its own: a job that names a missing environment gets a new one without rules.
 
 - **The environment `npm`**: the release job runs in it, and its deployment policy lets only `v*` tags deploy, so
   no branch, pull request or run by hand gets npm's trust. No required reviewers: the pushed tag is the decision.
@@ -94,7 +111,8 @@ gh api --method POST repos/foxpixelhq/bulbboard/rulesets --input - <<'EOF'
 EOF
 ```
 
-`actor_id` 5 is the repository role admin. To check them:
+`actor_id` 5 is the repository role admin. To check them by hand (the release job reads the same, except the bypass
+list, which GitHub shows only to whoever can edit the ruleset):
 
 ```sh
 gh api repos/foxpixelhq/bulbboard/environments/npm --jq '{deployment_branch_policy, rules: [.protection_rules[].type]}'
