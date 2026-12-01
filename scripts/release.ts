@@ -1,7 +1,7 @@
 // npm run release -- X.Y.Z: sets the version, commits it and makes the tag vX.Y.Z, on a clean main
 // with a CHANGELOG.md section for that version and every released section as its tag has it (origin's
 // tags fetched first). It pushes nothing: a person (or the orchestrator, once allowed) runs the release
-// gate (the local one; CI runs in the public repository and is off in the private one) before any push, pushes main, and only then pushes the tag, which
+// gate (the local one; CI runs on the pushed commit) before any push, pushes main, and only then pushes the tag, which
 // is what clones update to. A tag on origin is never moved: a fix is a new patch version. docs/updates.md
 // has the whole flow.
 import { realpathSync } from 'node:fs';
@@ -306,7 +306,7 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
       `${files.length ? `Committed Release ${tag} (${files.join(', ')}) and tagged` : 'Tagged'} it as ${tag}. Nothing was pushed. To publish it, in this order:`,
       '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
       '  2. git push origin main',
-      '  3. where CI runs (the public repository; it is off in the private one), wait until it passes for that commit',
+      '  3. wait until CI passes for that commit on GitHub',
       `  4. git push origin ${tag}    (clones update to it from here on; a tag is never moved, a fix is a new version)`,
     ].join('\n'),
     ...(warning || counts.note ? { warning: [warning, counts.note].filter(Boolean).join(' ') } : {}),

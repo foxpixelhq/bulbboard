@@ -1161,8 +1161,8 @@ This is a clone's update; a copy installed by Homebrew or npm is [below](#homebr
   `refs/remotes/origin/main`, and its `package.json` saying the same version. A tag someone pushed for a
   commit that only a fork or a branch has does not count; neither does a tag whose version disagrees.
   So whoever can publish an update is whoever can push to `main` of that repo. Releases pass the release
-  gate first (the local one in docs/updates.md, before any push; CI runs in the public repository and is off
-  in the private one), push `main`, and only
+  gate first (the local one in docs/updates.md, before any push; CI then runs on the pushed commit), push
+  `main`, and only
   then push the tag (`npm run release` prints those steps).
 - **The commit that was checked**: the update moves to the commit the check verified, not to the tag
   name, and checks everything again first. On `main` it is a fast-forward (`git merge --ff-only`); a
