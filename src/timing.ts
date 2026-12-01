@@ -16,6 +16,8 @@ export const TIMING = {
     machineMs: 20_000,
     /** Where the Mac app's notifications stand (src/appChannel.ts, STATUS_LINE): one line on a local socket, only while a page looks. */
     appNotificationsMs: 10_000,
+    /** Whether gh holds a github.com login for push-branch (src/ghReady.ts): a local read, only while that setting is on and a page looks. */
+    ghReadyMs: 300_000,
   },
   /** The findings, reviews, repos and setup pollers stand still once nobody asked for the state this long. */
   idleAfterMs: 120_000,

@@ -309,6 +309,9 @@ pull request of the branch was closed or merged. Then:
 - With none open it opens one into the default branch with that text (`gh pr create`). Without the file, or
   without a title on its first line, it pushes nothing and says so.
 
+It needs `gh` on the worker's `PATH`, logged in to github.com (`gh auth login --hostname github.com`); without it,
+it refuses before any push and says how to fix it, as Settings and Health do.
+
 Merging stays with you; it never merges. Exit 0: pushed, and the pull request opened or updated. Exit 1: the
 push or gh failed on the way (a push origin rejects is never forced); the line says which, and whether the
 branch was pushed. Exit 2: refused, or given an argument; nothing was pushed. The limits and what they do not

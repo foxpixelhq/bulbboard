@@ -87,6 +87,7 @@ import { agentArchiveDir, agentRemover } from './agentRemoval.ts';
 import { catalogView, loadCatalog } from './reviewers.ts';
 import { appNotificationsTile, lawSandboxTile } from './healthTile.ts';
 import { readOrigin } from './pushBranch.ts';
+import { ghAdvice, ghTile } from './ghReady.ts';
 import { SandboxProof, runLawCheck } from './lawProof.ts';
 import { advanceLaw } from './lawResearch.ts';
 import { settleReviews } from './reviewSettle.ts';
@@ -546,6 +547,12 @@ const appNotificationsPoller: Poller<NotificationsSeen> | null = appNotification
       demand,
     })
   : null;
+
+/**
+ * Whether gh is ready for push-branch (src/ghReady.ts), for Health: checked only while Push and open pull requests
+ * without asking is on, and again at once when it is turned on (actionContext.ghReady).
+ */
+const ghPoller = new Poller<string | null>('ghReady', async () => (settings.get('pushBranch') === 'on' ? ghAdvice(run) : null), { intervalMs: TIMING.poll.ghReadyMs, demand });
 
 /** Runs `anchor --outward ask` on git status as a worker's hook does; ms, or null when it fails or does not let it pass. */
 function timeOutwardCheck(node: string, script: string, cwd: string): Promise<number | null> {
@@ -1235,6 +1242,8 @@ async function dashboardState(): Promise<DashboardState> {
     personOnly: personGate.tile(),
     configChange: configTile(configWatch.pending()),
     appNotifications: appNotifications ? appNotificationsTile(appNotificationsPoller!.snapshot.data?.state ?? 'none', appNotifications.denied) : null,
+    // Only while the setting is on: turned off, the last check no longer counts.
+    ghReady: settings.get('pushBranch') === 'on' ? ghTile(ghPoller.snapshot.data ?? null) : null,
     startAtLogin: platform.startAtLogin?.status() ?? null,
     noStartAtLogin: platform.noStartAtLogin,
     access: folderAccess.view(),
@@ -1248,6 +1257,10 @@ const actionContext: ActionContext = {
   home,
   projectRoot,
   paths,
+  ghReady: async () => {
+    await ghPoller.refresh();
+    return ghPoller.snapshot.data ?? null;
+  },
   run,
   settings,
   control,
@@ -1457,6 +1470,7 @@ server.listen(port, '127.0.0.1', () => {
   // The checkup starts after the first session list (see the sessions poller).
   for (const poller of Object.values(pollers)) if (poller !== pollers.checkup) poller.start();
   appNotificationsPoller?.start();
+  ghPoller.start();
   hooks.start();
   // The server parts of approved modules (docs/modules.md); the orchestrator's brief then gets their sections too.
   void moduleServer

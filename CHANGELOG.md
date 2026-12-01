@@ -12,6 +12,7 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 - Settings › Push and open pull requests without asking (off by default): a worker pushes its own branch and
   opens or updates its pull request with `bulbboard push-branch`, without a prompt. Never the default branch,
   never forced, only to origin as it was at the worker's start, on github.com; merging stays with you, and `git push` or `gh pr` typed by a worker still ask.
+  It needs the GitHub CLI logged in to github.com: Settings, Health and the command say when it is not.
 
 ## [1.0.1] - 2026-12-01
 

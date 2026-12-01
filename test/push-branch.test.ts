@@ -74,10 +74,12 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
 }
 
 /** gh and origin's URLs stood in for; every other command is real. `prs` is what gh pr list answers. */
-function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult } = {}) {
+function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult; auth?: RunResult } = {}) {
   const gh: string[][] = [];
   const pushes: string[][] = [];
   const run: Runner = async (command, args, options) => {
+    // gh's stored login for github.com (src/ghReady.ts): a made-up token, which push-branch drops unread.
+    if (command === 'gh' && args[0] === 'auth') return o.auth ?? ok('gho_made_up\n');
     if (command === 'gh') {
       gh.push(args);
       if (args[1] === 'list') return Array.isArray(o.prs) || o.prs === undefined ? ok(JSON.stringify(o.prs ?? [])) : o.prs;
@@ -217,6 +219,9 @@ describe('bulbboard push-branch', () => {
       ['a push URL added since the start', { origin: { fetch: ['ada/demo'], push: ['ada/demo'] } }, { urls: [REPO, `${REPO}\n${REPO}`] }, { text: 'T\n' }, /origin changed since this worker started: .*names github\.com\/ada\/demo \(push: github\.com\/ada\/demo, github\.com\/ada\/demo\) now/],
       ['no origin kept at the start', { origin: null }, {}, { text: 'T\n' }, /Bulbboard did not keep what origin named when this worker started/],
       ['gh pr list failing', {}, { prs: failed('gh: not logged in') }, { text: 'T\n' }, /gh pr list failed: gh: not logged in/],
+      // gh not ready: the same words as Settings and Health (src/ghReady.ts), before any push.
+      ['gh not installed', {}, { auth: { ...failed(''), code: null, spawnError: 'spawn gh ENOENT' } }, { text: 'T\n' }, /nothing was pushed: The GitHub CLI \(gh\) is not installed or not on Bulbboard's PATH\. Install the GitHub CLI .*gh auth login --hostname github\.com in a terminal\. Until then leave the push and the pull request to Ada/],
+      ['gh not logged in to github.com', {}, { auth: failed('no oauth token found for github.com') }, { text: 'T\n' }, /nothing was pushed: The GitHub CLI \(gh\) is not logged in to github\.com\. Run gh auth login --hostname github\.com in a terminal\./],
       ['gh pr list answering something else', {}, { prs: ok('{"no":"list"}') }, { text: 'T\n' }, /gh pr list failed/],
     ];
     for (const [name, options, fake, o, why] of cases) {

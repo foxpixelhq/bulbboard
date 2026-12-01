@@ -340,6 +340,11 @@ follow a change at once; with it on, the brief of a new worker tells it to push 
 a push and a pull request ask you. The limits are in
 [the security model](security-model.md#push-and-pull-request-without-asking-a-setting-off-by-default).
 
+It needs the GitHub CLI: `gh` installed, on Bulbboard's `PATH` and on the workers', and logged in to github.com
+(`gh auth login --hostname github.com`). Turning the setting on checks that and, when it is not so, says how to
+fix it; Health says the same while the setting is on ([GitHub CLI](health.md#github-cli)), and push-branch
+refuses with the same words before any push.
+
 ### Hand off at
 
 The orchestrator reads its whole context on every reply. Once its context passes this, Bulbboard asks it

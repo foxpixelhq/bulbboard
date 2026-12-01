@@ -23,6 +23,7 @@ import path from 'node:path';
 import { chooseAppDir } from './brand.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
 import { appPathsIn } from './paths.ts';
+import { ghAdvice } from './ghReady.ts';
 import { ownBranch } from './refGuard.ts';
 import { type Runner, run as realRun } from './run.ts';
 import { SettingsStore } from './settings.ts';
@@ -202,6 +203,10 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   const raw = textFile === null ? null : await readFile(textFile).then((b) => b.subarray(0, MAX_TEXT).toString('utf8'), () => null);
   const text = raw === null ? null : prText(raw);
   const where = textFile ?? `$CLAUDE_JOB_DIR/tmp/${PR_TEXT_FILE}`;
+
+  // gh installed and logged in to github.com, said as Settings and Health say it (src/ghReady.ts), before any push.
+  const notReady = await ghAdvice(run);
+  if (notReady !== null) return refuse(`${notReady} Until then ${PUSH_WORDS.ask(operator).replace(/^L/, 'l')}`);
 
   const listed = await gh(['pr', 'list', `--repo=${repo}`, `--head=${branch}`, '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository']);
   const prs = listed.code === 0 ? ownPullRequests(listed.stdout) : null;

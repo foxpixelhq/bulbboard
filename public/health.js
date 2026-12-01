@@ -15,7 +15,7 @@ export const HEALTH_TEXT_MAX = 100;
 export const HEALTH_DOCS = `${REPO_URL}/blob/main/docs/health.md`;
 
 /** The headings of docs/health.md that Health links to; test/health.test.ts holds each to a heading there. */
-export const HEALTH_ANCHORS = ['old-login', 'changed-surface', 'protected-folders', 'wsl', 'mods', 'folder-trust', 'stopped-sessions', 'leftover-processes', 'data-sources', 'setup', 'law-research', 'refused-requests', 'warnings'];
+export const HEALTH_ANCHORS = ['old-login', 'changed-surface', 'protected-folders', 'wsl', 'mods', 'folder-trust', 'stopped-sessions', 'leftover-processes', 'data-sources', 'setup', 'law-research', 'refused-requests', 'warnings', 'github-cli'];
 
 /** @param {string} anchor */
 export const healthDocs = (anchor) => `${HEALTH_DOCS}#${anchor}`;
@@ -223,6 +223,8 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
     const n = state.appNotifications;
     tiles.push({ tone: n.tone, title: n.title, text: n.cause, tip: n.fix ?? undefined, action: n.action });
   }
+  // Push and open pull requests without asking is on and gh is not ready for it: the server words it (src/ghReady.ts).
+  if (state.ghReady) tiles.push({ tone: state.ghReady.tone, title: state.ghReady.title, text: state.ghReady.cause, docs: 'github-cli', tip: state.ghReady.fix ?? undefined });
   for (const f of untrusted) {
     const what = f.kind === 'reviews' ? 'Reviews' : 'The orchestrator';
     tiles.push({ tone: 'warn', title: `Claude Code does not trust the ${f.kind === 'reviews' ? 'reviews' : 'orchestrator'} folder`, text: `${what} cannot start in ${tilde(f.folder)}.`, docs: 'folder-trust' });

@@ -314,7 +314,23 @@ export const MORE: Mutation[] = [
     ['planning-legal-narrow', 'the legal rule leaves out emails and analytics', 'emails sent to people,\nanalytics, tracking or cookies, or what', 'or what'],
     ['planning-legal-unshown', 'the plan shown to the person leaves the legal research out', '; and a\n   legal research when the legal rule below holds', ''],
   ]),
+  ...forModule('src/ghReady.ts', ['test/gh-ready.test.ts', 'test/push-branch.test.ts'], [
+    ['ready-always', 'gh counts as ready whatever it answers', '  if (r.code === 0) return null;', '  return null;'],
+    ['install-fix', 'a missing gh is told to log in, not to install it', '  if (r.spawnError !== null) return', '  if (false) return'],
+    ['asks-github', 'the check asks GitHub instead of reading gh’s stored login', "['auth', 'token', '--hostname', 'github.com']", "['auth', 'status', '--hostname', 'github.com']"],
+  ]),
+  ...forModule('src/actions/settings.ts', ['test/gh-ready.test.ts'], [
+    ['gh-message', 'turning push-branch on says nothing of gh', 'message: gh ? `${saved} ${gh}` : saved', 'message: saved'],
+  ]),
+  ...forModule('src/main.ts', ['test/gh-ready.test.ts'], [
+    ['gh-tile', 'Health has no tile for gh', "ghReady: settings.get('pushBranch') === 'on' ? ghTile(ghPoller.snapshot.data ?? null) : null,", 'ghReady: null,'],
+    ['gh-tile-off', 'the gh tile stays after the setting is turned off', "ghReady: settings.get('pushBranch') === 'on' ? ghTile(", 'ghReady: true ? ghTile('],
+  ]),
+  ...forModule('public/health.js', ['test/health.test.ts'], [
+    ['gh-tile', 'the page draws no tile for gh', '  if (state.ghReady) tiles.push(', '  if (false) tiles.push('],
+  ]),
   ...forModule('src/pushBranch.ts', ['test/push-branch.test.ts'], [
+    ['gh-check', 'push-branch does not check gh before the push', '  if (notReady !== null) return refuse(', '  if (false) return refuse('],
     ['switch', "push-branch follows sync-main's switch", "settings.get('pushBranch') === 'on'", "settings.get('syncMain') === 'on'"],
     ['no-tags', 'a tag git follows by itself goes along', "'push', '--no-follow-tags', ", "'push', "],
     ['refspec', 'the push moves every branch, forced', "url, `refs/heads/${branch}:refs/heads/${branch}`]", "url, '+refs/heads/*:refs/heads/*']"],

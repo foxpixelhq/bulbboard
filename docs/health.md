@@ -127,6 +127,17 @@ Editor, with its icon. Health says so once, with a button that opens System Sett
 goes when you allow Bulbboard there (one late answer from the app does not hide it; the next poll does, if the app still says nothing). No tile while the app is not running, while macOS has not asked yet, or with
 an app built before the status request (docs/mac-app.md, Notifications): rebuild it with `bulbboard app`.
 
+## GitHub CLI
+
+With Settings › Push and open pull requests without asking on, a worker pushes and opens its pull request with
+`bulbboard push-branch`, which uses the GitHub CLI. Health says so when `gh` is not installed (on Bulbboard's
+`PATH`), or holds no login for github.com, with the fix: install it (`brew install gh`, or
+https://cli.github.com) and run `gh auth login --hostname github.com` in a terminal. Bulbboard asks `gh auth
+token --hostname github.com`, which reads gh's stored login and asks no server; it drops the token unread. So it
+does not know whether GitHub still takes that login: a revoked one shows at the worker's first push-branch, with
+gh's own words. Checked when you turn the setting on and every 5 minutes while a page looks; no tile while the
+setting is off.
+
 ## Refused requests
 
 A program running inside a Claude Code session sent a request only you may send (a page-only action, a terminal,

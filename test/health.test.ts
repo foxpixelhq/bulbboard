@@ -13,6 +13,7 @@ import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
 import { demoState } from '../src/demo.ts';
 import { lawSandboxTile } from '../src/healthTile.ts';
 import { configTile } from '../src/configWatch.ts';
+import { GH_INSTALL, GH_LOGIN, ghTile } from '../src/ghReady.ts';
 import { PersonGate } from '../src/personOnly.ts';
 
 type Any = any;
@@ -104,6 +105,7 @@ describe('Health says one short sentence per item', () => {
       ...sentences({ ...troubled(), personOnly: await refusedTile(1) }),
       ...sentences({ ...troubled(), personOnly: await refusedTile(1234) }),
       ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
+      ...sentences({ ...troubled(), ghReady: ghTile(`The GitHub CLI (gh) is not installed or not on Bulbboard's PATH. ${GH_INSTALL}`) }),
       ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
       ...sentences(offPath(troubled())),
     ];
@@ -160,7 +162,11 @@ describe('the lamps of Health', () => {
     const changed = healthTiles({ ...state, configChange: configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.action?.name === 'config.acknowledge') as Any;
     assert.deepEqual([changed?.tone, changed?.title, changed?.text, changed?.action.label, changed?.tip.startsWith('/Users/ada/.claude/settings.json changed (found when w1 started or resumed). ')], ['bad', "Claude Code's configuration changed", 'Workers are not started or resumed until you look at it.', 'I have seen it', true]);
     assert.equal(changed?.word, 'needs you', 'the mark says what the person does, not that something failed');
-    for (const t of [...tiles, changed]) {
+    // gh not ready for push-branch: the server's words, the fix as the tip, and the link to its section of docs/health.md.
+    const gh = healthTiles({ ...state, ghReady: ghTile(`The GitHub CLI (gh) is not logged in to github.com. ${GH_LOGIN}`) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.docs === 'github-cli') as Any;
+    assert.deepEqual([gh?.tone, gh?.title, gh?.text, gh?.tip], ['warn', 'GitHub CLI not ready for push-branch', 'Workers cannot push or open pull requests without asking.', `The GitHub CLI (gh) is not logged in to github.com. ${GH_LOGIN}`]);
+    assert.equal(healthTiles({ ...state, ghReady: null }, { tilde, setup: [], untrusted: [] }).some((t: Any) => t.docs === 'github-cli'), false);
+    for (const t of [...tiles, changed, gh]) {
       assert.ok(['warn', 'bad'].includes(t.tone), t.title);
       assert.ok(!(t.action && t.docs), `${t.title}: one action`);
       assert.equal(lampLook(t.tone), 'waiting', t.title);
