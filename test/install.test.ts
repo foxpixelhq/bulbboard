@@ -128,6 +128,59 @@ describe('planInstall', () => {
     assert.deepEqual(calls.filter((c) => c[1] !== 'print'), [], 'not started (only asked: launchctl print changes nothing)');
     assert.equal(readFileSync(path.join(ctx.home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8'), launchAgentPlist(ctx), 'but written');
   });
+
+  it('keeps a findings or park rule of your own in CLAUDE.md and adds no second one', async () => {
+    const rows: Array<[string, boolean]> = [
+      ['Anything outside the task goes to my /park-finding skill.\n', true],
+      ['Use park_finding for stray bugs.\n', true],
+      ['Park Finding results in ~/notes.\n', true],
+      ['Put leads in the Findings Inbox.\n', true],
+      ['Nothing about parking here, only a finding of fact.\n', false],
+    ];
+    for (const [memory, keeps] of rows) {
+      const { ctx, home } = context();
+      mkdirSync(path.join(home, '.claude'));
+      const file = path.join(home, '.claude', 'CLAUDE.md');
+      writeFileSync(file, memory);
+      const step = (await planInstall(ctx, { ...ALL, guardrails: false })).find((s) => s.id === 'claude-md')!;
+      await step.apply?.();
+      const after = readFileSync(file, 'utf8');
+      if (keeps) {
+        assert.equal(step.apply, undefined, memory);
+        assert.match(step.detail, /findings or park rule of your own, so it is kept and no second rule is added/, memory);
+        assert.equal(after, memory, 'the file is untouched');
+      } else {
+        assert.ok(step.apply, memory);
+        assert.equal(after, `${memory}${CLAUDE_MD_LINE}\n`, memory);
+      }
+    }
+  });
+
+  it('says what a findings folder it did not create holds, and by default leaves it alone with a folder of its own; adopting it is a choice', async () => {
+    const foreign = (home: string, names: string[]) => {
+      mkdirSync(path.join(home, '.claude', 'findings'), { recursive: true });
+      for (const name of names) writeFileSync(path.join(home, '.claude', 'findings', name), '{}');
+    };
+    const rows: Array<{ names: string[] | null; findings?: 'adopt' | 'own'; saved: Record<string, unknown>; said: RegExp | null }> = [
+      { names: ['a.json', 'b.json', 'c.json'], saved: { findingsDir: '~/.config/bulbboard/findings' }, said: /~\/\.claude\/findings holds 3 files that Bulbboard did not create.*uses its own folder ~\/\.config\/bulbboard\/findings/ },
+      { names: ['a.json', 'b.json', 'c.json'], findings: 'own', saved: { findingsDir: '~/.config/bulbboard/findings' }, said: /holds 3 files/ },
+      { names: ['a.json'], findings: 'adopt', saved: {}, said: /~\/\.claude\/findings holds 1 file that Bulbboard did not create.*adopts it/ },
+      { names: [], saved: {}, said: null },
+      { names: null, saved: {}, said: null },
+    ];
+    for (const row of rows) {
+      const { ctx, home } = context();
+      if (row.names) foreign(home, row.names);
+      const settings = (await planInstall(ctx, { ...ALL, ...(row.findings ? { findings: row.findings } : {}) })).find((s) => s.id === 'settings')!;
+      if (row.said) assert.match(settings.detail, row.said, JSON.stringify(row));
+      else assert.doesNotMatch(settings.detail, /findings/i, JSON.stringify(row));
+      await settings.apply!();
+      const saved = JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), 'utf8')) as Record<string, unknown>;
+      assert.equal(saved.findingsDir, row.saved.findingsDir, JSON.stringify(row));
+      if (row.names) assert.deepEqual(readdirSync(path.join(home, '.claude', 'findings')).sort(), [...row.names].sort(), 'the other tool’s folder is not touched');
+    }
+  });
+
 });
 
 describe('the council skills', () => {

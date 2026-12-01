@@ -10,6 +10,10 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 ### Added
 
 - `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
+- Setup notices a `~/.claude/findings` folder that another tool filled, says how many files it holds, and asks
+  whether to adopt it or to use a folder of Bulbboard's own (`--yes` takes the own folder and says so;
+  `--adopt-findings` adopts). A finding with the status `ticketed`, as other tools write it, is read and counts
+  as closed instead of being listed as invalid.
 
 ### Changed
 
@@ -22,6 +26,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ### Fixed
 
+- Setup no longer adds a second findings line to `~/.claude/CLAUDE.md` when it already has a rule about
+  `/park-finding` or a findings inbox: yours is kept, and setup says so.
 - The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
   in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
   the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot.
