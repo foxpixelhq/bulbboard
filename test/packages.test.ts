@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, lutimesSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { HiddenRepos } from '../src/hidden.ts';
-import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
+import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeLivePrivateNpmConfigs, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
@@ -406,6 +406,70 @@ describe('PackageChecker', () => {
     assert.deepEqual(lines.map((l) => l.replace(/^\S+ /, '')), ['[packages] removed 2 private copies of your npm config left by a check that did not finish.']);
     assert.equal(await removeStalePrivateNpmConfigs(2 * 60_000, path.join(dir, 'no-such-folder'), now), 0);
     assert.equal(lines.length, 1, 'nothing to say when nothing was left');
+  });
+
+  it('removes the private copies of checks still running when the server stops: at its shutdown and at any exit, not after npm', { timeout: 60_000 }, async (t) => {
+    const dir = scratch(t, 'npm-copy-shutdown');
+    const userconfig = path.join(dir, 'user.npmrc');
+    writeFileSync(userconfig, '//npm.example.test/:_authToken=${BULBBOARD_TEST_TOKEN}\n');
+    process.env.BULBBOARD_TEST_TOKEN = 'tok-1234567890';
+    t.after(() => void delete process.env.BULBBOARD_TEST_TOKEN);
+
+    // In the server: shutdown removes the copy while npm still runs.
+    let release: () => void = () => {};
+    let started: (copy: string) => void = () => {};
+    const running = new Promise<string>((resolve) => (started = resolve));
+    const checker = new PackageChecker({
+      run: async (_command, _args, options) => {
+        started(options.env!.npm_config_userconfig!);
+        await new Promise<void>((resolve) => (release = resolve));
+        return result({ code: 0, stdout: '{}' });
+      },
+      cacheFile: path.join(dir, 'packages.json'),
+      concurrency: 1,
+      timeoutMs: 1000,
+      maxAgeMs: 60_000,
+      configFiles: async () => ({ userconfig }),
+    });
+    checker.ensureFresh([repo('/code/a')]);
+    const copy = await running;
+    assert.equal(existsSync(copy), true);
+    assert.equal(removeLivePrivateNpmConfigs(), 1);
+    assert.equal(existsSync(path.dirname(copy)), false, 'gone while the check still runs');
+    release();
+    await checker.idle();
+    assert.equal(removeLivePrivateNpmConfigs(), 0, 'nothing left to remove');
+
+    // A server process that exits during a check (SIGTERM, then process.exit as main's shutdown does) leaves nothing.
+    const script = path.join(dir, 'server.ts');
+    writeFileSync(
+      script,
+      [
+        `import { PackageChecker } from ${JSON.stringify(new URL('../src/sources/packages.ts', import.meta.url).href)};`,
+        `const checker = new PackageChecker({`,
+        `  run: (_command, _args, options) => { process.stdout.write(options.env.npm_config_userconfig + '\\n'); return new Promise(() => {}); },`,
+        `  cacheFile: ${JSON.stringify(path.join(dir, 'child.json'))}, concurrency: 1, timeoutMs: 60_000, maxAgeMs: 60_000,`,
+        `  configFiles: async () => ({ userconfig: ${JSON.stringify(userconfig)} }),`,
+        `});`,
+        `checker.ensureFresh([{ path: ${JSON.stringify(dir)}, root: '/code', name: 'a', cloud: { git: false, npm: false }, git: null, gitError: null, origin: null, hasPackageJson: true, hasNodeModules: true }]);`,
+        `setInterval(() => {}, 1000);`,
+        `process.on('SIGTERM', () => process.exit(0));`,
+      ].join('\n'),
+    );
+    const child = spawn(process.execPath, [script], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+    t.after(() => void child.kill('SIGKILL'));
+    const childCopy = await new Promise<string>((resolve) => {
+      let out = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        out += chunk;
+        if (out.includes('\n')) resolve(out.trim());
+      });
+    });
+    assert.equal(existsSync(childCopy), true, 'the copy is there while npm runs');
+    const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.kill('SIGTERM');
+    assert.equal(await exited, 0);
+    assert.equal(existsSync(path.dirname(childCopy)), false, 'gone once the process has exited');
   });
 
   it('pins npm’s proxy and TLS settings to the person’s own (global, then user config, then the server’s npm_config_*), or npm’s defaults, a proxy on the command line only', async (t) => {

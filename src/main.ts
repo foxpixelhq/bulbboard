@@ -63,7 +63,7 @@ import { readSteps } from './sessionSteps.ts';
 import { SettingsStore, autoRestartOn, updateChecksOn } from './settings.ts';
 import { type SetupReport, readSetup, setupIntervalMs } from './setup.ts';
 import { BackgroundService, claudeProblem, fetchMcp, fetchSessions } from './sources/claude.ts';
-import { PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeStalePrivateNpmConfigs } from './sources/packages.ts';
+import { PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeLivePrivateNpmConfigs, removeStalePrivateNpmConfigs } from './sources/packages.ts';
 import { Demand, Poller } from './sources/poller.ts';
 import { type Repo, RepoScanner } from './sources/repos.ts';
 import {
@@ -1489,6 +1489,8 @@ function shutdown(): void {
   appWatch?.stop();
   terminals.closeAll();
   stopAll();
+  // npm outdated is stopped: the private copies of your npm config its checks were using go now, not when they notice.
+  removeLivePrivateNpmConfigs();
   server.closeAllConnections();
   server.close(() => process.exit(0));
 }

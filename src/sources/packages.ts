@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -267,11 +268,21 @@ async function privateNpmConfig(
   let dir: string | null = null;
   const dispose = async () => {
     if (dir === null) return;
-    await rm(dir, { recursive: true, force: true }).catch((error: NodeJS.ErrnoException) => {
-      log('packages', `the private copy of your npm config in ${dir} could not be removed (${error.code ?? 'error'}); remove that folder.`);
-    });
+    const folder = dir;
+    await rm(folder, { recursive: true, force: true }).then(
+      () => void liveCopies.delete(folder),
+      (error: NodeJS.ErrnoException) => log('packages', `the private copy of your npm config in ${folder} could not be removed (${error.code ?? 'error'}); remove that folder.`),
+    );
   };
-  const privateDir = async () => (dir ??= await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX)));
+  const privateDir = async () => {
+    if (dir === null) {
+      dir = await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX));
+      liveCopies.add(dir);
+      if (!exitHooked) process.once('exit', () => void removeLivePrivateNpmConfigs());
+      exitHooked = true;
+    }
+    return dir;
+  };
   try {
     for (const name of ['globalconfig', 'userconfig'] as const) {
       const file = files[name];
@@ -306,6 +317,29 @@ async function privateNpmConfig(
 
 /** The folder name of a private copy, in the temp folder (privateNpmConfig). */
 const PRIVATE_COPY_PREFIX = 'bulbboard-npm-';
+
+/** The private copies of checks still running, so a server that stops removes them first. */
+const liveCopies = new Set<string>();
+let exitHooked = false;
+
+/**
+ * Removes the private copies of the checks still running, at once and synchronously: for a server that stops (its
+ * shutdown, and any exit, once the first copy was made), which does not wait for a check to remove its own.
+ * How many it removed.
+ */
+export function removeLivePrivateNpmConfigs(): number {
+  let removed = 0;
+  for (const folder of liveCopies) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      liveCopies.delete(folder);
+      removed++;
+    } catch {
+      // The next start removes it (removeStalePrivateNpmConfigs).
+    }
+  }
+  return removed;
+}
 
 /**
  * Removes private copies of the person's npm config that a check left behind when its server was killed before it
