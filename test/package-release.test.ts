@@ -10,6 +10,7 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import { type RunResult, type Runner, run } from '../src/run.ts';
 import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokePlan, youngDependencies } from '../scripts/package.ts';
+import { type Artifact, type CiRun, type Exec, MIN_NPM, atLeast, checkArtifact, checkOnMain, ciVerdict, githubRelease, npmDecision, publishToNpm, releaseVersion, waitForGreenCi } from '../scripts/publish.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
 
 /** The real runner, for the tests that run the real npm without leaving a compile cache in the temp folder. */
@@ -374,13 +375,221 @@ describe('npm run package: formula and publish steps', () => {
     assert.throws(() => renderFormula(template, { version: '1.2', sha256: values.sha256 }), /version/);
   });
 
-  it('prints the publish steps in a fixed order: gate, push, release, tap, npm last', () => {
+  it("prints the publish steps in the release job's order: checks and CI, GitHub Release, npm, then the tap by hand", () => {
     const steps = publishSteps('1.2.3', 'dist/release');
     const at = (re: RegExp) => steps.findIndex((s) => re.test(s));
-    const order = [/local gate|gate/i, /git push origin main/, /git push origin v1\.2\.3/, /gh release create v1\.2\.3 dist\/release\/bulbboard-1\.2\.3\.tgz/, /homebrew-tap/, /brew audit --strict --online/, /brew test bulbboard/, /npm publish dist\/release\/bulbboard-1\.2\.3\.tgz --access public/, /npm view bulbboard@1\.2\.3 dist\.integrity/].map(at);
+    const order = [
+      /dist\/release\/bulbboard-1\.2\.3\.tgz against its \.sha256, that v1\.2\.3 is on origin's main, and waits until CI's full run/,
+      /gh release create v1\.2\.3 dist\/release\/bulbboard-1\.2\.3\.tgz dist\/release\/bulbboard-1\.2\.3\.tgz\.sha256 --verify-tag/,
+      /npm publish dist\/release\/bulbboard-1\.2\.3\.tgz --provenance --access public --ignore-scripts/,
+      /npm view bulbboard@1\.2\.3 dist\.integrity/,
+      /homebrew-tap/,
+      /brew audit --strict --online/,
+      /brew test bulbboard/,
+    ].map(at);
     assert.ok(order.every((i) => i >= 0), `every step is there: ${order.join(',')}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
-    assert.match(steps.join('\n'), /Nothing was published/);
+    assert.match(steps.join('\n'), /Nothing was published by this script\. On the pushed tag v1\.2\.3, the release job of package\.yml/);
+    assert.doesNotMatch(steps.join('\n'), /git push origin main/, 'no direct push to main');
+  });
+});
+
+describe('the release job (scripts/publish.ts): what it checks before it publishes', () => {
+  it('takes the version from a release tag only, and npm from 11.5.1 on', () => {
+    for (const [ref, version] of [
+      ['refs/tags/v1.2.3', '1.2.3'],
+      ['refs/tags/v10.0.12', '10.0.12'],
+      ['refs/tags/v1.2', null],
+      ['refs/tags/v1.2.3-rc.1', null],
+      ['refs/tags/1.2.3', null],
+      ['refs/heads/v1.2.3', null],
+      ['refs/heads/main', null],
+    ] as const) {
+      assert.equal(releaseVersion(ref), version, ref);
+    }
+    for (const [npm, ok] of [
+      ['11.5.1', true],
+      ['11.19.1', true],
+      ['12.0.0', true],
+      ['11.5.0', false],
+      ['10.9.3', false],
+      ['', false],
+    ] as const) {
+      assert.equal(atLeast(npm, MIN_NPM), ok, npm);
+    }
+  });
+
+  /** A tarball like the package job's, and its .sha256 line, in a folder of its own. */
+  const artifact = async (t: { after(fn: () => void): void }, manifest: Record<string, unknown>, sha256Line?: (sha: string) => string) => {
+    const dir = scratch(t, 'publish-artifact');
+    mkdirSync(path.join(dir, 'src', 'package'), { recursive: true });
+    writeFileSync(path.join(dir, 'src', 'package', 'package.json'), JSON.stringify(manifest));
+    execFileSync('tar', ['-czf', path.join(dir, 'bulbboard-1.2.3.tgz'), '-C', path.join(dir, 'src'), 'package']);
+    const bytes = readFileSync(path.join(dir, 'bulbboard-1.2.3.tgz'));
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    writeFileSync(path.join(dir, 'bulbboard-1.2.3.tgz.sha256'), sha256Line ? sha256Line(sha) : `${sha}  bulbboard-1.2.3.tgz\n`);
+    return { dir, sha, bytes };
+  };
+  const good = { name: 'bulbboard', version: '1.2.3', os: ['darwin'] };
+
+  it('checks the tarball against its .sha256 and the package.json inside it', async (t) => {
+    const ok = await artifact(t, good);
+    assert.deepEqual(await checkArtifact(ok.dir, '1.2.3'), {
+      tarball: path.join(ok.dir, 'bulbboard-1.2.3.tgz'),
+      sha256File: path.join(ok.dir, 'bulbboard-1.2.3.tgz.sha256'),
+      sha256: ok.sha,
+      integrity: `sha512-${createHash('sha512').update(ok.bytes).digest('base64')}`,
+    });
+    for (const [what, manifest, line, refusal] of [
+      ['another sha256', good, () => `${'0'.repeat(64)}  bulbboard-1.2.3.tgz\n`, /has the sha256 [0-9a-f]{64}, and its \.sha256 file says 0{64}/],
+      ['a .sha256 of another file', good, (sha: string) => `${sha}  bulbboard-1.2.4.tgz\n`, /is not "<sha256>  bulbboard-1\.2\.3\.tgz"/],
+      ['another version inside', { ...good, version: '1.2.4' }, undefined, /holds bulbboard@1\.2\.4, not bulbboard@1\.2\.3/],
+      ['another package inside', { ...good, name: 'bulb' }, undefined, /holds bulb@1\.2\.3/],
+      ['no "os"', { name: 'bulbboard', version: '1.2.3' }, undefined, /lacks "os": \["darwin"\]/],
+    ] as const) {
+      const made = await artifact(t, manifest, line);
+      await assert.rejects(checkArtifact(made.dir, '1.2.3'), refusal, what);
+    }
+    await assert.rejects(checkArtifact(ok.dir, '1.2.4'), /bulbboard-1\.2\.4\.tgz is not in the artifact/);
+  });
+
+  it('wants the tag on the commit the run is for, and that commit on main', async (t) => {
+    const root = scratch(t, 'publish-main');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' }, encoding: 'utf8' }).trim();
+    git('init', '--quiet', '--initial-branch=main');
+    git('commit', '--quiet', '--allow-empty', '-m', 'One');
+    const merged = git('rev-parse', 'HEAD');
+    git('tag', '-a', 'v1.2.3', '-m', 'Bulbboard 1.2.3');
+    git('switch', '--quiet', '-c', 'side');
+    git('commit', '--quiet', '--allow-empty', '-m', 'Not merged');
+    const side = git('rev-parse', 'HEAD');
+    git('tag', '-a', 'v1.2.4', '-m', 'Bulbboard 1.2.4');
+    git('switch', '--quiet', 'main');
+    await assert.rejects(checkOnMain('v1.2.3', merged, root), /origin's main is not in the checkout/);
+    git('update-ref', 'refs/remotes/origin/main', merged);
+    await checkOnMain('v1.2.3', merged, root);
+    await assert.rejects(checkOnMain('v1.2.4', side, root), /v1\.2\.4 \([0-9a-f]{40}\) is not on origin's main/);
+    await assert.rejects(checkOnMain('v1.2.3', side, root), /v1\.2\.3 is at [0-9a-f]{40}, and this run is for [0-9a-f]{40}: the tag moved/);
+    await assert.rejects(checkOnMain('v9.9.9', merged, root), /there is no tag v9\.9\.9/);
+  });
+
+  it("reads CI's runs of the commit: a full run that passed is green, a pull request's run is no full run", () => {
+    const run = (event: string, status: string, conclusion: string | null): CiRun => ({ event, status, conclusion, html_url: `https://x/${event}` });
+    for (const [runs, state] of [
+      [[run('push', 'completed', 'success')], 'green'],
+      [[run('workflow_dispatch', 'completed', 'success'), run('push', 'completed', 'failure')], 'green'],
+      [[run('schedule', 'completed', 'failure'), run('push', 'in_progress', null)], 'pending'],
+      [[run('push', 'queued', null)], 'pending'],
+      [[run('push', 'completed', 'failure')], 'red'],
+      [[run('push', 'completed', 'cancelled'), run('schedule', 'completed', 'failure')], 'red'],
+      [[run('pull_request', 'completed', 'success')], 'none'],
+      [[], 'none'],
+    ] as const) {
+      assert.equal(ciVerdict([...runs]).state, state, JSON.stringify(runs));
+    }
+  });
+
+  it("waits while CI's full run runs, and stops at a failed run, at none, and at its time limit", async () => {
+    /** gh api answering, one call after the other, with these runs; the clock moves a minute per sleep. */
+    const sequence = (...answers: CiRun[][]) => {
+      let clock = 0;
+      let calls = 0;
+      const run: Exec = async (command, args) => {
+        assert.deepEqual([command, ...args], ['gh', 'api', 'repos/o/r/actions/workflows/ci.yml/runs?head_sha=abc&per_page=100']);
+        const runs = answers[Math.min(calls++, answers.length - 1)]!;
+        return { code: 0, stdout: JSON.stringify({ workflow_runs: runs }), stderr: '' };
+      };
+      return { options: { repo: 'o/r', sha: 'abc', run, sleep: async () => void (clock += 60_000), now: () => clock, timeoutMs: 10 * 60_000, noneMs: 3 * 60_000 }, calls: () => calls };
+    };
+    const running = [{ event: 'push', status: 'in_progress', conclusion: null }];
+    const passed = [{ event: 'push', status: 'completed', conclusion: 'success' }];
+    const failed = [{ event: 'push', status: 'completed', conclusion: 'failure' }];
+    const green = sequence([], running, running, passed);
+    assert.match(await waitForGreenCi(green.options), /full run passed/);
+    assert.equal(green.calls(), 4);
+    const red = sequence(running, failed);
+    await assert.rejects(waitForGreenCi(red.options), /did not pass[^]*Nothing was published/);
+    const none = sequence([]);
+    await assert.rejects(waitForGreenCi(none.options), /no full run of this commit yet[^]*after 3 minutes/);
+    assert.equal(none.calls(), 4);
+    const slow = sequence(running);
+    await assert.rejects(waitForGreenCi(slow.options), /in_progress \(push\) after 10 minutes, the longest this job waits/);
+  });
+});
+
+describe('the release job (scripts/publish.ts): the GitHub Release, then npm, each once', () => {
+  const ART: Artifact = { tarball: '/a/bulbboard-1.2.3.tgz', sha256File: '/a/bulbboard-1.2.3.tgz.sha256', sha256: 'f'.repeat(64), integrity: 'sha512-local' };
+  const CHANGELOG = '# Changelog\n\n## [Unreleased]\n\n## [1.2.3] - 2026-12-02\n\n### Added\n\n- Publishing from CI.\n\n## [1.2.2] - 2026-12-01\n\n### Fixed\n\n- Old.\n';
+
+  it('makes the Release from the tarball with the version section as notes, and checks one that is there instead of making it again', async () => {
+    const ran: string[][] = [];
+    let notes = '';
+    const gh =
+      (view: { code: number; stdout?: string; stderr?: string }, downloaded?: Buffer): Exec =>
+      async (command, args) => {
+        ran.push([command, ...args]);
+        if (args[1] === 'view') return { code: view.code, stdout: view.stdout ?? '', stderr: view.stderr ?? '' };
+        if (args[1] === 'download') {
+          writeFileSync(path.join(args[args.indexOf('--dir') + 1]!, 'bulbboard-1.2.3.tgz'), downloaded!);
+          return { code: 0, stdout: '', stderr: '' };
+        }
+        notes = readFileSync(args[args.indexOf('--notes-file') + 1]!, 'utf8');
+        return { code: 0, stdout: '', stderr: '' };
+      };
+    const notFound = { code: 1, stderr: 'release not found' };
+    assert.equal(await githubRelease({ repo: 'o/r', version: '1.2.3', artifact: ART, changelog: CHANGELOG, run: gh(notFound) }), 'created');
+    const create = ran.find((args) => args[2] === 'create')!;
+    assert.deepEqual(create.slice(0, 6), ['gh', 'release', 'create', 'v1.2.3', '/a/bulbboard-1.2.3.tgz', '/a/bulbboard-1.2.3.tgz.sha256']);
+    assert.ok(create.includes('--verify-tag'), 'never makes a tag of its own');
+    assert.equal(notes, '## [1.2.3] - 2026-12-02\n\n### Added\n\n- Publishing from CI.\n');
+
+    // A re-run: the Release is there. Same tarball: done; another: the job fails and changes nothing.
+    const bytes = Buffer.from('the tarball');
+    const same = { ...ART, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const there = { code: 0, stdout: JSON.stringify({ tagName: 'v1.2.3', assets: [{ name: 'bulbboard-1.2.3.tgz' }, { name: 'bulbboard-1.2.3.tgz.sha256' }] }) };
+    for (const [what, view, artifact, outcome] of [
+      ['the same tarball', there, same, 'there'],
+      ['another tarball', there, ART, /has another bulbboard-1\.2\.3\.tgz[^]*Nothing was changed or published/],
+      ['no tarball', { code: 0, stdout: JSON.stringify({ assets: [] }) }, same, /is there without bulbboard-1\.2\.3\.tgz/],
+      ['gh failing otherwise', { code: 1, stderr: 'HTTP 502' }, same, /gh release view v1\.2\.3 failed: HTTP 502/],
+    ] as const) {
+      ran.length = 0;
+      const call = githubRelease({ repo: 'o/r', version: '1.2.3', artifact, changelog: CHANGELOG, run: gh(view, bytes) });
+      if (typeof outcome === 'string') assert.equal(await call, outcome, what);
+      else await assert.rejects(call, outcome, what);
+      assert.ok(!ran.some((args) => args[2] === 'create'), `${what}: no Release made`);
+    }
+    await assert.rejects(githubRelease({ repo: 'o/r', version: '1.2.4', artifact: ART, changelog: CHANGELOG, run: gh(notFound) }), /no ## \[1\.2\.4\] section/);
+  });
+
+  it('publishes to npm once: a version npm has with the same integrity is done, with another one the job fails, both without publishing', async () => {
+    const e404 = { code: 1, stdout: JSON.stringify({ error: { code: 'E404', summary: 'No match found for version 1.2.3' } }), stderr: 'npm error code E404' };
+    const has = (integrity: string) => ({ code: 0, stdout: JSON.stringify(integrity), stderr: '' });
+    for (const [what, views, publish, outcome, published] of [
+      ['not on npm yet: published, then the same integrity', [e404, e404, has('sha512-local')], 0, 'published', true],
+      ['a re-run, the same tarball on npm', [has('sha512-local')], 0, 'done', false],
+      ['a re-run, another tarball on npm', [has('sha512-other')], 0, /on npm with another integrity than this tarball[^]*never replaced/, false],
+      ['npm publish failing', [e404], 1, /npm publish failed/, true],
+      ['npm showing another integrity after the publish', [e404, has('sha512-other')], 0, /dist\.integrity is not this tarball's/, true],
+      ['npm never showing the version', [e404], 0, /still did not show the version after 3 tries/, true],
+      ['npm view failing otherwise', [{ code: 1, stdout: '', stderr: 'npm error code ETIMEDOUT' }], 0, /not known whether it is published: npm error code ETIMEDOUT/, false],
+    ] as const) {
+      const ran: string[][] = [];
+      let view = 0;
+      const run: Exec = async (command, args) => {
+        ran.push([command, ...args]);
+        if (args[0] === 'view') return views[Math.min(view++, views.length - 1)]!;
+        return { code: publish, stdout: '', stderr: publish ? 'npm error 403' : '' };
+      };
+      const call = publishToNpm({ version: '1.2.3', artifact: ART, run, sleep: async () => {}, tries: 3 });
+      if (typeof outcome === 'string') assert.equal(await call, outcome, what);
+      else await assert.rejects(call, outcome, what);
+      const publishes = ran.filter((args) => args[1] === 'publish');
+      assert.equal(publishes.length, published ? 1 : 0, what);
+      if (published) assert.deepEqual(publishes[0], ['npm', 'publish', '/a/bulbboard-1.2.3.tgz', '--provenance', '--access', 'public', '--ignore-scripts'], what);
+      assert.deepEqual(ran[0], ['npm', 'view', 'bulbboard@1.2.3', 'dist.integrity', '--json', '--prefer-online'], what);
+    }
+    assert.deepEqual([npmDecision('a', null), npmDecision('a', 'a'), npmDecision('a', 'b')], ['publish', 'done', 'mismatch']);
   });
 });
 

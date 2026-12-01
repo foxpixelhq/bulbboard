@@ -1,0 +1,119 @@
+# Releasing a version
+
+A release is a pull request and a tag. Pushing the tag `vX.Y.Z` is the decision to release; from there CI builds the
+package, makes the GitHub Release and publishes to npm, without anyone at a terminal. The Homebrew tap is still
+updated by hand, after npm. [updates.md](updates.md#versions) has the rules of versions and the changelog, and how
+installs learn about a release.
+
+## The steps
+
+1. `npm run release -- X.Y.Z` on a clean `main` (scripts/release.ts). It turns `## [Unreleased]` of CHANGELOG.md into
+   `## [X.Y.Z] - <today>`, sets the version in `package.json` and `package-lock.json`, and commits
+   `[Release] Bulbboard X.Y.Z` (signed off) on a new branch `release-X.Y.Z`. No tag, no push.
+2. The [local release gate](updates.md#the-local-release-gate) passes on that commit.
+3. `git push -u origin release-X.Y.Z` and a pull request of it into `main`: the ruleset of `main` takes no direct
+   push. Its CI gate and the Package check (both legs, with `npm publish --dry-run`) run on it. Merge it.
+4. `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
+   on the merge commit, and refuses unless `main` is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
+   CHANGELOG.md has its section, and neither the clone nor origin has the tag.
+5. `git push origin vX.Y.Z`. Only an admin can (the ruleset "release tags", below). From this moment clones update
+   to it, and the tag starts `.github/workflows/package.yml` and CI's full run (`ci.yml`) at once.
+6. The tap, by hand, once npm has the version: copy `bulbboard.rb` of the `bulbboard-release` artifact (or of
+   `npm run package` on the tag) to `foxpixelhq/homebrew-tap/Formula/bulbboard.rb`, then
+   `brew audit --strict --online`, `brew install --build-from-source foxpixelhq/tap/bulbboard && brew test bulbboard`,
+   and a pull request of it.
+
+A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or moves one.
+
+## What the tag runs
+
+`package.yml` has two jobs on a `v*` tag:
+
+- **package**, on macOS 26 and on Ubuntu: `npm run package` (scripts/package.ts) checks that HEAD is the tag and the
+  tree is clean, packs the tarball, checks what is in it, installs and runs it (macOS only: the package is
+  darwin-only), writes its sha256 and the formula, and runs `npm publish --dry-run` of it. The macOS leg uploads
+  `dist/release/` as the artifact `bulbboard-release`.
+- **release**, on Ubuntu, after both legs passed (scripts/publish.ts, one step each):
+  1. `check`: npm is 11.5.1 or newer (Node 24.22.3, pinned, ships 11.19.1), the tarball matches its `.sha256`, its
+     `package.json` is `bulbboard@X.Y.Z` with `"os": ["darwin"]`, the tag is still on the commit the run is for, and
+     that commit is on origin's `main`.
+  2. `wait-ci`: CI's full run of that commit passed. A full run is one of `ci.yml` started by a tag, the nightly
+     schedule or by hand; a pull request's run is the lighter gate and does not count. While the tag's own run is
+     running (up to about 45 minutes), the job waits for it; it stops at a failed run, at no full run after 15
+     minutes, and after 100 minutes in all. Nothing is published then.
+  3. `github-release`: `gh release create vX.Y.Z <tgz> <tgz>.sha256 --verify-tag` with the version's CHANGELOG.md
+     section as notes. `--verify-tag`: the Release is made for the pushed tag, never for a new one.
+  4. `npm`, last: `npm publish <tgz> --provenance --access public --ignore-scripts`, then
+     `npm view bulbboard@X.Y.Z dist.integrity` must be the tarball's. npm's `latest` is what tells every Homebrew
+     and npm install that there is an update (src/registry.ts), so it goes last of what CI publishes.
+
+The job installs nothing (no `npm ci`, no cache): scripts/publish.ts uses Node's own modules only, so no dependency
+runs next to the publish token. It alone has `contents: write` (the Release) and `id-token: write` (npm's OIDC
+token); the rest of the workflow reads only.
+
+**A re-run publishes nothing twice.** A GitHub Release that is already there with the same tarball (same sha256)
+counts as made, and a version npm already has with the same `dist.integrity` counts as published. With another
+tarball, either one fails the job and nothing is changed: a published version is never replaced, a fix is a new
+version. So a run that failed halfway (npm down, a slow CI) is fixed by **Re-run failed jobs**.
+
+**The window before the tap.** Between step 4 of the job and step 6 above, npm says there is a new version while
+the tap still has the old formula: a Homebrew install shows the update, and `brew upgrade` finds nothing newer
+until the tap's pull request is merged.
+
+## How npm trusts it
+
+npm's trusted publishing (OIDC, [docs.npmjs.com/trusted-publishers](https://docs.npmjs.com/trusted-publishers)):
+no npm token is stored on GitHub, and no one types an OTP. The package's settings on npmjs.com name the publisher:
+GitHub Actions, the repository `foxpixelhq/bulbboard`, the workflow `package.yml` and the environment `npm`. npm
+checks them against the run's identity token; `repository.url` in `package.json` must be this repository. Two
+things follow from npm's rules:
+
+- npm checks the name of the workflow the run started from. A workflow called by another one (`workflow_call`)
+  carries the caller's name, so the publishing job lives in `package.yml` and the tag starts `package.yml` itself.
+- A new trusted publisher must publish once within 2 days, or it expires and has to be made again on npmjs.com.
+
+## What GitHub enforces
+
+Two settings of the repository, both made with `gh api` by its admin:
+
+- **The environment `npm`**: the release job runs in it, and its deployment policy lets only `v*` tags deploy, so
+  no branch, pull request or run by hand gets npm's trust. No required reviewers: the pushed tag is the decision.
+- **The ruleset "release tags"**: only the repository's admins create, move or delete a `v*` tag.
+
+To make them again (on a new repository, or after one was deleted):
+
+```sh
+gh api --method PUT repos/foxpixelhq/bulbboard/environments/npm \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api --method POST repos/foxpixelhq/bulbboard/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
+gh api --method POST repos/foxpixelhq/bulbboard/rulesets --input - <<'EOF'
+{"name": "release tags", "target": "tag", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+ "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}],
+ "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]}
+EOF
+```
+
+`actor_id` 5 is the repository role admin. To check them:
+
+```sh
+gh api repos/foxpixelhq/bulbboard/environments/npm --jq '{deployment_branch_policy, rules: [.protection_rules[].type]}'
+gh api repos/foxpixelhq/bulbboard/environments/npm/deployment-branch-policies --jq '.branch_policies[] | {name, type}'
+gh api repos/foxpixelhq/bulbboard/rulesets --jq '.[] | select(.name == "release tags") | .id'
+gh api repos/foxpixelhq/bulbboard/rulesets/<that id> --jq '{target, enforcement, conditions, rules, bypass_actors}'
+```
+
+The environment shows `custom_branch_policies: true` with the one policy `{"name": "v*", "type": "tag"}` and only
+the rule `branch_policy` (no `required_reviewers`, no `wait_timer`).
+
+## Why the tags v1.0.1 and v1.0.2 built no package
+
+Until 1.0.2, `ci.yml` called `package.yml` for a tag as its last job, with `needs: gate` and the `if:`
+`startsWith(github.ref, 'refs/tags/v')`. An `if:` without a status function counts as `success() && …`, and GitHub
+skips such a job when any job before it in the chain was skipped, not only the one it names. On a tag the pull
+request jobs of `ci.yml` (`select`, `visual-pr`, `pages-diff`) are always skipped; the gate ran anyway (its own
+`if:` has `!cancelled()`) and passed, and the package job was skipped after it (the run of v1.0.1, 2026-12-01:
+`CI gate` success, `package` skipped). Both tags were then packaged by a run by hand of `package.yml`.
+
+Now the tag starts `package.yml` by its own `push: tags: ['v*']`, the same trigger that starts `ci.yml` on every
+tag, and the release job waits for CI's full run itself instead of being called after it.

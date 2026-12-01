@@ -3,9 +3,17 @@
 What changed in each version of Bulbboard, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Each version is a tag `vX.Y.Z` on `main`; how to release
-one and how the page updates to it is in [docs/updates.md](docs/updates.md).
+one is in [docs/release.md](docs/release.md), and how the page updates to it in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
+
+### Security
+
+- A release is published to npm by GitHub Actions alone, from the tag's own workflow, with npm's trusted publishing:
+  no npm token exists anywhere, and the package carries a provenance statement that ties it to the commit and the
+  workflow run that built it (`npm audit signatures` checks it). It goes out only for a `v*` tag on `main` that only
+  an admin can push, after CI's full run of that commit passed, and only after the GitHub Release with the same
+  tarball (the same sha256 that the Homebrew formula checks).
 
 ## [1.0.2] - 2026-12-01
 

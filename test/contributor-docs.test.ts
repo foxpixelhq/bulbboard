@@ -102,8 +102,6 @@ describe('CONTRIBUTING.md', () => {
       [/one required check, `CI gate`/, /gate:\s+#[^]*needs: \[plan, unit, mac-app, pages-diff, select, visual-pr, pages, visual-shard\]\s+if: \$\{\{ !cancelled\(\) && github\.event\.action != 'closed' \}\}[^]*name: CI gate[^]*PLAN_SKIP" = true[^]*pull_request\|merge_group\) required="unit mac-app pages-diff select visual-pr"[^]*required="unit mac-app pages visual"[^]*\[ "\$SELECT_MODE" = none \] && want=skipped[^]*\[ "\$result" = "\$want" \]/],
       // A failed full run on main opens the issue, with the permission on that job alone.
       [/opens the issue "main is red"/, /main-red:[^]*github\.ref == 'refs\/heads\/main'[^]*permissions:\s+issues: write[^]*--title "main is red"/],
-      // A tag builds the release package after the gate.
-      [/builds the release package only when its full run passed/, /package:\s+#[^]*needs: gate\s+if: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}[^]*uses: \.\/\.github\/workflows\/package\.yml/],
     ];
     for (const [said, done] of claims) {
       assert.match(text, said);
@@ -133,8 +131,39 @@ describe('CONTRIBUTING.md', () => {
     // Read-only by default; the one write permission is the issue job's.
     assert.match(ci, /^permissions:\n  contents: read\n/m);
     assert.equal(ci.match(/issues: write/g)?.length, 1);
-    assert.doesNotMatch(read('.github/workflows/package.yml'), /^\s+push:/m, 'a tag reaches the package job through ci.yml only');
     assert.doesNotMatch(read('docs/testing.md'), /CI is off/, 'docs/testing.md agrees with it');
+  });
+
+  // npm trusts package.yml by name (trusted publishing): only its release job, on a pushed v* tag, may publish.
+  it('publishes from the release job of package.yml only, which a pushed v* tag starts, after the package job, with the write permissions alone', () => {
+    const pkg = read('.github/workflows/package.yml');
+    const ci = read('.github/workflows/ci.yml');
+    assert.match(flat(contributing), /a tag builds the release package and publishes it only when its full run passed/);
+    // The tag starts package.yml itself: a called workflow carries the caller's name, which npm would refuse, and the
+    // job in ci.yml that called it was skipped on every tag (a skipped job before it in the chain).
+    assert.match(pkg, /^on:\n  push:\n(?:    #.*\n)*    tags: \['v\*'\]\n/m);
+    assert.doesNotMatch(pkg, /workflow_call/);
+    assert.doesNotMatch(ci, /workflows\/package\.yml/, 'ci.yml no longer calls it');
+    const jobs = pkg.split(/^  (?=[\w-]+:\n)/m);
+    const release = jobs.find((j) => j.startsWith('release:')) ?? '';
+    const packageJob = jobs.find((j) => j.startsWith('package:')) ?? '';
+    assert.match(release, /^\s+needs: package\n\s+if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}$/m);
+    assert.match(release, /^\s+environment: npm$/m);
+    assert.match(release, /permissions:\n\s+contents: write\n\s+id-token: write\n\s+actions: read\n/);
+    assert.equal(pkg.match(/id-token: write/g)?.length, 1, 'the OIDC token for this job alone');
+    assert.equal(pkg.match(/contents: write/g)?.length, 1);
+    assert.doesNotMatch(ci, /id-token: write|contents: write/);
+    const code = release.replace(/^\s*#.*\n/gm, '');
+    assert.doesNotMatch(code, /npm ci|npm install|cache:/, 'no dependency runs next to the publish token');
+    assert.match(release, /node-version: '24\.22\.3'/, 'a pinned Node, whose npm can publish with trusted publishing');
+    assert.match(release, /persist-credentials: false/);
+    const steps = ['check', 'wait-ci', 'github-release', 'npm'].map((step) => release.indexOf(`run: node scripts/publish.ts ${step}\n`));
+    assert.ok(steps.every((at) => at > 0), `every step is there: ${steps.join(',')}`);
+    assert.deepEqual([...steps].sort((a, b) => a - b), steps, 'in order: checks, CI, the Release, npm last');
+    assert.match(release, /actions\/download-artifact@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+name: bulbboard-release\n/);
+    // The package job tries the publish of the tarball it built, on both legs, and publishes nothing.
+    assert.match(packageJob, /os: \[macos-26, ubuntu-latest\][^]*run: npm publish "dist\/release\/bulbboard-\$\(node -p 'require\("\.\/package\.json"\)\.version'\)\.tgz" --dry-run --force --ignore-scripts --access public\n/);
+    assert.doesNotMatch(packageJob, /id-token|environment:/);
   });
 
   it('pins every action of the workflows to a full commit SHA, with its version in a comment, so a moved tag runs no new code', () => {
@@ -180,7 +209,7 @@ describe('what the docs say about CI and the release gate', () => {
       assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again|off in the private|private repositor|Written, never run/, file);
     }
     assert.match(flat(read('docs/security-model.md')), /CI then runs on the pushed commit/);
-    assert.match(read('scripts/release.ts'), /'  3\. gh workflow run ci\.yml --ref main {4}\(a push to main starts no full run\) and wait until it passes for that commit on GitHub; the tag run reuses it'/);
+    assert.match(read('scripts/release.ts'), /'  1\. the local release gate in docs\/release\.md, on this commit \(if it fails, undo this release as it says there\)'/);
     assert.match(flat(read('docs/testing.md')), /CI runs the pull request gate's unit tests and page tests on Ubuntu[^]*and the package job/);
     // The package part of that sentence is true: package.yml has an ubuntu leg.
     assert.match(read('.github/workflows/package.yml'), /os: \[macos-26, ubuntu-latest\]/);

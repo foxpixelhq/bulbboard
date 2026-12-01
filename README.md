@@ -243,6 +243,7 @@ Versions follow [semantic versioning](https://semver.org/), and 1.0.0 is the fir
 | [macos-folders.md](docs/macos-folders.md) | macOS privacy and iCloud, and why repos belong in `~/Developer` |
 | [health.md](docs/health.md) | What each Health item means and what to do about it: logins, trusted folders, setup, stopped sessions |
 | [updates.md](docs/updates.md) | Versions, how Update works for each kind of install, going back |
+| [release.md](docs/release.md) | How a version is released: the release pull request, the tag, and what CI publishes |
 | [security-model.md](docs/security-model.md) | What Bulbboard defends, and against whom |
 | [modules.md](docs/modules.md) | Writing a module of your own |
 | [claude-dependencies.md](docs/claude-dependencies.md) | Every part of Claude Code that Bulbboard reads |

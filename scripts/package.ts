@@ -11,7 +11,8 @@
 //   5. smoke: the tarball installed into a temp prefix, then --version, selftest, url, and serve on a free
 //      port with a temp BULBBOARD_HOME and GET / = 200, then stopped
 //   6. sha256, and dist/release/bulbboard.rb rendered from scripts/formula.rb.tmpl
-//   7. the publish steps, printed in order. They are never run: every publication is a person's.
+//   7. the publish steps, printed in order. This script runs none of them: the release job of package.yml
+//      (scripts/publish.ts) publishes a pushed v* tag's tarball, and a person updates the tap.
 //
 // Every check is a function that takes its inputs, so test/package-release.test.ts needs no pack and no
 // network. The real run (pack, install, serve) is test/package-smoke.check.ts, npm run test:package.
@@ -201,21 +202,20 @@ export function renderFormula(template: string, values: { version: string; sha25
   });
 }
 
-/** Step 7: what a person runs to publish, in order. Printed, never run. */
+/** Step 7: how this tarball is published, in order (docs/release.md). Printed; this script runs none of it. */
 export function publishSteps(version: string, outDir: string): string[] {
   const tgz = `${outDir}/bulbboard-${version}.tgz`;
   return [
-    'Nothing was published. To publish this version, in this order (each step needs the person it belongs to):',
-    '  1. the local gate is green (docs/updates.md), as it always is before a push',
-    '  2. git push origin main, then git push origin v' + version,
-    `  3. gh release create v${version} ${tgz} --notes-file <this version's section of CHANGELOG.md>`,
-    `  4. the tap: copy ${outDir}/bulbboard.rb to ${TAP}/Formula/bulbboard.rb, then`,
+    'Nothing was published by this script. On the pushed tag v' + version + ', the release job of package.yml (scripts/publish.ts) publishes this tarball, in this order:',
+    `  1. checks ${tgz} against its .sha256, that v${version} is on origin's main, and waits until CI's full run of that commit passed`,
+    `  2. gh release create v${version} ${tgz} ${tgz}.sha256 --verify-tag --notes-file <this version's section of CHANGELOG.md>`,
+    `  3. npm publish ${tgz} --provenance --access public --ignore-scripts   (trusted publishing: no token, no OTP)`,
+    `     then npm view bulbboard@${version} dist.integrity    must equal the integrity above (a re-run publishes nothing twice)`,
+    `  4. by hand, after it: the tap. Copy ${outDir}/bulbboard.rb to ${TAP}/Formula/bulbboard.rb, then`,
     '       brew audit --strict --online',
     `       brew install --build-from-source ${TAP.replace('homebrew-', '')}/bulbboard && brew test bulbboard`,
     '       and commit and push it (a pull request)',
-    `  5. npm publish ${tgz} --access public   (OTP)`,
-    `     then npm view bulbboard@${version} dist.integrity    must equal the integrity above`,
-    '  npm goes last: its `latest` is the signal "there is an update" for everyone.',
+    '  npm is the last thing CI publishes: its `latest` is the signal "there is an update" for everyone.',
   ];
 }
 
