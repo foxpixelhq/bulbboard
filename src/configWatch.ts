@@ -12,6 +12,11 @@
 // checkout holds it, so one that holds a setting or a mod the main checkout does not is a change. A file that cannot be
 // read (not one that is not there) is left out of the comparison. The first reading, when nothing was seen yet, is taken
 // as seen.
+//
+// Besides each hash it keeps a copy of the file (src/configCopy.ts: secrets hidden) or the list of a folder's entries,
+// read from the same bytes as the hash, so Health shows what changed; and a change Claude Code makes by itself (a model
+// switch, a sync of the account's skills, an update of an official plugin) passes without the person, logged in
+// server.log. A change with no copy to compare (one kept before copies were) holds as any other.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
@@ -19,6 +24,7 @@ import { lstat, readFile, readdir, readlink, realpath, stat } from 'node:fs/prom
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { claudeConfigDir } from './claudeConfig.ts';
+import { type Copy, type Entries, MAX_COPY, capped, copyDiff, copyOf, entriesDiff, gitCopy, ownFileChange, ownFolderChange } from './configCopy.ts';
 import { gitTreeAt } from './gitTree.ts';
 import { GIT_COMMAND_KEYS, GIT_UNSURE_KEYS } from './outwardCommand.ts';
 import type { HealthTile } from './healthTile.ts';
@@ -37,6 +43,10 @@ export interface ConfigPrint {
    * kept with what the person saw. Absent in a record kept before this.
    */
   worktreeMods?: Record<string, string[]>;
+  /** A copy of each file of `files` that has one (src/configCopy.ts), from the bytes its hash is of. Absent in a record kept before this. */
+  copies?: Record<string, Copy>;
+  /** The entries of each folder of `files` (keys ending in /), from the reading its hash is of. Absent in a record kept before this. */
+  entries?: Record<string, Entries>;
   /** The linked worktrees this reading covers. Only in a reading; not kept. */
   trees?: string[];
   /** What this reading left out, marked or cannot tell (Notes). Only in a reading; not kept. */
@@ -52,6 +62,8 @@ export interface ConfigChange {
   at: number;
   /** One line per file or mod that changed. */
   lines: string[];
+  /** What changed in each file or folder of `lines` that says more than that it changed (configDetails). */
+  details?: Record<string, string[]>;
 }
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
@@ -107,6 +119,37 @@ async function fileHash(file: string, notes: Notes = newNotes()): Promise<string
   return null;
 }
 
+/** What a reading keeps of a file: its hash and, when it has one, its copy made from the same bytes. */
+interface Reading {
+  hash: string;
+  copy?: Copy;
+}
+
+/**
+ * A file's hash as fileHash gives it, with its copy (src/configCopy.ts) when it is at most MAX_COPY: one read gives both,
+ * so a write between two reads can never pair the hash of one content with the copy of another.
+ */
+async function fileReading(file: string, notes: Notes): Promise<Reading | null> {
+  const size = await stat(file).then(
+    (s) => s.size,
+    () => null,
+  );
+  if (size === null || size > MAX_COPY) {
+    const hash = await fileHash(file, notes);
+    return hash === null ? null : { hash };
+  }
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(file);
+  } catch (err) {
+    if (nothingThere(err)) return { hash: '-' };
+    notes.left.push(`${file} (${codeOf(err)})`);
+    return null;
+  }
+  const copy = copyOf(file, bytes);
+  return { hash: createHash('sha256').update(bytes).digest('hex').slice(0, 32), ...(copy ? { copy } : {}) };
+}
+
 /** The most files of one folder that are compared; a folder with more always counts as changed. */
 export const MAX_FILES = 10_000;
 /** The hash of a folder with more than MAX_FILES files: never taken as seen, so it always shows (configChanges). */
@@ -126,9 +169,18 @@ export const TOO_MANY = 'too-many';
  * `claudeSkills`: Claude Code's own skills folder, whose sync keeps books of its own that change without any skill
  * changing (`.last-complete-round`, and `lastUpdated` in each `synced/<id>/manifest.json`): the books are left out, the
  * skills under it count as any other.
+ *
+ * With the hash come the folder's entries, each path below it with what its hash took of it, for Health and to tell the
+ * account's skill sync from any other change (src/configCopy.ts); none when the hash is '-' or TOO_MANY.
  */
-async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills = false): Promise<string | null> {
+async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills = false): Promise<{ hash: string; entries?: Entries } | null> {
   const parts: string[] = [];
+  const entries: Entries = {};
+  /** One part of the hash, kept by its path too. */
+  const part = (r: string, what: string) => {
+    parts.push(`${r} ${what}`);
+    (entries[r] ??= []).push(what);
+  };
   const walked = new Set<string>();
   let files = 0;
   let transient = false;
@@ -136,13 +188,13 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
   const mark = (full: string, r: string, err: unknown) => {
     const code = codeOf(err);
     if (TRANSIENT.has(code)) transient = true;
-    else parts.push(`${r} unreadable ${code}`);
+    else part(r, `unreadable ${code}`);
     (TRANSIENT.has(code) ? notes.left : notes.marked).push(`${full} (${code})`);
   };
   const walk = async (at: string, rel: string): Promise<boolean | 'unreadable'> => {
     const real = await realpath(at).catch(() => at);
     if (walked.has(real)) {
-      parts.push(`${rel} loops`);
+      part(rel, 'loops');
       return true;
     }
     walked.add(real);
@@ -160,7 +212,7 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
       const r = rel ? `${rel}/${name}` : name;
       if (claudeSkills && name === '.last-complete-round') continue;
       const link = await lstat(full).then((s) => s.isSymbolicLink(), () => false);
-      if (link) parts.push(`${r} -> ${await readlink(full).catch(() => '?')}`);
+      if (link) part(r, `-> ${await readlink(full).catch(() => '?')}`);
       let info;
       try {
         info = await stat(full);
@@ -178,7 +230,7 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
         files += 1;
         if (files > MAX_FILES) return false;
         const read = claudeSkills && /^synced\/[^/]+\/manifest\.json$/.test(r) ? await manifestHash(full) : await readHash(full);
-        if ('hash' in read) parts.push(`${r} ${read.hash}`);
+        if ('hash' in read) part(r, read.hash);
         else mark(full, r, read.err);
       }
     }
@@ -192,14 +244,14 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
       return nothingThere(err) ? 'none' : 'unreadable';
     },
   );
-  if (here === 'none') return '-';
+  if (here === 'none') return { hash: '-' };
   const walked1 = here === 'unreadable' ? 'unreadable' : await walk(dir, '');
   if (walked1 === 'unreadable') {
     notes.left.push(`${dir} (${codeOf(failure ?? { code: 'EACCES' })})`);
     return null;
   }
-  if (walked1 === false) return TOO_MANY;
-  return transient ? null : hashOf(parts.join('\n'));
+  if (walked1 === false) return { hash: TOO_MANY };
+  return transient ? null : { hash: hashOf(parts.join('\n')), entries };
 }
 
 /**
@@ -236,20 +288,20 @@ const runFile = promisify(execFile);
  * once more with a longer limit; when it still does not, the start is held (`notes.held`, which Health shows with its
  * cause) instead of going on with no reading of the file: a `core.hooksPath` or an alias written meanwhile would not show.
  */
-async function gitConfigHash(file: string, limits: GitLimits, notes: Notes): Promise<string | null> {
+async function gitConfigHash(file: string, limits: GitLimits, notes: Notes): Promise<Reading | null> {
   const whole = await fileHash(file, notes);
-  if (whole === '-' || whole === null) return whole;
+  if (whole === '-' || whole === null) return whole === null ? null : { hash: whole };
   const list = (timeout: number) => runFile('git', ['config', '--file', file, '--null', '--list'], { timeout, maxBuffer: 4 * 1024 * 1024 });
   const timedOut = (err: unknown) => (err as { killed?: unknown }).killed === true;
   let stdout: string;
   try {
     stdout = (await list(limits.first)).stdout;
   } catch (err) {
-    if (!timedOut(err)) return `whole-${whole}`;
+    if (!timedOut(err)) return { hash: `whole-${whole}` };
     try {
       stdout = (await list(limits.retry)).stdout;
     } catch (again) {
-      if (!timedOut(again)) return `whole-${whole}`;
+      if (!timedOut(again)) return { hash: `whole-${whole}` };
       const repo = path.basename(path.dirname(file)) === '.git' ? path.dirname(path.dirname(file)) : path.dirname(file);
       notes.held.push(`git config of ${repo} did not answer in time`);
       notes.left.push(`${file} (timeout)`);
@@ -260,7 +312,8 @@ async function gitConfigHash(file: string, limits: GitLimits, notes: Notes): Pro
     const key = entry.split('\n', 1)[0]!;
     return GIT_COMMAND_KEYS.test(key) || GIT_UNSURE_KEYS.test(key) || key.startsWith('alias.');
   });
-  return hashOf(`keys\n${kept.join('\0')}`);
+  // The copy is of the same keys the hash is of, and nothing else of the file (a remote's address may hold a token).
+  return { hash: hashOf(`keys\n${kept.join('\0')}`), copy: gitCopy(kept) };
 }
 
 /** How long `git config` may take, and how long on the one retry after it did not answer. */
@@ -269,8 +322,11 @@ interface GitLimits {
   retry: number;
 }
 
-/** The files of Claude Code's own folder that every session reads. */
-const CONFIG_FILES = ['settings.json', 'settings.local.json', 'CLAUDE.md', path.join('plugins', 'installed_plugins.json')];
+/**
+ * The files of Claude Code's own folder that every session reads. known_marketplaces.json says where each marketplace's
+ * plugins come from, so an update from the official one passes by itself only while its source stays as seen.
+ */
+const CONFIG_FILES = ['settings.json', 'settings.local.json', 'CLAUDE.md', path.join('plugins', 'installed_plugins.json'), path.join('plugins', 'known_marketplaces.json')];
 /** The folders whose content counts: a skill, an agent, a command or a mod written there loads in later sessions. */
 const CONFIG_FOLDERS = ['skills', 'dev-mods', 'agents', 'commands'];
 /** A tree's own Claude Code files, and the folders whose content counts. */
@@ -295,7 +351,8 @@ export interface WatchInputs extends Omit<ModsInputs, 'repos'> {
   gitConfigMs?: GitLimits;
   /**
    * A line for server.log, one per check that left anything out of the comparison: each key that could not be read (not
-   * one that is not there) with its error code, and each entry of a folder recorded as unreadable.
+   * one that is not there) with its error code, and each entry of a folder recorded as unreadable; and one per change
+   * that passed without a hold as Claude Code's own, with what it was.
    */
   problem?: (line: string) => void;
 }
@@ -309,12 +366,17 @@ export interface WatchInputs extends Omit<ModsInputs, 'repos'> {
 export async function configPrint(inputs: WatchInputs, trees: readonly string[] = []): Promise<ConfigPrint> {
   const config = claudeConfigDir(inputs.env, inputs.home);
   const files: Record<string, string> = {};
-  /** A file that could not be read is left out: it is neither a change nor taken as seen (fileHash). */
-  const keep = (key: string, hash: string | null) => {
-    if (hash !== null) files[key] = hash;
+  const copies: Record<string, Copy> = {};
+  const entries: Record<string, Entries> = {};
+  /** A file that could not be read is left out: it is neither a change nor taken as seen (fileHash). Its copy or entries come with it. */
+  const keep = (key: string, read: (Reading & { entries?: Entries }) | null) => {
+    if (read === null) return;
+    files[key] = read.hash;
+    if (read.copy) copies[key] = read.copy;
+    if (read.entries) entries[key] = read.entries;
   };
   const notes = newNotes();
-  for (const f of CONFIG_FILES) keep(path.join(config, f), await fileHash(path.join(config, f), notes));
+  for (const f of CONFIG_FILES) keep(path.join(config, f), await fileReading(path.join(config, f), notes));
   for (const d of CONFIG_FOLDERS) keep(`${path.join(config, d)}/`, await folderHash(path.join(config, d), notes, d === 'skills'));
   // Each folder read as itself, with its main checkout when it is a linked worktree (null for any other).
   const places = new Map<string, string | null>();
@@ -326,7 +388,7 @@ export async function configPrint(inputs: WatchInputs, trees: readonly string[] 
   }
   for (const [top, main] of places) {
     const at = main === null ? mainOf(top) : top;
-    for (const f of TREE_FILES) keep(path.join(at, f), await fileHash(path.join(top, f), notes));
+    for (const f of TREE_FILES) keep(path.join(at, f), await fileReading(path.join(top, f), notes));
     for (const d of TREE_FOLDERS) keep(`${path.join(at, d)}/`, await folderHash(path.join(top, d), notes));
     // The repo's git hooks and config, which run in every later git command there, the person's included.
     const common = gitTreeAt(top)?.common;
@@ -353,7 +415,7 @@ export async function configPrint(inputs: WatchInputs, trees: readonly string[] 
     worktreeMods[mod] = [...new Set([...(worktreeMods[mod] ?? []), ...holders])].sort();
   }
   const dedupe = (list: string[]) => [...new Set(list)];
-  return { files, mods, repos, worktreeMods, trees: worktrees.map(([top]) => top).sort(), left: dedupe(notes.left), marked: dedupe(notes.marked), held: dedupe(notes.held) };
+  return { files, mods, repos, worktreeMods, copies, entries, trees: worktrees.map(([top]) => top).sort(), left: dedupe(notes.left), marked: dedupe(notes.marked), held: dedupe(notes.held) };
 }
 
 const tildeIn = (home: string) => (p: string) => (p.startsWith(`${home}${path.sep}`) ? `~/${path.relative(home, p).split(path.sep).join('/')}` : p);
@@ -384,6 +446,48 @@ export function configChanges(seen: ConfigPrint, now: ConfigPrint, always: (file
     lines.push(`mod ${mod} is gone`);
   }
   return lines;
+}
+
+/**
+ * What changed in each file or folder that configChanges names as changed, added or removed: the lines of its copy gone
+ * and new, or the paths below a folder added, removed and changed (src/configCopy.ts); a line saying why there is no more
+ * to show when either side has no copy. A folder too big to compare says it already.
+ */
+export function configDetails(seen: ConfigPrint, now: ConfigPrint): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [key, hash] of Object.entries(now.files)) {
+    const before = seen.files[key];
+    if (before === undefined || before === hash || hash === TOO_MANY || before === TOO_MANY) continue;
+    const folder = key.endsWith('/');
+    const [was, is] = folder ? [seen.entries?.[key], now.entries?.[key]] : [seen.copies?.[key], now.copies?.[key]];
+    const empty = folder ? {} : { lines: [] };
+    const a = before === '-' ? empty : was;
+    const b = hash === '-' ? empty : is;
+    if (a !== undefined && b !== undefined) {
+      out[key] = capped(folder ? entriesDiff(a as Entries, b as Entries) : copyDiff(a as Copy, b as Copy));
+    } else if (a === undefined) {
+      out[key] = ['Bulbboard kept no copy of how it was before (it keeps one from now on), so only that it changed is known.'];
+    } else {
+      out[key] = [folder ? 'Its files could not be listed.' : `No copy is kept of it (larger than ${MAX_COPY / 1024} KB, or a .json file that is not JSON), so only that it changed is known.`];
+    }
+  }
+  return out;
+}
+
+/**
+ * `into` takes the reading of `fromKey` in `from` as its `key`: the hash with the copy and the entries made with it, and
+ * none of what an earlier reading kept beside it, so a hash is never paired with another content's copy.
+ */
+function take(into: ConfigPrint, from: ConfigPrint, key: string, fromKey = key): void {
+  into.files[key] = from.files[fromKey]!;
+  const copy = from.copies?.[fromKey];
+  const entries = from.entries?.[fromKey];
+  into.copies ??= {};
+  into.entries ??= {};
+  if (copy) into.copies[key] = copy;
+  else delete into.copies[key];
+  if (entries) into.entries[key] = entries;
+  else delete into.entries[key];
 }
 
 /** The person's last seen reading, kept in Bulbboard's data folder, and the change Health shows. */
@@ -432,7 +536,20 @@ export class ConfigWatch {
       const worktreeMods: Record<string, string[]> = {};
       if (typeof wm === 'object' && wm !== null && !Array.isArray(wm)) for (const [mod, tops] of Object.entries(wm)) if (strings(tops)) worktreeMods[mod] = tops as string[];
       if (!files || !mods || !repos) throw new Error('not in its shape');
-      this.#seen = { files, mods, repos, worktreeMods };
+      // A copy or a folder's entries in any other shape is left out: its file's next change then holds, as one with no copy.
+      const copies: Record<string, Copy> = {};
+      const entries: Record<string, Entries> = {};
+      const objectOf = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+      for (const [key, copy] of Object.entries(objectOf(raw?.copies))) {
+        const c = objectOf(copy);
+        if ('json' in c) copies[key] = { json: c.json };
+        else if (strings(c.lines)) copies[key] = { lines: c.lines as string[] };
+      }
+      for (const [key, list] of Object.entries(objectOf(raw?.entries))) {
+        const kept = Object.entries(objectOf(list));
+        if (kept.every(([, what]) => strings(what))) entries[key] = Object.fromEntries(kept) as Entries;
+      }
+      this.#seen = { files, mods, repos, worktreeMods, copies, entries };
     } catch {
       this.#lost = `the record of what you last saw (${path.basename(this.#file)}) cannot be read, so all of it counts as new`;
     }
@@ -465,12 +582,12 @@ export class ConfigWatch {
     const unseen = before === null || now.repos.some((r) => !before.repos.includes(r)) || Object.keys(now.files).some((f) => before.files[f] === undefined);
     const base = !unseen ? null : mains.every((m, i) => m === path.resolve(trees[i]!)) ? now : await configPrint(this.#inputs, mains);
     const first = this.#seen === null;
-    const seen = (this.#seen ??= { files: {}, mods: [...(base?.mods ?? [])], repos: [], worktreeMods: {} });
+    const seen = (this.#seen ??= { files: {}, mods: [...(base?.mods ?? [])], repos: [], worktreeMods: {}, copies: {}, entries: {} });
     const fresh = (base?.repos ?? []).filter((r) => !seen.repos.includes(r));
     let added = first || fresh.length > 0;
-    for (const [file, hash] of Object.entries(base?.files ?? {})) {
+    for (const file of Object.keys(base?.files ?? {})) {
       if (seen.files[file] === undefined) {
-        seen.files[file] = hash;
+        take(seen, base!, file);
         added = true;
       }
     }
@@ -483,13 +600,38 @@ export class ConfigWatch {
       if (main === null) continue;
       for (const [file, hash] of Object.entries(now.files)) {
         if (!file.startsWith(`${top}${path.sep}`) || seen.files[file] !== undefined) continue;
-        seen.files[file] = hash === '-' ? '-' : (base?.files[`${main}${file.slice(top.length)}`] ?? '-');
+        const mainKey = `${main}${file.slice(top.length)}`;
+        if (hash === '-' || base?.files[mainKey] === undefined) take(seen, { files: { [file]: '-' }, mods: [], repos: [] }, file);
+        else take(seen, base, file, mainKey);
         added = true;
       }
     }
     const tilde = tildeIn(this.#inputs.home);
     for (const mod of base?.mods ?? []) if (!seen.mods.includes(mod) && fresh.some((r) => mod.includes(r) || mod.includes(tilde(r)))) seen.mods.push(mod);
     seen.repos.push(...fresh);
+    // A file as it was seen gets its copy from this reading when it has none yet, or one made by an earlier version of
+    // Bulbboard (same bytes, same hash). A change Claude Code makes by itself (src/configCopy.ts) becomes what the person
+    // saw, and server.log says what it was; any other change stays for the comparison below.
+    const config = claudeConfigDir(this.#inputs.env, this.#inputs.home);
+    for (const [file, hash] of Object.entries(now.files)) {
+      const was = seen.files[file];
+      if (was === hash) {
+        const same = JSON.stringify([seen.copies?.[file], seen.entries?.[file]]) === JSON.stringify([now.copies?.[file], now.entries?.[file]]);
+        if (!same) {
+          take(seen, now, file);
+          added = true;
+        }
+        continue;
+      }
+      if (was === undefined || was === TOO_MANY || hash === TOO_MANY || was === '-' || hash === '-') continue;
+      const [copyWas, copyIs, listWas, listIs] = [seen.copies?.[file], now.copies?.[file], seen.entries?.[file], now.entries?.[file]];
+      const own = file.endsWith('/') ? listWas !== undefined && listIs !== undefined && ownFolderChange(file, config, listWas, listIs) : copyWas !== undefined && copyIs !== undefined && ownFileChange(file, config, copyWas, copyIs);
+      if (!own) continue;
+      const what = file.endsWith('/') ? entriesDiff(listWas!, listIs!) : copyDiff(copyWas!, copyIs!);
+      this.#inputs.problem?.(`${who}: passed without a hold, a change Claude Code makes by itself: ${file} (${capped(what).join('; ')})`);
+      take(seen, now, file);
+      added = true;
+    }
     // Not saved while the record is lost: what is there now must not become what the person saw without them.
     if (added && !this.#lost) await this.#save();
     // A folder too big to compare holds only the workers it is theirs: in Claude Code's own folder, or in their repos.
@@ -498,17 +640,22 @@ export class ConfigWatch {
     // What cannot be told at all (a `git config` that did not answer) holds the start with its cause, like a folder too big.
     const lines = [...(this.#lost ? [this.#lost] : []), ...configChanges(seen, now, always, trees.map((t) => path.resolve(t))), ...(now.held ?? [])];
     if (lines.length > 0) {
-      this.#pending = { who, at: this.#now(), lines: [...new Set([...(this.#pending?.lines ?? []), ...lines])] };
+      const details = { ...this.#pending?.details, ...configDetails(seen, now) };
+      this.#pending = { who, at: this.#now(), lines: [...new Set([...(this.#pending?.lines ?? []), ...lines])], details };
       const shown = this.#shown;
-      this.#shown = shown
-        ? {
-            files: { ...shown.files, ...now.files },
-            mods: [...new Set([...shown.mods, ...now.mods])].sort(),
-            repos: [...new Set([...shown.repos, ...now.repos])].sort(),
-            worktreeMods: { ...shown.worktreeMods, ...now.worktreeMods },
-            trees: [...new Set([...(shown.trees ?? []), ...(now.trees ?? [])])].sort(),
-          }
-        : now;
+      if (shown) {
+        const merged: ConfigPrint = {
+          files: { ...shown.files },
+          mods: [...new Set([...shown.mods, ...now.mods])].sort(),
+          repos: [...new Set([...shown.repos, ...now.repos])].sort(),
+          worktreeMods: { ...shown.worktreeMods, ...now.worktreeMods },
+          copies: { ...shown.copies },
+          entries: { ...shown.entries },
+          trees: [...new Set([...(shown.trees ?? []), ...(now.trees ?? [])])].sort(),
+        };
+        for (const file of Object.keys(now.files)) take(merged, now, file);
+        this.#shown = merged;
+      } else this.#shown = now;
     }
     return lines;
   }
@@ -532,7 +679,9 @@ export class ConfigWatch {
         if (left.length > 0) worktreeMods[mod] = left.sort();
       }
       const mods = [...new Set([...shown.mods, ...Object.keys(worktreeMods)])].sort();
-      this.#seen = { files: { ...seen?.files, ...shown.files }, mods, repos: [...new Set([...(seen?.repos ?? []), ...shown.repos])].sort(), worktreeMods };
+      const next: ConfigPrint = { files: { ...seen?.files }, mods, repos: [...new Set([...(seen?.repos ?? []), ...shown.repos])].sort(), worktreeMods, copies: { ...seen?.copies }, entries: { ...seen?.entries } };
+      for (const file of Object.keys(shown.files)) take(next, shown, file);
+      this.#seen = next;
     }
     this.#pending = null;
     this.#shown = null;
@@ -561,6 +710,8 @@ export class ConfigWatch {
       const suffix = suffixes.find((s) => key.endsWith(s));
       if (suffix !== undefined && !exists(key.slice(0, key.length - suffix.length))) delete seen.files[key];
     }
+    // A copy or a folder's entries go with their key.
+    for (const kept of [seen.copies ?? {}, seen.entries ?? {}]) for (const key of Object.keys(kept)) if (seen.files[key] === undefined) delete kept[key];
     for (const [mod, tops] of Object.entries(seen.worktreeMods ?? {})) {
       const left = tops.filter(exists);
       if (left.length === tops.length) continue;
@@ -578,10 +729,15 @@ export class ConfigWatch {
   }
 }
 
-/** Health's tile for a change waiting for the person, with the button that acknowledges it; null when none waits. */
+/**
+ * Health's tile for a change waiting for the person, with the button that acknowledges it and what changed in each file
+ * (`details`: the file, then its lines indented); null when none waits.
+ */
 export function configTile(change: ConfigChange | null): HealthTile | null {
   if (!change) return null;
+  const details = Object.entries(change.details ?? {}).flatMap(([file, lines]) => [file, ...lines.map((l) => `  ${l}`)]);
   return {
+    ...(details.length > 0 ? { details } : {}),
     tone: 'bad',
     title: "Claude Code's configuration changed",
     word: 'needs you',

@@ -7,6 +7,13 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
+  `modelSettings`), the account's skill sync (`skills/synced/`) and an update of a plugin from the official
+  marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
+  new, secrets hidden) under What changed, not only that something did.
+
 ## [1.0.1] - 2026-12-01
 
 The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source

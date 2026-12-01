@@ -174,9 +174,13 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
       await expect(dot(app, 'health'), `${what}: the lamp is out`).toHaveAttribute('data-tone', '');
     }
     // A change that waits for the person says so in its mark, as the sign-in tile does: nothing failed.
-    await app.demo.tweakState((s, tile) => (s.configChange = tile), configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }));
+    await app.demo.tweakState((s, tile) => (s.configChange = tile), configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], details: { '/Users/ada/.claude/settings.json': ['+ permissions.allow[0] = "Bash(curl:*)"'] } }));
     await app.demo.pollNow();
     await assertMark(app, '#view-health', /^Claude Code's configuration changed/, 'bad', /needs you/i, 'the configuration tile');
+    // What changed is folded under it, each file with its lines as they are.
+    const changed = tiles.filter({ hasText: "Claude Code's configuration changed" }).locator('details.tile-details');
+    await changed.locator('summary').click();
+    await expect(changed.locator('pre')).toHaveText('/Users/ada/.claude/settings.json\n  + permissions.allow[0] = "Bash(curl:*)"');
     await app.demo.untweak();
     await app.demo.pollNow();
     // Tiles that only inform show in Health and light nothing: a folder in iCloud, a WSL note, a listed mod, a warning.

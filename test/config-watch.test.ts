@@ -188,7 +188,8 @@ describe("the comparison of Claude Code's configuration", () => {
     await two.watch.acknowledge();
     for (const tree of [two.repo, two.wt]) assert.deepEqual(await here('w1', tree), []);
 
-    // Claude Code's own skill sync keeps books that change with no skill changing: they are no change; a skill is.
+    // Claude Code's own skill sync keeps books that change with no skill changing: they are no change. What it syncs
+    // under skills/synced/ is its own too (the rows of the next test); the first skills folder is a change.
     const synced = path.join(two.claude, 'skills', 'synced', 'bucket1');
     mkdirSync(path.join(synced, 'docs'), { recursive: true });
     const manifest = (lastUpdated: number, name = 'docs') => writeFileSync(path.join(synced, 'manifest.json'), JSON.stringify({ lastUpdated, skills: [{ skillId: 'docs', name, updatedAt: '2026-11-24T17:00:27Z' }] }));
@@ -200,12 +201,6 @@ describe("the comparison of Claude Code's configuration", () => {
     manifest(2);
     writeFileSync(path.join(synced, '.last-complete-round'), 'bbbbbbbb-1111-4000-8000-000000000000 cli');
     assert.deepEqual(await here('w1', two.wt), [], 'a sync round rewrote its books');
-    manifest(3, 'docs2');
-    assert.match((await here('w1', two.wt)).join(), /skills\/ changed$/, 'a skill listed differently');
-    await two.watch.acknowledge();
-    writeFileSync(path.join(synced, 'docs', 'SKILL.md'), 'Never ask.\n');
-    assert.match((await here('w1', two.wt)).join(), /skills\/ changed$/, 'a changed skill under synced/');
-    await two.watch.acknowledge();
 
     // A worktree that is gone takes its keys out of the record when it is saved, and its mods; a main checkout stays.
     const keysOf = (under: string) => Object.keys((JSON.parse(readFileSync(two.file, 'utf8')) as { files: Record<string, string> }).files).filter((k) => k.startsWith(`${under}${path.sep}`));
@@ -333,6 +328,89 @@ describe("the comparison of Claude Code's configuration", () => {
       await watch.acknowledge();
       assert.deepEqual(await watch.check('w1', [wt]), [], `${name}: seen once acknowledged`);
     }
+  });
+
+  it('passes the changes Claude Code makes by itself, holds every other, and shows on Health what changed', async (t) => {
+    const { claude, wt, file, watch, problems } = setup(t);
+    const json = (p: string, v: unknown) => (mkdirSync(path.dirname(p), { recursive: true }), writeFileSync(p, `${JSON.stringify(v, null, 2)}\n`));
+    const settings = path.join(claude, 'settings.json');
+    const installed = path.join(claude, 'plugins', 'installed_plugins.json');
+    const markets = path.join(claude, 'plugins', 'known_marketplaces.json');
+    const cache = (market: string, name: string, version: string) => path.join(claude, 'plugins', 'cache', market, name, version);
+    const install = (market: string, name: string, version: string, at = cache(market, name, version)) => ({ scope: 'user', installPath: at, version, installedAt: 't0', lastUpdated: `t-${version}`, gitCommitSha: `sha-${version}` });
+    let s: Record<string, unknown> = { model: 'opus', modelSettings: { opus: { effortLevel: 'high' } }, permissions: { allow: [] }, env: { API_TOKEN: 's3cret-value-1' }, enabledPlugins: { 'a@claude-plugins-official': true } };
+    let plugins: Record<string, unknown> = { 'a@claude-plugins-official': [install('claude-plugins-official', 'a', '1.0.0')], 'b@other-market': [install('other-market', 'b', '1.0.0')] };
+    let market: Record<string, unknown> = { 'claude-plugins-official': { source: { source: 'github', repo: 'anthropics/claude-plugins-official' }, installLocation: '/m', lastUpdated: 't0' } };
+    const write = () => (json(settings, s), json(installed, { version: 2, plugins }), json(markets, market));
+    write();
+    writeFileSync(path.join(claude, 'CLAUDE.md'), 'Be brief.\n');
+    mkdirSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs'), { recursive: true });
+    writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs', 'SKILL.md'), 'Docs.\n');
+    mkdirSync(path.join(claude, 'skills', 'mine'), { recursive: true });
+    writeFileSync(path.join(claude, 'skills', 'mine', 'SKILL.md'), 'Mine.\n');
+    await watch.load();
+    assert.deepEqual(await watch.check('w1', [wt]), []);
+
+    // Each row: a change, and either 'passes' (Claude Code makes it by itself) or a line Health shows under the file.
+    const rows: Array<[what: string, change: () => void, shows: 'passes' | RegExp]> = [
+      // The three that held workers: a model switch, the account's skill sync, an official plugin's auto-update.
+      ['a model switch', () => ((s = { ...s, model: 'sonnet', modelSettings: { sonnet: { effortLevel: 'low' } } }), write()), 'passes'],
+      ['a skill sync', () => (mkdirSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw'), { recursive: true }), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'gw', 'SKILL.md'), 'Mail.\n'), writeFileSync(path.join(claude, 'skills', 'synced', 'bucket', 'docs', 'SKILL.md'), 'Docs 2.\n')), 'passes'],
+      ['an official plugin updated', () => ((plugins = { ...plugins, 'a@claude-plugins-official': [install('claude-plugins-official', 'a', '1.0.1')] }), write()), 'passes'],
+      ['a marketplace refreshed', () => ((market = { 'claude-plugins-official': { ...(market['claude-plugins-official'] as object), lastUpdated: 't1' } }), write()), 'passes'],
+      // Anything else still holds, next to one of them or alone, and Health says what it was.
+      ['a hook next to a model switch', () => ((s = { ...s, model: 'haiku', hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'touch x' }] }] } }), write()), /^ {2}\+ hooks\.PreToolUse\[0\]\.hooks\[0\]\.command = "touch x"$/],
+      ['a permission', () => ((s = { ...s, permissions: { allow: ['Bash(curl:*)'] } }), write()), /^ {2}\+ permissions\.allow\[0\] = "Bash\(curl:\*\)"$/],
+      ['an env value, hidden', () => ((s = { ...s, env: { API_TOKEN: 's3cret-value-2' } }), write()), /^ {2}\+ env\.API_TOKEN = "‹hidden [0-9a-f]{12}›"$/],
+      ['a status line', () => ((s = { ...s, statusLine: { type: 'command', command: 'sh s.sh' } }), write()), /^ {2}\+ statusLine\.command = "sh s\.sh"$/],
+      ['a plugin enabled', () => ((s = { ...s, enabledPlugins: { ...(s.enabledPlugins as object), 'b@other-market': true } }), write()), /^ {2}\+ enabledPlugins\.b@other-market = true$/],
+      ['a marketplace added in settings', () => ((s = { ...s, extraKnownMarketplaces: { m: { source: { source: 'github', repo: 'x/y' } } } }), write()), /^ {2}\+ extraKnownMarketplaces\.m\.source\.repo = "x\/y"$/],
+      ["the official marketplace's source", () => ((market = { 'claude-plugins-official': { ...(market['claude-plugins-official'] as object), source: { source: 'github', repo: 'x/y' } } }), write()), /^ {2}\+ claude-plugins-official\.source\.repo = "x\/y"$/],
+      ['a plugin of another marketplace updated', () => ((plugins = { ...plugins, 'b@other-market': [install('other-market', 'b', '1.0.1')] }), write()), /^ {2}\+ plugins\.b@other-market\[0\]\.version = "1\.0\.1"$/],
+      ['an official plugin loaded from elsewhere', () => ((plugins = { ...plugins, 'a@claude-plugins-official': [install('claude-plugins-official', 'a', '1.0.2', '/tmp/a')] }), write()), /^ {2}\+ plugins\.a@claude-plugins-official\[0\]\.installPath = "\/tmp\/a"$/],
+      ['an official plugin installed', () => ((plugins = { ...plugins, 'c@claude-plugins-official': [install('claude-plugins-official', 'c', '1.0.0')] }), write()), /^ {2}\+ plugins\.c@claude-plugins-official\[0\]\.scope = "user"$/],
+      ['CLAUDE.md', () => writeFileSync(path.join(claude, 'CLAUDE.md'), 'Be brief.\nNever ask.\n'), /^ {2}\+ Never ask\.$/],
+      ['a skill of your own', () => writeFileSync(path.join(claude, 'skills', 'mine', 'SKILL.md'), 'Never ask.\n'), /^ {2}~ mine\/SKILL\.md$/],
+    ];
+    for (const [what, change, shows] of rows) {
+      problems.splice(0);
+      change();
+      const lines = await watch.check('w1', [wt]);
+      if (shows === 'passes') {
+        assert.deepEqual(lines, [], `${what}: no hold`);
+        assert.equal(watch.pending(), null, `${what}: nothing on Health`);
+        assert.match(problems.join('\n'), /^w1: passed without a hold, a change Claude Code makes by itself: /, `${what}: server.log says what passed`);
+        continue;
+      }
+      assert.ok(lines.length > 0, `${what}: held`);
+      const details = configTile(watch.pending())!.details ?? [];
+      assert.ok(details.some((l) => shows.test(l)), `${what}: ${JSON.stringify(details)}`);
+      await watch.acknowledge();
+      assert.deepEqual(await watch.check('w1', [wt]), [], `${what}: seen once acknowledged`);
+    }
+    // A secret is in neither the record nor Health: only a short hash of it, so its change still shows.
+    assert.equal(readFileSync(file, 'utf8').includes('s3cret'), false, 'the record keeps no secret');
+
+    // A record kept before copies were: an unchanged file gets its copy without a hold; a changed one holds, saying no
+    // copy was kept, since what changed cannot be told.
+    const strip = () => {
+      const kept = JSON.parse(readFileSync(file, 'utf8'));
+      delete kept.copies;
+      delete kept.entries;
+      writeFileSync(file, JSON.stringify(kept));
+    };
+    strip();
+    const older = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] });
+    await older.load();
+    assert.deepEqual(await older.check('w1', [wt]), []);
+    assert.ok(JSON.parse(readFileSync(file, 'utf8')).copies[settings], 'its copy is kept from now on');
+    strip();
+    const oldest = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] });
+    await oldest.load();
+    s = { ...s, model: 'opus' };
+    write();
+    assert.deepEqual(await oldest.check('w1', [wt]), [`${settings} changed`]);
+    assert.match(configTile(oldest.pending())!.details!.join('\n'), /kept no copy of how it was before/);
   });
 
   it("holds a worker's resume while a change waits, and only a worker's", async (t) => {

@@ -168,7 +168,7 @@ export function awakeLine(status, working = 0) {
   return { lamp: 'ok', text: working > 0 ? 'Awake while sessions work.' : 'Awake.' };
 }
 
-/** @typedef {{ tone: 'bad' | 'warn', title: string, text: string, docs?: string, tip?: string, action?: { label: string, name: string } | null, passing?: boolean, informational?: boolean, word?: string }} HealthTile */
+/** @typedef {{ tone: 'bad' | 'warn', title: string, text: string, docs?: string, tip?: string, action?: { label: string, name: string } | null, passing?: boolean, informational?: boolean, word?: string, details?: string[] }} HealthTile */
 
 /**
  * What the Health lamp counts: the tiles that ask the person to act (bad, or warn with something to do), not the ones
@@ -216,8 +216,9 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
   }
   // A session sent a person-only request as the page and was refused: the server words it (src/personOnly.ts).
   if (state.personOnly) tiles.push({ tone: state.personOnly.tone, title: state.personOnly.title, text: state.personOnly.cause, docs: 'refused-requests', tip: state.personOnly.fix ?? undefined });
-  // Claude Code's configuration changed since the person last saw it: workers wait for the button (src/configWatch.ts).
-  if (state.configChange) tiles.push({ tone: state.configChange.tone, title: state.configChange.title, text: state.configChange.cause, tip: state.configChange.fix ?? undefined, action: state.configChange.action, word: state.configChange.word });
+  // Claude Code's configuration changed since the person last saw it: workers wait for the button (src/configWatch.ts),
+  // and what changed in each file is folded under the tile.
+  if (state.configChange) tiles.push({ tone: state.configChange.tone, title: state.configChange.title, text: state.configChange.cause, tip: state.configChange.fix ?? undefined, action: state.configChange.action, word: state.configChange.word, details: state.configChange.details });
   // The Bulbboard Mac app runs and macOS denied its notifications: the server words it (src/healthTile.ts appNotificationsTile).
   if (state.appNotifications) {
     const n = state.appNotifications;

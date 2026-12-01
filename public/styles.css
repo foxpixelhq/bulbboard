@@ -6641,6 +6641,16 @@ a.quiet-button {
   margin-top: 4px;
 }
 
+/* What changed in Claude Code's configuration, folded under its tile. */
+.tile-details {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.tile-details pre {
+  margin-top: 6px;
+}
+
 #claude-sessions {
   margin-top: 10px;
 }
