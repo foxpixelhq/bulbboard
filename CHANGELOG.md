@@ -30,7 +30,8 @@ only) did not always do.
 - A finding with the status `ticketed`, as other tools write it, counts as closed instead of being listed as invalid.
 - The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1, and the docs match the
   app: `start --task`, `anchor --protect`, the default of `waiting-on --for`.
-- CI runs on clean macOS runners: page tests once, visual tests in shards.
+- CI runs on clean macOS runners (page tests once, visual tests in shards); a pull request gets a fast gate on
+  Ubuntu, and the full run is nightly, on a release tag and on demand.
 
 ### Fixed
 
