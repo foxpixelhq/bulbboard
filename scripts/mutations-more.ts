@@ -334,7 +334,7 @@ export const MORE: Mutation[] = [
     ['scp-dash', 'an scp-form URL that starts with - counts as a github.com repo', 'String.raw`^\\w[\\w.-]*@([\\w.-]+):', 'String.raw`^[\\w.-]+@([\\w.-]+):'],
     ['shown-token', 'a token in a URL is printed into the refusal', "u.replace(/^([a-z][\\w+.-]*:\\/\\/)[^@/\\s]*@/i, '$1')", 'u'],
     ['rewrite-again','a url.*.insteadOf rule that rewrites the checked URL again does not stop the push', '    if (why !== null && i === 0) return refuse(why);', '    if (false) return refuse(why);'],
-    ['rewrite-empty', 'a rewrite rule with an empty value counts for no URL', "(e.includes('\\n') ? e.slice(e.indexOf('\\n') + 1) : '')", "(e.includes('\\n') ? e.slice(e.indexOf('\\n') + 1) : '\\0')"],
+    ['rewrite-empty', 'a rewrite rule with an empty value counts for no URL', "(e.includes('\\n') ? e.slice(e.indexOf('\\n') + 1) : ''));", "(e.includes('\\n') ? e.slice(e.indexOf('\\n') + 1) : '')).filter((p) => p !== '');"],
     ['rewrite-lines', 'the rules are read by lines, so a value with a newline in it hides one', "['config', '--null', '--get-regexp', ", "['config', '--get-regexp', "],
     ['switch', "push-branch follows sync-main's switch", "settings.get('pushBranch') === 'on'", "settings.get('syncMain') === 'on'"],
     ['no-tags', 'a tag git follows by itself goes along', "'push', '--no-follow-tags', ", "'push', "],
