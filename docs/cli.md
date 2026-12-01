@@ -2,8 +2,10 @@
 
 ```text
 bulbboard sessions                         every session: name, id, activity, repo, context, new tokens
-bulbboard start <repo> [--name N] [--model M] [--effort E] [--read-only] -- <task>
-                                             without room it is queued and starts by itself; --read-only: a
+bulbboard start <repo> [--name N] [--model M] [--effort E] [--task <id>] [--read-only] -- <task>
+                                             without room it is queued and starts by itself; --task <id>: the
+                                             start belongs to that task of the board (in progress with this
+                                             worker); --read-only: a
                                              task that changes no files gets a short brief; file-edit tools
                                              only are held to its job tmp dir (shell commands are not held),
                                              and the plain git commit, push and merge commands are refused
@@ -21,9 +23,10 @@ bulbboard read <session>                   the text its screen shows now
 bulbboard listen <session>                 the same as read: listen in on a line, as on an old telephone exchange
 bulbboard model <session> <model> [--effort E]   same conversation, another model
 bulbboard wait <session>... [--timeout S]  0 settled, 3 waiting on you, 1 timed out, 2 unknown
-bulbboard waiting-on <what> [--for 2h]     mark this session as waiting on someone else
+bulbboard waiting-on <what> [--for 90m]    mark this session as waiting on someone else; the mark lapses
+                                             by itself after --for, 24 hours without it, at most 7 days
 bulbboard waiting-on --clear               remove that mark
-bulbboard hold <what> [--for 2h] | --clear the same as waiting-on: put this session on hold, or take it off
+bulbboard hold <what> [--for 90m] | --clear  the same as waiting-on: put this session on hold, or take it off
 bulbboard handoff --ready <summary>        the orchestrator only, after writing its state: a fresh one
                                              takes over, then this session stops
 bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global]   R is a scanned repo (its name or folder name); any other
@@ -42,10 +45,11 @@ bulbboard decisions [retire <id> | confirm <id> --reply <your reply> --shown <it
                                              what is in force, pinned first; retire one (it stays in the history; not a
                                              pinned one); confirm one that waits with your reply (the orchestrator only)
 bulbboard anchor                           the anchor the orchestrator gets after a compaction, from the orchestrator's own session
-                                             only (--hook: how the hook runs it; --worker, --guard <dir> and
-                                             --outward ask|deny: how a worker's hooks run it, for its brief after a
-                                             compaction, the write check of a read-only task, and the check that a
-                                             push, merge or pull request asks, refused when read-only, in any form)
+                                             only (--hook: how the hook runs it; --worker, --guard <dir>, --protect
+                                             and --outward ask|deny: how a worker's hooks run it, for its brief after a
+                                             compaction, the write check of a read-only task, the refusal of a write
+                                             to Bulbboard's own files, and the check that a push, merge or pull
+                                             request asks, refused when read-only, in any form)
 bulbboard tasks [--all]                    the task board: in progress, to do, the latest done
 bulbboard tasks add <title> [--note N] [--details D | --details-file F] [--todo | --after <id>] [--repo R]
   | edit <id> [--title T] [--note N] [--details D | --details-file F] | start <id> --worker W [--model M]
@@ -106,8 +110,8 @@ bulbboard sync-main                        a worker merges the default branch in
                                              permission prompt, when Settings allows it (below)
 bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli]
   [--no-guardrails] [--no-app] [--agent claude]   every change setup would make, then made with your yes;
-                                             --remove takes them back (install.md)
-bulbboard app [--remove]                   macOS: build the Bulbboard app into ~/Applications, or remove it
+                                             --remove takes them back (install.md); --help (-h) lists the options
+bulbboard app [--remove]                   macOS: build the Bulbboard app into ~/Applications, or remove it (--help too)
 bulbboard selftest                         check this install without a server: Node, the page's files, xterm,
                                              a terminal that runs; exit 0, or 1 with what is missing
 bulbboard law-check [--keep]               check the law-research sandbox on this Claude Code now (one real research
