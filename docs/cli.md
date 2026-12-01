@@ -28,8 +28,8 @@ bulbboard handoff --ready <summary>        the orchestrator only, after writing 
                                              takes over, then this session stops
 bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global]   R is a scanned repo (its name or folder name); any other
                                              name is refused with the closest known ones, instead of saved for nobody
-bulbboard guardrails [retire|promote|demote <id>]   the active guardrails with their tier, or retire one, make a repo
-                                             guardrail global (promote) or take it back to its repo (demote)
+bulbboard guardrails [retire|demote <id>]   the active guardrails with their tier, or retire one, or take a global
+                                             repo guardrail back to its repo (demote); only you make one global, on the page
 bulbboard findings status <file> <new|proposed|accepted|done|dropped>   move a finding of the findings folder to a status;
                                              the orchestrator closes the ones it has triaged (done, dropped)
 bulbboard decision <text> [--quote <your words> | --reply <your reply> --shown <its words>] [--repo R] [--replaces <id>]
@@ -311,7 +311,8 @@ same command.
 | Approve a guardrail, or undo one the orchestrator made active | yes | no |
 | Retire a guardrail | yes | the orchestrator only |
 | Restore a retired guardrail | yes | no |
-| Make a repo guardrail global, or take it back to its repo | yes | the orchestrator only; a session can only ask with `--global` |
+| Make a repo guardrail global | yes | no; a session, the orchestrator included, asks with `--global` |
+| Take a global repo guardrail back to its repo | yes | the orchestrator only |
 | Record or retire a decision (`decision`, `decisions retire`) | yes | the orchestrator only; a worker, or the CLI outside any session, is refused |
 | Correct a decision's text | yes | no |
 | Pin or unpin a decision, Retire all unpinned, Undo it | yes | no |
@@ -336,10 +337,13 @@ and no question.
 
 The page and the CLI are told apart by the browser's `Origin` header, which has to be exactly this
 server's. That stops a session that uses the CLI, cooperating or following text injected into it, from
-taking page-only actions; `test/actions.test.ts` pins which actions those are. Who started a worker
-and who is the orchestrator are told by the session id the CLI sends, also a header. It is not a
-sandbox: any program running as you, a session that runs `curl` included, can read the token and send
-those headers. [security model](security-model.md#where-the-lines-are) says why no other check would change that.
+taking page-only actions; `test/actions.test.ts` pins which actions those are. A request with that
+Origin also counts as the page only when its sender runs under no live session: from inside one (a
+session that runs `curl` with the token and the Origin), a page-only action is refused and any other
+action runs as that session's own CLI call, with no more rights. Who started a worker and who is the
+orchestrator are told by the session id the CLI sends, proved by the process that sent it. It is not a
+sandbox: a program started outside every session can still read the token and send those headers.
+[security model](security-model.md#where-the-lines-are) says why no other check would change that.
 Modules are a second way to the page's rights, page-only actions included: any program or session
 running as you that can write a file in `~/.config/bulbboard/modules` can put code there, without
 `curl`. That code runs only after you approve it in Settings › Modules (and again after each change),

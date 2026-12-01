@@ -154,7 +154,7 @@ describe('the lamps of Health', () => {
     assert.ok(tiles.length >= 15);
     // A session that tried a person-only route: the server's words, the link to docs/health.md and the details as the tip.
     const refused = tiles.find((t) => t.title === 'A session tried to act as you');
-    assert.deepEqual([refused?.tone, refused?.text, refused?.docs, /^The last: settings\.update, sent by curl/.test(refused?.tip ?? '')], ['bad', 'Bulbboard refused it 2 times: only you may do that, from the page.', 'refused-requests', true]);
+    assert.deepEqual([refused?.tone, refused?.text, refused?.docs, /^The last: settings\.update, sent by curl/.test(refused?.tip ?? '')], ['bad', 'It sent a request as you 2 times; Bulbboard gave it none of your rights.', 'refused-requests', true]);
     assert.equal(healthTiles({ ...state, personOnly: null }, { tilde, setup: setupItems(state, product), untrusted: [] }).some((t: Any) => t.docs === 'refused-requests'), false);
     // Claude Code's configuration changed: the server's words, the changes as the tip, and the button that acknowledges it.
     const changed = healthTiles({ ...state, configChange: configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.action?.name === 'config.acknowledge') as Any;

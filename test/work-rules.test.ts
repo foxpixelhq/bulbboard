@@ -187,8 +187,9 @@ describe('orchestrator instructions: work rules', () => {
     assert.match(guardrails, /A guardrail with `--repo` reaches only the workers started in that repo; one without is global/);
     assert.match(guardrails, /at most 20/);
     assert.match(guardrails, /A repo guardrail you add \(`--repo`\) is active at once, at most 3 per repo in 24 hours; Ada sees it on the Bulbboard page with who added it and when, and can undo it\. Past that number, a global one, and every worker's wait until Ada approves them on the page\./);
-    assert.match(guardrails, /You decide whether a repo guardrail is global: `bulbboard guardrails promote <id>` makes it global, `demote` takes it back/);
-    assert.match(guardrails, /A session can only ask with `--global`; the guardrail stays in its repo until you promote it/);
+    // Global is the person's, on the page: nothing tells the orchestrator it can promote.
+    assert.match(guardrails, /Only Ada makes a repo guardrail global, with Make global on the Bulbboard page\. You and any session ask with `--global`; the guardrail stays in its repo until Ada does\. `bulbboard guardrails demote <id>` takes a global one back to its repo\./);
+    assert.doesNotMatch(flat(references(b).map((r) => r.text).join('\n')), /promote/);
     assert.match(guardrails, /A similar proposal adds to "came back" on the guardrail that is there; reword that one/);
     assert.match(guardrails, /When the list is full, `bulbboard guardrails` names one to retire; retire it only after Ada agrees/);
     assert.match(guardrails, /retire the ones they replace with `bulbboard guardrails retire <id>` only after Ada approved the merged ones/);
