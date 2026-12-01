@@ -4,6 +4,10 @@ Bulbboard comes three ways: from Homebrew, from npm, and as a clone of this
 repository for contributors. Each ends with `bulbboard setup`, which makes the same changes whichever way
 you installed it.
 
+Version 1.0.0 is a source release: **Homebrew and npm come with 1.0.1**. Until it is published,
+`brew install foxpixelhq/tap/bulbboard` and `npm install -g bulbboard` find nothing to install; use
+[a clone](#from-a-clone). The sections below describe all three ways as they work from 1.0.1.
+
 ## Requirements
 
 - **macOS 13 or newer.** Bulbboard supports macOS only; it is tested on macOS 26, and the app is built for macOS 13.

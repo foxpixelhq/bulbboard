@@ -341,8 +341,8 @@ logged the person out. So outside CI WebKit runs only for the one spec `PW_WEBKI
 refused), and then one browser at a time. `PW_WEBKIT=performance.spec.ts` runs WebKit's CPU budget. CI
 runs every spec in both engines, as before.
 
-**CI runs the suite in shards.** The `visual` check that branch protection requires is one job on its own
-that needs the `visual-shard` jobs (`visual shard 1/3`, `2/3`, `3/3`) and fails unless every one passed. Each
+**CI runs the suite in shards** (the full run; a pull request gets the smoke test only). The `visual shard` jobs
+(`visual shard 1/3`, `2/3`, `3/3`) are counted by `CI gate`, which fails unless every one passed. Each
 shard is a runner of its own (`macos-26`) that runs Playwright's `--shard=<n>/3` of the tests, both engines, then
 the performance projects' share as a second run on the same runner: `--no-deps` in both, because Playwright
 splits a project and its dependencies only as one piece, so the order that `dependencies` gives on one computer
@@ -374,10 +374,60 @@ every test ran. A skipped or todo test fails it, a run of no tests fails it, a t
 temp folder fails it, so does one that leaves a process running with a file of that folder in its command
 line (any run ends such a process and names it), and without Playwright's Chromium the page tests fail instead of skipping.
 
-CI runs it in two Node jobs, `test (Node 24.3.0)` and `test (Node 24)`: both run the unit tests (`npm run test:unit`
-on 24, the same run `npm test` starts with), only the one on 24.3.0 runs the page tests too (`npm test`, and it
-installs Playwright's browsers). The page tests run once because they are the longest part, and on the oldest Node
-because that is where a Node API newer than `engines` allows would show first; the unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts).
+CI runs it in two tiers (`.github/workflows/ci.yml`), both in gate mode (CI is set):
+
+- **The pull request gate** (`pull_request`, and `merge_group` for a merge queue): the unit tests on Node 24.3.0
+  and 24 (`npm run test:unit`, no browser installed), and on 24.3.0 the page tests the change can reach:
+  `node scripts/test-diff.ts --base <base> --once --only e2e`, the files `npm run test:diff` chooses against the
+  pull request's base (the queue's base commit for a group), each once, a skipped test failing the run. A change that
+  reaches no page test runs none. And the visual specs of the areas the change touches, in Chromium, on two runners
+  (`scripts/visual-select.ts`, below); WebKit and the CPU budget wait for the full run.
+- **The full run** (push to `main`, a `v*` tag, `workflow_dispatch`): the unit tests on both versions again, every
+  page test in two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three
+  shards (below). test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two.
+
+The page tests run on the oldest Node because that is where a Node API newer than `engines` allows would show first; the
+unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts). Playwright's own limit of the
+page-test run is 15 minutes (`globalTimeout` in test/e2e/playwright.config.ts); `E2E_TIMEOUT_MINUTES` sets another, which
+CI does for runners that are several times slower than a normal one.
+
+The check the branch ruleset requires is one job, `CI gate`: it needs every job and passes when each job of the tier
+that ran passed, so a job can be added, split or renamed without touching the ruleset. A failed full run on `main`
+opens the issue "main is red" (a later failure adds a comment while it is open); a `v*` tag builds the release package
+(`package.yml`) only after its gate passed.
+
+**Which visual specs a pull request runs.** A change checks the area it changed and no other.
+`node scripts/visual-select.ts --base <ref>` reads the changed files and says `none`, `some` (the specs named, every
+test of them) or `representative`; the run takes it from the job `which visual specs`. Where each kind of change goes,
+all of it in that script:
+
+- **`public/styles.css`, by section.** The file is split in sections (`/* ---------- toolbar: ... ---------- */`), and
+  the lines the diff changed decide: `CSS_AREAS` gives each section the specs of its area. A change inside one section
+  runs those specs; a change in two, both areas. The rules before the first section, the sections every area draws
+  (controls, narrow screens, the theme button) and a section nobody has listed are global.
+- **Another page file (`public/`).** `SPEC_FILES` says for each spec the page files whose change runs it, and only
+  those specs run. `public/demo.js` (the demo build) and `.d.ts` files run none.
+- **A source file (`src/`), by imports.** The specs whose files reach it through the visual tests' own files (the
+  fixtures, the harness, the checks), the way `npm run test:diff` reads imports, but not through other source files. A
+  source file no visual file imports runs no visual spec (the engine); the ones the fixtures import (`state.ts`,
+  `demo.ts`, `tasks.ts` and so on) reach every spec, so they are global.
+- **A spec or a helper of the visual tests.** The specs that reach it; a helper every spec imports, such as the harness, is global.
+- **Global** (`GLOBAL`): the palette (`palette.css`), the page shell and its helpers (`app.js`, `dom.js`, `brand.js`,
+  `sections.js`), `index.html`, fonts, the icon, the screenshots, `screenshot.css`, `playwright.config.ts` and
+  `package-lock.json`. It runs the representative set, one test of each spec in Chromium: the widest width in the dark
+  theme where the spec has one (`representatives()`), plus every test of any spec the same change reached in its own
+  area. A page file the table does not know is global too.
+- **Nothing visual** (docs, the unit tests, scripts, the Mac app): no visual spec.
+
+The CPU budget (`performance.spec.ts`), WebKit, every width and theme of the areas not touched run in the full run after
+the merge, which also catches a mapping that missed. A new spec, page file or CSS section needs its entry in the tables;
+test/visual-config.test.ts fails until it has one.
+
+**Runs that no longer matter end by themselves.** The CI workflow has a concurrency group per pull request: a new push
+cancels the older run of that pull request, and so does merging or closing it (the `closed` event starts a run whose
+every job is skipped, and which cancels the running one). A new push to `main` cancels the older run on `main`. A tag, a
+merge queue group and a manual run each have a group of their own. `package.yml` does the same for its own pull request
+runs.
 
 The one exception is a skip that belongs to the OS, on the list in `test/allowed-skips.json`:
 
