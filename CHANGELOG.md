@@ -7,45 +7,56 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
+The first version published to npm and Homebrew. It also works right after an install, which 1.0.0 (from source
+only) did not always do.
+
 ### Added
 
 - `bulbboard setup --help` and `bulbboard app --help` (and `-h`) print what they do.
+- Setup notices a `~/.claude/findings` folder that another tool filled, says how many files it holds, and asks
+  whether to adopt it or to use a folder of Bulbboard's own (`--yes` takes the own folder and says so;
+  `--adopt-findings` adopts).
 
 ### Changed
 
-- The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1 (1.0.0 is installed
-  from source), and docs/cli.md names `start --task`, `anchor --protect` and the default of `waiting-on --for`.
-  Tests now check every `--flag` of `bulbboard help` against the docs and the images the README embeds in HTML.
-- Setup ends by opening the page once the server it started answers (only in a terminal; never with `--dry-run`,
-  or when the server did not start) and names `bulbboard open`. The first visit to the page shows the setup
-  guide and then the tour, also after `bulbboard setup` and whatever view the link names. An install from
-  before this release that never saved the guide's progress shows the guide once after the update.
-- The `bulbboard` command in `~/.local/bin` is a two-line script that runs the Node setup recorded, so an older
-  default Node from nvm or fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
+- Works right after install: setup ends by opening the page once the server answers (in a terminal only, never
+  with `--dry-run`), and the first visit shows the setup guide and then the tour.
+- The `bulbboard` command in `~/.local/bin` runs the Node setup recorded, so an older default Node from nvm or
+  fnm no longer stops it. The next `bulbboard setup` replaces the link it wrote before.
+- The published package says `"os": ["darwin"]`: `npm install -g bulbboard` refuses another system, and the
+  installed command stops there with a message (Linux is for CI and contributors working from a clone).
+- A finding with the status `ticketed`, as other tools write it, counts as closed instead of being listed as invalid.
+- The README, the install page and SECURITY.md say that Homebrew and npm come with 1.0.1, and the docs match the
+  app: `start --task`, `anchor --protect`, the default of `waiting-on --for`.
+- CI runs on clean macOS runners: page tests once, visual tests in shards.
 
 ### Fixed
 
 - The server finds `claude` when Claude Code comes from the official installer (`~/.local/bin` on the PATH only
-  in `.zshrc`): setup records the PATH the server needs for the LaunchAgent and the Mac app, checks `claude`
-  the way the LaunchAgent will see it, and stops with the fix, before changing anything, when it cannot.
-  `bulbboard selftest` runs the same check, and Health and the setup guide's Sign in step say when the server
-  cannot find `claude`, with the same fix.
-- A terminal that cannot start says why: `claude` missing from the server's PATH is said before anything starts,
-  with the fix; a terminal that ends with an error at once is written to the server log, and the tab shows
-  its exit code.
+  in `.zshrc`): setup records the PATH the LaunchAgent needs, checks it, and stops with the fix when `claude`
+  cannot be found. `bulbboard selftest`, Health and the setup guide say the same.
+- A terminal that cannot start says why: `claude` missing from the PATH is said before anything starts, and a
+  terminal that ends with an error at once is written to the server log, with its exit code on the tab.
 - `bulbboard setup` without a terminal to confirm says it needs `--yes` and exits 2, where it ended silently.
-- A worker's command that runs node by its full path, as the worker brief asks when `bulbboard` is not found,
-  is no longer refused as "a script Bulbboard cannot read" when node comes from nodejs.org, nvm, fnm, asdf or
-  a CI runner: those are compiled programs of about 100 MB, past the size read as a script, and now run as
-  themselves (Homebrew's node, a small one, already did).
+- A worker's command that runs node by its full path (nodejs.org, nvm, fnm, asdf, a CI runner) is no longer
+  refused as "a script Bulbboard cannot read".
+- Setup no longer adds a second findings line to `~/.claude/CLAUDE.md` when it already has a rule about
+  `/park-finding` or a findings inbox.
+- `server.log` no longer grows without end: a start with a log over 5 MB keeps it as `server.log.1`. A rejection
+  or an exception nothing caught ends the server with its reason and a time in the log.
 
 ### Security
 
 - A request that carries the page's Origin counts as you only when its sender runs outside every Claude Code
-  session, for every action, not only the page-only ones: from inside a session it gets that session's own
-  rights (a guardrail it adds waits for your approval, a decision it records waits for your Confirm).
-- Only you make a repo guardrail global, with Make global on the page: the orchestrator no longer promotes one
-  (`bulbboard guardrails promote` is refused and gone from the help); it asks with `--global`, as any session does.
+  session; from inside a session it gets that session's own rights (a guardrail it adds waits for your approval,
+  a decision it records waits for your Confirm).
+- Only you make a repo guardrail global, with Make global on the page: `bulbboard guardrails promote` is refused
+  and gone from the help.
+- The background `npm outdated` asks the registry your own npm uses, not the `registry` a scanned repo's `.npmrc`
+  names, and runs no install scripts. Before, such a `.npmrc` could send a token read from your environment to a
+  host of its choice. Scoped registries and proxy settings in it are not covered yet.
 
 ## [1.0.0] - 2026-11-30
 
