@@ -14,6 +14,8 @@ on:
   # ci.yml calls it for a v* tag, once its gate has passed; there is no push trigger of its own for tags.
   workflow_call:
   pull_request:
+    # closed (merged or not) only cancels the pull request's running check, through the job's concurrency group; its job is skipped.
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'package.json'
       - 'package-lock.json'
@@ -28,6 +30,12 @@ permissions:
 
 jobs:
   package:
+    if: ${{ github.event.action != 'closed' }}
+    # A newer push to the pull request, or merging or closing it, cancels the older run of each leg. Per leg: the legs
+    # of one run share the rest of the name.
+    concurrency:
+      group: package-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:

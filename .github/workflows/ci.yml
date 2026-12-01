@@ -4,7 +4,7 @@ name: CI
 #
 #   The pull request gate (pull_request, and merge_group for a GitHub merge queue): the typecheck and the unit
 #   tests on both Node versions, the page tests the change can reach (npm run test:diff, once each), and the
-#   Chromium smoke of the visual suite. About ten minutes on a normal runner.
+#   visual specs of the areas it touches, in Chromium (scripts/visual-select.ts). About ten minutes on a normal runner.
 #   The full run (push to main, a v* tag, workflow_dispatch): every page test and the whole visual suite in
 #   Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
 #   a commit whose full run is not green; a failed full run on main opens, or adds to, the issue "main is red".
@@ -13,6 +13,9 @@ name: CI
 # passed. The other jobs are not required by name, so a job can be added, split or renamed without the ruleset.
 on:
   pull_request:
+    # closed (merged or not) is here only to cancel the pull request's running CI, through the concurrency group
+    # below: on that event every job is skipped.
+    types: [opened, synchronize, reopened, closed]
   merge_group:
   push:
     branches: [main]
@@ -23,9 +26,17 @@ on:
 permissions:
   contents: read
 
+# A run that no longer matters ends by itself: a new push to a pull request cancels the older run of that pull
+# request, and so does merging or closing it; a new push to main cancels the older run on main. A tag, a merge queue
+# group and a manual run each have a group of their own, so none cancels another's.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ---- Both tiers ----
   unit:
+    if: ${{ github.event.action != 'closed' }}
     # Bulbboard is for macOS (launchd, osascript); its tests run where it runs.
     runs-on: macos-latest
     # About 5 minutes on a normal runner, a few times that on a slow one; a test that hangs ends the job here
@@ -64,7 +75,7 @@ jobs:
     # changed, import a changed file, or are named after one, and every spec when a page file changed. Against the
     # base of the pull request, or of the merge queue's group. On the oldest Node: where a Node API newer than
     # engines allows would show first.
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
     runs-on: macos-latest
     # 8 minutes at most on a normal runner (every spec at one worker), 3 times that on a slow one.
     timeout-minutes: 30
@@ -89,13 +100,42 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 
-  smoke:
-    # The visual suite's cheap test (docs/testing.md): the main views at 1440 px, dark, in Chromium, against the
-    # screenshots. The whole suite runs after the merge. macOS 26, where the screenshots were taken.
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+  select:
+    # Which visual specs this change can reach (scripts/visual-select.ts): none, some, or all of them. Reads git and
+    # the import graph, runs no browser, so a cheap runner and no npm ci.
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: which visual specs
+    outputs:
+      mode: ${{ steps.pick.outputs.mode }}
+      specs: ${{ steps.pick.outputs.specs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The base commit must be there to diff against.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - id: pick
+        run: node scripts/visual-select.ts --base "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+
+  visual-pr:
+    # The visual specs of the areas the change touches, in Chromium, against the screenshots (docs/testing.md): the
+    # whole Chromium suite when the shared look changed, none when no page or visual file did. WebKit and the CPU budget
+    # wait for the full run after the merge. macOS 26, where the screenshots were taken. Two runners, Playwright's --shard.
+    needs: select
+    if: ${{ needs.select.outputs.mode != 'none' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
     runs-on: macos-26
-    timeout-minutes: 15
-    name: visual smoke (Chromium)
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: visual specs of the change shard ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -104,11 +144,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - run: npm run test:visual:smoke
+      # SPECS is empty for the whole suite, else the spec files the selection named (names of files of the repo only).
+      # A shard may get none of them to run.
+      - run: npm run test:visual -- --no-deps --project chromium --pass-with-no-tests --shard=${{ matrix.shard }}/${{ strategy.job-total }} $SPECS
+        env:
+          SPECS: ${{ needs.select.outputs.specs }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
-          name: visual-smoke-diffs
+          name: visual-pr-diffs-${{ matrix.shard }}
           path: |
             test-results/visual
             test-results/visual-report
@@ -196,9 +240,10 @@ jobs:
     # The check the branch ruleset requires: "CI gate", for a pull request, a merge queue group and a push alike.
     # It passes when every job of the tier that ran passed, and fails when one failed, was cancelled or did not run.
     # It runs even when a job failed (not only when none did): a job whose needs failed is skipped otherwise,
-    # and GitHub counts a skipped required check as met.
-    needs: [unit, pages-diff, smoke, pages, visual-shard]
-    if: ${{ !cancelled() }}
+    # and GitHub counts a skipped required check as met. The one job that may be skipped is the visual run of a change
+    # that touches no page or visual file (select says none). Not on the event that only cancels a closed pull request's CI.
+    needs: [unit, pages-diff, select, visual-pr, pages, visual-shard]
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     name: CI gate
@@ -207,25 +252,29 @@ jobs:
           EVENT: ${{ github.event_name }}
           UNIT: ${{ needs.unit.result }}
           PAGES_DIFF: ${{ needs.pages-diff.result }}
-          SMOKE: ${{ needs.smoke.result }}
+          SELECT: ${{ needs.select.result }}
+          SELECT_MODE: ${{ needs.select.outputs.mode }}
+          VISUAL_PR: ${{ needs.visual-pr.result }}
           PAGES: ${{ needs.pages.result }}
           VISUAL: ${{ needs.visual-shard.result }}
         run: |
           case "$EVENT" in
-            pull_request|merge_group) required="unit pages-diff smoke" ;;
+            pull_request|merge_group) required="unit pages-diff select visual-pr" ;;
             *) required="unit pages visual" ;;
           esac
           bad=0
           for job in $required; do
+            want=success
             case "$job" in
               unit) result="$UNIT" ;;
               pages-diff) result="$PAGES_DIFF" ;;
-              smoke) result="$SMOKE" ;;
+              select) result="$SELECT" ;;
+              visual-pr) result="$VISUAL_PR"; [ "$SELECT_MODE" = none ] && want=skipped ;;
               pages) result="$PAGES" ;;
               visual) result="$VISUAL" ;;
             esac
-            echo "$job: $result"
-            [ "$result" = success ] || bad=1
+            echo "$job: $result (wanted $want)"
+            [ "$result" = "$want" ] || bad=1
           done
           exit "$bad"
 

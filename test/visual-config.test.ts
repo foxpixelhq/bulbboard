@@ -3,12 +3,14 @@
 // PW_WEBKIT names, one browser at a time. And a run waits for a calm Mac before any browser starts, since
 // under a load of 36-50 the suite failed without a change in the page.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import config, { projects, webkitSpec } from '../playwright.config.ts';
+import { isPageFile } from '../scripts/test-diff.ts';
+import { FULL_RUN_ONLY, NET, NO_VISUAL, SHARED_LOOK, SPEC_FILES, main, selectVisual, specsIn } from '../scripts/visual-select.ts';
 import { scratch } from './helpers.ts';
 import { LOOK_EVERY_MS, waitForCalm } from './visual/calm.ts';
 import { tabToEveryControl } from './visual/keyboard.ts';
@@ -94,10 +96,10 @@ describe('the shards of CI (.github/workflows/ci.yml)', () => {
     return shards;
   };
   /** The tests that the shards of `runs` do not list exactly as often as the whole listing does (once). */
-  const notOnce = (config: string, runs: string[], shards: number[], tmp: string): string[] => {
-    const everything = listed(config, [], tmp);
+  const notOnce = (config: string, runs: string[], shards: number[], tmp: string, whole: string[] = []): string[] => {
+    const everything = listed(config, whole, tmp);
     assert.ok(everything.length > 100, 'the whole listing has the tests');
-    const inShards = shards.flatMap((n) => runs.flatMap((run) => listed(config, run.replaceAll('${{ matrix.shard }}', String(n)).replaceAll('${{ strategy.job-total }}', String(shards.length)).split(' '), tmp)));
+    const inShards = shards.flatMap((n) => runs.flatMap((run) => listed(config, run.replaceAll('${{ matrix.shard }}', String(n)).replaceAll('${{ strategy.job-total }}', String(shards.length)).replaceAll('$SPECS', '').split(' ').filter(Boolean), tmp)));
     const want = count(everything);
     const got = count(inShards);
     return [...new Set([...want.keys(), ...got.keys()])].filter((line) => want.get(line) !== got.get(line)).map((line) => `${line.trim()}: ${got.get(line) ?? 0} times`);
@@ -128,6 +130,76 @@ describe('the shards of CI (.github/workflows/ci.yml)', () => {
     assert.match(runs[0]!, /^--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/);
     const wrong = notOnce('test/e2e/playwright.config.ts', runs, shardsOf(pages), tmp);
     assert.deepEqual(wrong.slice(0, 5), [], `every page test runs once: ${wrong.length} wrong`);
+  });
+
+  it("runs every Chromium visual test of the whole suite in exactly one of the pull request gate's shards", (t) => {
+    const tmp = scratch(t, 'visual-pr-shards');
+    const gate = job('visual-pr');
+    const runs = [...gate.matchAll(/^\s+- run: npm run test:visual -- (.*)$/gm)].map((m) => m[1]!);
+    assert.equal(runs.length, 1);
+    assert.match(runs[0]!, /^--no-deps --project chromium --pass-with-no-tests --shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\} \$SPECS$/);
+    const wrong = notOnce('playwright.config.ts', runs, shardsOf(gate), tmp, ['--project', 'chromium']);
+    assert.deepEqual(wrong.slice(0, 5), [], `every Chromium test runs once: ${wrong.length} wrong`);
+  });
+});
+
+describe('the visual specs a pull request runs (scripts/visual-select.ts)', () => {
+  it('has a place for every spec and every page file: a spec in the table, a page file in a spec, the shared look or the demo', () => {
+    assert.deepEqual(Object.keys(SPEC_FILES).sort(), specsIn(ROOT), 'every spec is in SPEC_FILES, and every entry is a spec');
+    const listedFiles = new Set(Object.values(SPEC_FILES).flat());
+    const missing = [...listedFiles].filter((f) => !existsSync(path.join(ROOT, f)));
+    assert.deepEqual(missing, [], 'a page file the table lists is there');
+    const pageFiles = readdirSync(path.join(ROOT, 'public')).map((n) => `public/${n}`).filter(isPageFile);
+    const homeless = pageFiles.filter((f) => !listedFiles.has(f) && !NO_VISUAL.includes(f) && !SHARED_LOOK.some((re) => re.test(f)));
+    assert.deepEqual(homeless, [], 'every page file runs some spec, all of them, or none on purpose');
+    assert.ok(SPEC_FILES[NET] && SPEC_FILES[FULL_RUN_ONLY]);
+  });
+
+  it('picks the specs of the area a change touches, all of them for the shared look, none for no page or visual file', () => {
+    const all = specsIn(ROOT).filter((s) => s !== FULL_RUN_ONLY);
+    const cases: Array<{ name: string; changed: string[]; mode: string; specs?: string[] }> = [
+      { name: 'a page file with a spec of its own: that spec, and the net of every state', changed: ['public/team.js'], mode: 'some', specs: ['states.spec.ts', 'team.spec.ts'] },
+      { name: 'a page file shared by areas: each area', changed: ['public/health.js'], mode: 'some', specs: ['queue-edit.spec.ts', 'states.spec.ts', 'trust.spec.ts'] },
+      { name: "the CPU budget is the full run's, not the gate's", changed: ['public/status.js'], mode: 'some', specs: ['behaviour.spec.ts', 'states.spec.ts', 'status.spec.ts'] },
+      { name: 'shared CSS', changed: ['public/styles.css'], mode: 'full', specs: all },
+      { name: 'the page shell', changed: ['public/app.js'], mode: 'full' },
+      { name: 'the page shell, with a spec beside it', changed: ['public/team.js', 'public/index.html'], mode: 'full' },
+      { name: 'the Playwright config', changed: ['playwright.config.ts'], mode: 'full' },
+      { name: 'the Playwright version', changed: ['package-lock.json'], mode: 'full' },
+      { name: 'a screenshot', changed: ['test/visual/__screenshots__/darwin/chromium/states-a.png'], mode: 'full' },
+      { name: 'a page file no spec lists (a new one)', changed: ['public/brand-new.js'], mode: 'full' },
+      { name: 'the visual harness', changed: ['test/visual/harness.ts'], mode: 'full' },
+      { name: 'a source file the fixtures import', changed: ['src/state.ts'], mode: 'full' },
+      { name: 'a spec: itself', changed: ['test/visual/team.spec.ts'], mode: 'some', specs: ['team.spec.ts'] },
+      { name: 'the demo build: no spec shows it', changed: ['public/demo.js'], mode: 'none' },
+      { name: 'a type file of the page', changed: ['public/review-cost.d.ts'], mode: 'none' },
+      { name: 'docs, a unit test, a script, a page test', changed: ['docs/testing.md', 'test/team.test.ts', 'scripts/test.ts', 'test/e2e/team.spec.ts'], mode: 'none' },
+      { name: 'a source file no visual file imports', changed: ['src/ci-nothing.ts'], mode: 'none' },
+      { name: 'nothing', changed: [], mode: 'none' },
+    ];
+    for (const c of cases) {
+      const got = selectVisual(ROOT, c.changed);
+      assert.equal(got.mode, c.mode, `${c.name}: ${got.why[0]}`);
+      if (c.specs) assert.deepEqual(got.specs, c.specs, c.name);
+      if (c.mode === 'none') assert.deepEqual(got.specs, [], c.name);
+      assert.ok(!got.specs.includes(FULL_RUN_ONLY), `${c.name}: the CPU budget is not among the specs of the gate`);
+    }
+  });
+
+  it('writes the mode and the spec files for the next step of the job, none listed for the whole suite', (t) => {
+    const out = path.join(scratch(t, 'visual-select'), 'step-output');
+    const printed: string[] = [];
+    for (const [changed, want] of [
+      [['public/team.js'], 'mode=some\nspecs=test/visual/states.spec.ts test/visual/team.spec.ts\n'],
+      [['public/styles.css'], 'mode=full\nspecs=\n'],
+      [['docs/testing.md'], 'mode=none\nspecs=\n'],
+    ] as const) {
+      writeFileSync(out, '');
+      assert.equal(main(['--base', 'origin/main'], { GITHUB_OUTPUT: out }, ROOT, (text) => void printed.push(text), [...changed]), 0);
+      assert.equal(readFileSync(out, 'utf8'), want);
+    }
+    assert.match(printed.join(''), /# Visual specs for the gate: some \(2\)\n#   states\.spec\.ts: public\/team\.js\n#   team\.spec\.ts: public\/team\.js\n/);
+    assert.equal(main([], {}, ROOT, () => {}), 1, 'a base is needed');
   });
 });
 
