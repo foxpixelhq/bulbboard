@@ -101,8 +101,9 @@ jobs:
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 
   select:
-    # Which visual specs this change can reach (scripts/visual-select.ts): none, some, or all of them. Reads git and
-    # the import graph, runs no browser, so a cheap runner and no npm ci.
+    # Which visual specs this change can reach (scripts/visual-select.ts): none, some (their names), or every area
+    # (the representative set). Reads git, the changed lines of the CSS and the import graph, and runs no browser, so a
+    # cheap runner and no npm ci.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -125,8 +126,10 @@ jobs:
 
   visual-pr:
     # The visual specs of the areas the change touches, in Chromium, against the screenshots (docs/testing.md): the
-    # whole Chromium suite when the shared look changed, none when no page or visual file did. WebKit and the CPU budget
-    # wait for the full run after the merge. macOS 26, where the screenshots were taken. Two runners, Playwright's --shard.
+    # specs of the area, every test of them; for a change that touches every area (the palette, the page shell, the
+    # visual harness) one test of each spec instead, at the widest width in the dark theme; none when no page or visual
+    # file changed. WebKit, the other widths and themes, and the CPU budget wait for the full run after the merge.
+    # macOS 26, where the screenshots were taken. Two runners, Playwright's --shard.
     needs: select
     if: ${{ needs.select.outputs.mode != 'none' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.action != 'closed' }}
     runs-on: macos-26
@@ -144,11 +147,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      # SPECS is empty for the whole suite, else the spec files the selection named (names of files of the repo only).
-      # A shard may get none of them to run.
-      - run: npm run test:visual -- --no-deps --project chromium --pass-with-no-tests --shard=${{ matrix.shard }}/${{ strategy.job-total }} $SPECS
+      # The representative set is a --grep: one test of each spec (scripts/visual-select.ts lists the tests to pick them),
+      # and every test of the specs the change reached besides.
+      - id: args
+        if: ${{ needs.select.outputs.mode == 'representative' }}
+        run: node scripts/visual-select.ts --grep --mode representative --specs "$SPECS"
         env:
           SPECS: ${{ needs.select.outputs.specs }}
+      # `some`: the spec files by name (names of files of the repo only), after the options. A shard may get no test to run.
+      - run: npm run test:visual -- --no-deps --project chromium --pass-with-no-tests --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${GREP:+--grep "$GREP"} $SPECS
+        env:
+          GREP: ${{ steps.args.outputs.grep }}
+          SPECS: ${{ needs.select.outputs.mode == 'some' && needs.select.outputs.specs || '' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

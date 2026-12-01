@@ -78,8 +78,9 @@ own paths, repo names, account names and anything else personal before you commi
 CI (`.github/workflows/ci.yml`) runs in two tiers and has one required check, `CI gate`. A pull request, and a
 merge queue group, gets the typecheck, the unit tests on Node 24.3 and 24 in gate mode, a dry run of the mutation list,
 the demo build, a Swift typecheck of the Mac app, the page tests the change can reach (`npm run test:diff`), and the
-visual specs of the areas the change touches, in Chromium (the whole Chromium suite when the shared look changed, none
-when no page or visual file did): about ten minutes. After the merge, a push to `main`, a `v*` tag or a run by hand gets
+visual specs of the areas the change touches, in Chromium (chosen by the changed CSS section, page file or import; one
+test of each spec when a change touches every area, such as the palette; none when no page or visual file did): about ten
+minutes. After the merge, a push to `main`, a `v*` tag or a run by hand gets
 the full run: every page test, and the visual tests in Chromium and WebKit on macOS 26, in three shards. A failed full
 run on `main` opens the issue "main is red", and a tag builds the release package only when its full run passed. A new
 push to a pull request, and merging or closing it, cancels its running CI, and a new push to `main` cancels the older run

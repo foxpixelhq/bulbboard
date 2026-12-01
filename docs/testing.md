@@ -396,18 +396,32 @@ that ran passed, so a job can be added, split or renamed without touching the ru
 opens the issue "main is red" (a later failure adds a comment while it is open); a `v*` tag builds the release package
 (`package.yml`) only after its gate passed.
 
-**Which visual specs a pull request runs.** `node scripts/visual-select.ts --base <ref>` reads the changed files and
-says `none`, `some` (the specs named) or `full` (every Chromium spec); the run takes it from the job `which visual specs`.
-One table, `SPEC_FILES` in that script, says for each spec the page files (`public/`) whose change runs it, and a
-change to a page file runs those specs and `states.spec.ts`, which shows every state at every width, as a net under
-them. A spec or a visual helper that changed runs the specs that reach it through their imports, two steps deep (a
-helper the fixtures import reaches every spec; a source file only one spec imports, that spec). The shared look runs
-everything: the page shell and its helpers (`app.js`, `dom.js`, `brand.js`, `sections.js`), `index.html`, any CSS, font
-or icon, the screenshots and `screenshot.css`, `playwright.config.ts` and `package-lock.json`. A page file the table
-does not know runs everything. A change that reaches no page or visual file (docs, the unit tests, scripts, the Mac
-app, `public/demo.js`, a `.d.ts`) runs no visual spec. The CPU budget (`performance.spec.ts`) and WebKit run in the
-full run after the merge, which also catches a mapping that missed. A new spec or page file needs its entry in the
-table; test/visual-config.test.ts fails until it has one.
+**Which visual specs a pull request runs.** A change checks the area it changed and no other.
+`node scripts/visual-select.ts --base <ref>` reads the changed files and says `none`, `some` (the specs named, every
+test of them) or `representative`; the run takes it from the job `which visual specs`. Where each kind of change goes,
+all of it in that script:
+
+- **`public/styles.css`, by section.** The file is split in sections (`/* ---------- toolbar: ... ---------- */`), and
+  the lines the diff changed decide: `CSS_AREAS` gives each section the specs of its area. A change inside one section
+  runs those specs; a change in two, both areas. The rules before the first section, the sections every area draws
+  (controls, narrow screens, the theme button) and a section nobody has listed are global.
+- **Another page file (`public/`).** `SPEC_FILES` says for each spec the page files whose change runs it, and only
+  those specs run. `public/demo.js` (the demo build) and `.d.ts` files run none.
+- **A source file (`src/`), by imports.** The specs whose files reach it through the visual tests' own files (the
+  fixtures, the harness, the checks), the way `npm run test:diff` reads imports, but not through other source files. A
+  source file no visual file imports runs no visual spec (the engine); the ones the fixtures import (`state.ts`,
+  `demo.ts`, `tasks.ts` and so on) reach every spec, so they are global.
+- **A spec or a helper of the visual tests.** The specs that reach it; a helper every spec imports, such as the harness, is global.
+- **Global** (`GLOBAL`): the palette (`palette.css`), the page shell and its helpers (`app.js`, `dom.js`, `brand.js`,
+  `sections.js`), `index.html`, fonts, the icon, the screenshots, `screenshot.css`, `playwright.config.ts` and
+  `package-lock.json`. It runs the representative set, one test of each spec in Chromium: the widest width in the dark
+  theme where the spec has one (`representatives()`), plus every test of any spec the same change reached in its own
+  area. A page file the table does not know is global too.
+- **Nothing visual** (docs, the unit tests, scripts, the Mac app): no visual spec.
+
+The CPU budget (`performance.spec.ts`), WebKit, every width and theme of the areas not touched run in the full run after
+the merge, which also catches a mapping that missed. A new spec, page file or CSS section needs its entry in the tables;
+test/visual-config.test.ts fails until it has one.
 
 **Runs that no longer matter end by themselves.** The CI workflow has a concurrency group per pull request: a new push
 cancels the older run of that pull request, and so does merging or closing it (the `closed` event starts a run whose
