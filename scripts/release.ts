@@ -306,7 +306,7 @@ async function releaseSteps({ root, version, run, today }: ReleaseOptions): Prom
       `${files.length ? `Committed Release ${tag} (${files.join(', ')}) and tagged` : 'Tagged'} it as ${tag}. Nothing was pushed. To publish it, in this order:`,
       '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
       '  2. git push origin main',
-      '  3. gh workflow run ci.yml --ref main    (a push to main starts no full run) and wait until it passes for that commit on GitHub',
+      '  3. gh workflow run ci.yml --ref main    (a push to main starts no full run) and wait until it passes for that commit on GitHub; the tag run reuses it',
       `  4. git push origin ${tag}    (clones update to it from here on; a tag is never moved, a fix is a new version)`,
     ].join('\n'),
     ...(warning || counts.note ? { warning: [warning, counts.note].filter(Boolean).join(' ') } : {}),

@@ -117,7 +117,7 @@ describe('CONTRIBUTING.md', () => {
     assert.match(ci, /^  push:\n(?:    #.*\n)*    tags: \['v\*'\]\n(?!    branches)/m, 'a push starts CI for a v* tag only, never for main');
     assert.doesNotMatch(ci, /branches: \[main\]/);
     assert.match(ci, /^  schedule:\n(?:    #.*\n)*    - cron: '\d+ \d+ \* \* \*'\n/m, 'the nightly run');
-    assert.match(job('plan'), /if: \$\{\{ github\.event_name == 'schedule' \}\}[^]*--workflow ci\.yml --commit "\$SHA" --status success/, 'the nightly run is skipped when a full run already passed on the commit');
+    assert.match(job('plan'), /if: \$\{\{ github\.event_name == 'schedule' \|\| startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}[^]*--workflow ci\.yml --commit "\$SHA" --status success/, 'the nightly run and a tag\'s are skipped when a full run already passed on the commit');
     // Every job of the full run waits for plan without being skipped by it on the other events.
     for (const id of ['unit', 'mac-app', 'pages', 'visual-shard']) assert.match(job(id), /!cancelled\(\)[^]*needs\.plan\.outputs\.skip != 'true'/, id);
     // Runs that no longer matter end by themselves: a push, and merging or closing, cancel a pull request's run; a newer nightly or manual run cancels the older.
@@ -177,7 +177,7 @@ describe('what the docs say about CI and the release gate', () => {
       assert.doesNotMatch(read(file), /while CI is off|when CI is on|Until it is on again|off in the private|private repositor|Written, never run/, file);
     }
     assert.match(flat(read('docs/security-model.md')), /CI then runs on the pushed commit/);
-    assert.match(read('scripts/release.ts'), /'  3\. gh workflow run ci\.yml --ref main {4}\(a push to main starts no full run\) and wait until it passes for that commit on GitHub'/);
+    assert.match(read('scripts/release.ts'), /'  3\. gh workflow run ci\.yml --ref main {4}\(a push to main starts no full run\) and wait until it passes for that commit on GitHub; the tag run reuses it'/);
     assert.match(flat(read('docs/testing.md')), /CI runs the pull request gate's unit tests and page tests on Ubuntu[^]*and the package job/);
     // The package part of that sentence is true: package.yml has an ubuntu leg.
     assert.match(read('.github/workflows/package.yml'), /os: \[macos-26, ubuntu-latest\]/);

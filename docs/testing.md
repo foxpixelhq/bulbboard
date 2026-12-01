@@ -391,9 +391,10 @@ CI runs it in two tiers (`.github/workflows/ci.yml`), both in gate mode (CI is s
   tests on both versions again, on macOS (the tests that skip on Ubuntu run here), the Swift typecheck, every page test in
   two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three shards (below).
   test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two. Seven Mac jobs
-  against five runners: the run takes as long as that costs, and nothing waits for it but a tag. The nightly run
-  (`has main changed`) is skipped, and `CI gate` passes, when a full run already passed on the commit `main` is at; a
-  failed nightly run opens the issue "main is red". GitHub turns scheduled workflows off after 60 days without a push
+  against five runners: the run takes as long as that costs, and nothing waits for it but a tag. The nightly run and a
+  tag's (`has main changed`) are skipped, and `CI gate` passes, when a full run already passed on that commit: a
+  release starts the full run on `main` by hand first (`gh workflow run ci.yml --ref main`), and the tag then only
+  builds the package. A failed nightly run opens the issue "main is red". GitHub turns scheduled workflows off after 60 days without a push
   to the repository: a push or a run by hand turns them on again.
 
 The page tests run on the oldest Node because that is where a Node API newer than `engines` allows would show first; the

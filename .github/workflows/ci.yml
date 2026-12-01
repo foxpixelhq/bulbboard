@@ -12,7 +12,7 @@ name: CI
 #   runners and queued the next pull request): the unit tests on macOS, every page test and the whole visual suite
 #   in Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
 #   a commit whose full run is not green; a failed full run on main (the nightly one too) opens, or adds to, the
-#   issue "main is red". The nightly run is skipped when a full run already passed on the commit main is at.
+#   issue "main is red". The nightly run, and a tag's, are skipped when a full run already passed on that commit.
 #
 # The check the branch ruleset requires is the one job "CI gate": it passes when every job of the tier that ran
 # passed. The other jobs are not required by name, so a job can be added, split or renamed without the ruleset.
@@ -44,9 +44,11 @@ concurrency:
 jobs:
   # ---- The nightly run ----
   plan:
-    # Whether the nightly run has anything to do: it does not when a full run (nightly, tag or by hand) already passed on
-    # the commit main is at. Only the jobs of the full run read the answer; a failure here only means the run goes on.
-    if: ${{ github.event_name == 'schedule' }}
+    # Whether the nightly run, or a tag's, has anything to do: it does not when a full run (nightly, tag or by hand)
+    # already passed on this commit. A release is so: the full run by hand on main first, then the tag, whose run only
+    # builds the package. A run by hand always runs. Only the jobs of the full run read the answer; a failure here only
+    # means the run goes on.
+    if: ${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     name: has main changed
@@ -316,8 +318,8 @@ jobs:
     # It runs even when a job failed (not only when none did): a job whose needs failed is skipped otherwise,
     # and GitHub counts a skipped required check as met. The one job that may be skipped is the visual run of a change
     # that touches no page or visual file (select says none), and the Swift typecheck of a change that leaves mac/ alone
-    # (select says mac=false). A nightly run that plan skipped, because a full run already passed on its commit, passes with
-    # every job skipped. Not on the event that only cancels a closed pull request's CI.
+    # (select says mac=false). A nightly or tag run that plan skipped, because a full run already passed on its commit, passes
+    # with every job skipped. Not on the event that only cancels a closed pull request's CI.
     needs: [plan, unit, mac-app, pages-diff, select, visual-pr, pages, visual-shard]
     if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest

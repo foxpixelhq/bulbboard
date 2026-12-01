@@ -169,8 +169,9 @@ you want to look at what came in first, turn it off.
      or not CI also runs; if it fails, the release is undone as described there;
   2. `git push origin main`;
   3. `gh workflow run ci.yml --ref main`, and wait until that full run passes for the commit on GitHub (a push to
-     `main` starts no full run; the nightly one may not have reached the commit yet. The tag runs the full run
-     once more, then the package job, on exactly what clones get);
+     `main` starts no full run; the nightly one may not have reached the commit yet). The tag's run reuses that
+     green full run (`has main changed` skips the suite) and only builds the package, on exactly what clones get;
+     a tag on a commit with no green full run runs the full suite first;
   4. `git push origin vX.Y.Z`. From this moment clones update to it.
 
   A person does this, or the orchestrator once it is allowed to.
