@@ -144,7 +144,7 @@ else if (args[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, authMe
     const [args] = await until('w1 started', async () => (starts().length ? starts() : null));
     // The worker's settings come from the brief the queue kept (src/workerSettings.ts).
     assert.deepEqual([...args!.slice(0, 4), args![5]], ['--bg', '-n', 'w1', '--settings', '--']);
-    assert.deepEqual(JSON.parse(args![4]!).permissions, { ask: ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)'], allow: ['Bash(bulbboard sync-main)'], deny: ['Skill(plugin-authoring)'] });
+    assert.deepEqual(JSON.parse(args![4]!).permissions, { ask: ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)'], allow: ['Bash(bulbboard sync-main)', 'Bash(bulbboard push-branch)'], deny: ['Skill(plugin-authoring)'] });
     assert.match(args![6]!, /^fix it\n\n/);
     // Off the queue and started, but the session list (the fake claude's agents.json) does not show it yet: it stays a
     // "queued" row, so `wait` does not settle on nothing, or on an older stopped session of the name.

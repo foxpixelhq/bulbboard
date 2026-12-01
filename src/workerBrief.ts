@@ -10,6 +10,9 @@ import { TEST_RULES } from './testRules.ts';
 export const BRIEF_MARK = '[Worker brief: added to every task by Bulbboard';
 export const READ_ONLY_MARK = '[Worker brief (read-only): added to every task by Bulbboard';
 
+/** The file in a worker's job tmp folder that holds its pull request's title (first line) and body (the rest), for push-branch. */
+export const PR_TEXT_FILE = 'pull-request.md';
+
 export interface BriefOptions {
   language?: PreferredLanguage;
   /** The Findings folder setting when it is not the default (~/.claude/findings), else null: the brief names it then. */
@@ -20,6 +23,8 @@ export interface BriefOptions {
   subagents?: number;
   /** Bulbboard's CLI as one literal command (`'<node>' '<bulbboard.mjs>'`), for a worker whose PATH has no `bulbboard`. */
   cli?: string;
+  /** The Push and open pull requests without asking setting, on: the brief tells the worker to push with `bulbboard push-branch`. */
+  pushBranch?: boolean;
 }
 
 /** Bulbboard's CLI as one literal shell command, `'<node>' '<bulbboard.mjs>'`: the `cli` of the briefs and of the hook's refusal. */
@@ -71,6 +76,23 @@ function heavyRunLine(cli: string | undefined): string {
   with ${command('heavy-run --exclusive -- <command>', cli)}, which runs alone.`;
 }
 
+/**
+ * What the brief says about a push and a pull request: with the setting off, that they wait for the task or a later
+ * message, and the person's yes; on, that the worker pushes and opens or updates its pull request with push-branch.
+ */
+function pushLine(operator: string, cli: string | undefined, on: boolean | undefined): string {
+  if (!on) {
+    return `- Do not push, open a pull request or merge unless the task, or a later message about it, says so
+  explicitly: anything that leaves this machine needs ${operator}'s yes, and Bulbboard asks for it.`;
+  }
+  return `- When your work is committed and its tests pass, push your branch and open or update its pull request
+  with ${command('push-branch', cli)} exactly so, with no arguments, in your worktree, unless the
+  task says to leave that to someone else. Before its first run, write the pull request's title on the first
+  line of $CLAUDE_JOB_DIR/tmp/${PR_TEXT_FILE} and its body below it; change the file and run it again to update
+  them. Never push, open a pull request or merge with git or gh yourself: they ask ${operator}, and merging stays
+  with ${operator}. If it refuses, do what its line says.`;
+}
+
 /** The findings-skill line, with the folder when the person moved it: the skill writes to the one its brief names. */
 function parkLine(findingsDir: string | null | undefined): string {
   const where = findingsDir ? ` (findings folder: ${JSON.stringify(findingsDir).slice(1, -1)})` : '';
@@ -102,8 +124,7 @@ export function builtInBrief(operator: string, language?: PreferredLanguage, opt
   (read-only task)" and "Tests: not run (no code change)", then your findings under Not done and For
   ${operator} to decide, or in the file the task names.
 - Work on a branch of your own, never on the default branch.
-- Do not push, open a pull request or merge unless the task, or a later message about it, says so
-  explicitly: anything that leaves this machine needs ${operator}'s yes, and Bulbboard asks for it.
+${pushLine(operator, options.cli, options.pushBranch)}
 ${readableLine(operator, options.cli, false)}
 - To bring the default branch into your branch, run ${command('sync-main', options.cli)} exactly so, with no arguments,
   in your worktree, instead of \`git merge\`, which asks for permission. On a conflict, resolve the files it

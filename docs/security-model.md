@@ -613,7 +613,10 @@ promised that the list does not do:
 ## What leaves the machine from a worker
 
 A worker started with a task asks you before a push, a merge or a pull request, and a read-only worker may
-not run them, nor a commit. Asking, not refusing, lets a task that may push still push: the prompt reaches you
+not run them, nor a commit. One setting, off by default, lets a worker push its own branch and open or update
+its pull request without asking, through one command that checks the limits itself; the merge still asks
+([Push and pull request without asking](#push-and-pull-request-without-asking-a-setting-off-by-default)).
+Asking, not refusing, lets a task that may push still push: the prompt reaches you
 as Calls for you. Two layers hold this, both passed with `--settings` on every start and resume
 (src/workerSettings.ts), never written to a settings file. The hook layer, and `bulbboard sync-main`, are
 checked on Claude Code 2.1.330 and newer; on an older Claude Code, which Bulbboard warns about, the static ask
@@ -648,7 +651,48 @@ on 2.1.314 to 2.1.322 `env git push` was probably not held.
   others) every argument is searched for the words of an outward command, so `perl -le '…'`, `python3 -Bc '…'`
   and `node --eval='…'` are held like `-e` and `-c`.
   `bulbboard sync-main` gets no answer from the hook, so its exact allow rule still lets it run without a
-  prompt; `bulbboard sync-main && git merge main` asks.
+  prompt; `bulbboard sync-main && git merge main` asks. `bulbboard push-branch` the same (below);
+  `bulbboard push-branch && gh pr merge 7` asks.
+
+### Push and pull request without asking (a setting, off by default)
+
+With Settings › Push and open pull requests without asking on, a worker pushes its own branch and opens or
+updates its pull request without a prompt, through one command, `bulbboard push-branch` (src/pushBranch.ts).
+Merging stays with you. Nothing else changes: `git push`, `git merge`, `gh pr create` and `gh pr merge` the
+worker types still ask, in every form the hook reads, and a read-only worker may run none of them. The
+worker's settings allow the exact text `Bash(bulbboard push-branch)`, with no arguments, beside
+`Bash(bulbboard sync-main)`; Claude Code matches it as it matches that one (docs/claude-dependencies.md), so
+`bulbboard push-branch --force`, `VAR=x bulbboard push-branch` and `bulbboard push-branch && git push` are not
+allowed by it. The command checks everything else itself, each time it runs, and pushes nothing when one fails:
+
+- **The setting**, read from the settings file when it runs: a change holds workers already running at once.
+  Off, it says so and leaves the push to you.
+- **sync-main's checks** ([docs/cli.md](cli.md#merge-main-into-a-workers-branch)): the session is a worker
+  Bulbboard started, never a read-only one; the folder is its own linked worktree; HEAD is a branch of its own,
+  never the default branch (what `origin/HEAD` names), `main` or `master`; the tree is clean; and no
+  `BULBBOARD_HOME`, `CLAUDE_CONFIG_DIR` or `GIT_` variable (but the editor, pager and prompt ones) points it at
+  other folders, another repo or another program.
+- **Only origin.** The remote named `origin` is a GitHub repo (`https://`, `ssh://` or `user@host:owner/repo`),
+  and its push URL the same repo. gh gets that repo with `--repo`, so `GH_REPO` or another remote, such as an
+  `upstream`, cannot move the pull request elsewhere.
+- **The person's no stands.** When a pull request of this branch was closed or merged and none is open, it
+  opens no new one. A fork's pull request of the same branch name is not this branch's.
+- **The push**: `git push --no-follow-tags --recurse-submodules=no origin refs/heads/<b>:refs/heads/<b>`, that
+  branch to the same name only: never `--force` or a `+` refspec, no tags (even with `push.followTags` set), no
+  submodules, and the refspec on the command line wins over any `remote.origin.push` in the config. A push
+  origin rejects (a branch someone else moved) stops with git's words; nothing is retried or forced. The repo's
+  pre-push hook runs, as on any push; the repo's git folder, hooks and config are among the places a worker
+  may not write ([Branches and Claude Code's configuration](#branches-and-claude-codes-configuration)).
+- **The pull request**: an open one of the branch gets the push, and, when the worker wrote
+  `$CLAUDE_JOB_DIR/tmp/pull-request.md` (first line the title, the rest the body), that title and body
+  (`gh pr edit`). With none open it is opened into the default branch with that text (`gh pr create`); without
+  the file nothing is pushed. `CLAUDE_JOB_DIR` counts only when it names a folder in `~/.claude/jobs`.
+
+What it does not hold: what the worker commits is what gets pushed, so with the setting on, a commit's
+content leaves the machine without your look, as it would after your yes to a push. The pull request is
+where you look, and the merge is yours: the command never merges, nor runs `gh pr merge`. The repo's
+pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from
+before: a push and a pull request ask.
 
 ### Ask, deny, and what the hook cannot see
 

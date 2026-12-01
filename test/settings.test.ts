@@ -128,20 +128,23 @@ describe('SettingsStore', () => {
     }
   });
 
-  it('"Merge main without asking" is off by default and for a file without it, takes only on or off, and applies now', async () => {
-    assert.equal(SETTINGS.syncMain.group, 'sessions');
-    assert.equal(SETTINGS.syncMain.apply, 'now', 'sync-main reads it when it runs, so running workers follow it');
-    assert.equal((await SettingsStore.load(settingsFile(), {})).get('syncMain'), 'off', 'off without a file');
-    assert.equal((await SettingsStore.load(settingsFile({ heavyRunSlots: 3 }), {})).get('syncMain'), 'off', 'off in a file saved before it existed');
-    assert.equal((await SettingsStore.load(settingsFile({ syncMain: 'on' }), {})).get('syncMain'), 'on');
-    for (const bad of ['yes', 'ON', true, 1, null, '']) assert.notEqual(settingProblem('syncMain', bad), null, String(bad));
-    const file = settingsFile({ syncMain: 'on' });
-    const store = await SettingsStore.load(file, {});
-    await store.update({ syncMain: 'off' });
-    assert.equal(store.get('syncMain'), 'off');
-    assert.equal(JSON.parse(readFileSync(file, 'utf8')).syncMain, undefined, 'the default is left out of the file');
-    await store.update({ syncMain: 'on' });
-    assert.equal((await SettingsStore.load(file, {})).get('syncMain'), 'on', 'what a new read of the file, as sync-main does, sees');
+  it('"Merge main without asking" and "Push and open pull requests without asking" are off by default and for a file without them, take only on or off, and apply now', async () => {
+    // Each is read by its command when it runs (sync-main, push-branch), so running workers follow a change at once.
+    for (const key of ['syncMain', 'pushBranch'] as const) {
+      assert.equal(SETTINGS[key].group, 'sessions', key);
+      assert.equal(SETTINGS[key].apply, 'now', key);
+      assert.equal((await SettingsStore.load(settingsFile(), {})).get(key), 'off', `${key}: off without a file`);
+      assert.equal((await SettingsStore.load(settingsFile({ heavyRunSlots: 3 }), {})).get(key), 'off', `${key}: off in a file saved before it existed`);
+      assert.equal((await SettingsStore.load(settingsFile({ [key]: 'on' }), {})).get(key), 'on', key);
+      for (const bad of ['yes', 'ON', true, 1, null, '']) assert.notEqual(settingProblem(key, bad), null, `${key} ${String(bad)}`);
+      const file = settingsFile({ [key]: 'on' });
+      const store = await SettingsStore.load(file, {});
+      await store.update({ [key]: 'off' });
+      assert.equal(store.get(key), 'off', key);
+      assert.equal(JSON.parse(readFileSync(file, 'utf8'))[key], undefined, `${key}: the default is left out of the file`);
+      await store.update({ [key]: 'on' });
+      assert.equal((await SettingsStore.load(file, {})).get(key), 'on', `${key}: what a new read of the file, as its command does, sees`);
+    }
   });
 
   // "Pause at plan usage" (pauseAtPercent) was one line for both plan windows: it moves to the 5-hour and the weekly line.

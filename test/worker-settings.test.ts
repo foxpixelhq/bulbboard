@@ -16,6 +16,7 @@ import { builtInBrief, literalCli, readOnlyBrief, readableCommands } from '../sr
 import { repoGuardrailsBlock } from '../src/guardrails.ts';
 import {
   OUTWARD,
+  PUSH_BRANCH_RULE,
   READ_ONLY_DENY,
   SYNC_MAIN_RULE,
   briefHookCommand,
@@ -92,10 +93,10 @@ function linkedRepo(main: string): { main: string; wt: string } {
 }
 
 describe('the settings of a worker', () => {
-  it('asks for a push, a merge and a pull request, allows only the exact sync-main the brief names, and gives the brief back after a compaction', () => {
+  it('asks for a push, a merge and a pull request, allows only the exact sync-main and push-branch the brief names, and gives the brief back after a compaction', () => {
     assert.deepEqual(workerSettings('worker', HOOKS), {
       // The skill that writes Claude Code mods is denied to every worker, a second layer beside the refused writes.
-      permissions: { ask: ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)'], allow: ['Bash(bulbboard sync-main)'], deny: ['Skill(plugin-authoring)'] },
+      permissions: { ask: ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)'], allow: ['Bash(bulbboard sync-main)', 'Bash(bulbboard push-branch)'], deny: ['Skill(plugin-authoring)'] },
       hooks: {
         SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: "'/usr/local/bin/node' '/opt/bb/bin/bulbboard.mjs' anchor --worker || true", timeout: 6 }] }],
         // A write to Bulbboard's own files or Claude Code's configuration by Edit or Write is refused; every form of them by
@@ -115,6 +116,17 @@ describe('the settings of a worker', () => {
     assert.ok(builtInBrief('Ada').includes(`run \`${command}\` exactly so, with no arguments`), 'the worker brief names the allowed command as written');
     assert.ok(builtInBrief('Ada').includes('`git commit --no-edit`'), 'and how to finish a conflict without a prompt');
     assert.doesNotMatch(readOnlyBrief('Ada'), /sync-main/, 'a read-only task is not told to merge');
+    // push-branch: named only with the setting on, in place of "do not push"; never in the read-only brief.
+    const push = PUSH_BRANCH_RULE.slice('Bash('.length, -1);
+    const pushing = builtInBrief('Ada', undefined, { pushBranch: true }).replace(/\s+/g, ' ');
+    assert.ok(pushing.includes(`push your branch and open or update its pull request with \`${push}\` exactly so, with no arguments, in your worktree`), 'on: the brief names the allowed command as written');
+    assert.ok(pushing.includes('write the pull request\'s title on the first line of $CLAUDE_JOB_DIR/tmp/pull-request.md and its body below it'), 'and where its text goes');
+    assert.ok(pushing.includes('Never push, open a pull request or merge with git or gh yourself: they ask Ada, and merging stays with Ada.'));
+    assert.doesNotMatch(pushing, /Do not push, open a pull request or merge unless/);
+    for (const off of [builtInBrief('Ada'), builtInBrief('Ada', undefined, { pushBranch: false }), readOnlyBrief('Ada', undefined, { pushBranch: true })]) {
+      assert.doesNotMatch(off, /push-branch/, 'off, or a read-only task: not named');
+    }
+    assert.match(builtInBrief('Ada'), /Do not push, open a pull request or merge unless the task/, 'off: the push waits for the task and the yes');
     // Both briefs say how to write a command the shell hook can read, with Bulbboard's own CLI by its literal path.
     const cli = "'/usr/local/bin/node' '/opt/bb/bin/bulbboard.mjs'";
     const readable =
@@ -126,9 +138,9 @@ describe('the settings of a worker', () => {
     assert.ok(flat(readOnlyBrief('Ada', undefined, { cli })).includes(`${readable} - Something outside the task`), 'the read-only brief, without the push line');
     assert.ok(flat(builtInBrief('Ada')).includes('(Bulbboard as `bulbboard`, or by the literal node and script path)'), 'no CLI known');
     // The commands the brief names itself carry the same fallback: a worker without `bulbboard` on its PATH is not left with "command not found".
-    const named = flat(builtInBrief('Ada', undefined, { cli, heavyRun: true }));
+    const named = flat(builtInBrief('Ada', undefined, { cli, heavyRun: true, pushBranch: true }));
     const sync = SYNC_MAIN_RULE.slice('Bash('.length, -1);
-    for (const [rest, said] of [['sync-main', sync], ['heavy-run -- <command>', 'bulbboard heavy-run -- <command>'], ['heavy-run --exclusive -- <command>', 'bulbboard heavy-run --exclusive -- <command>']] as const) {
+    for (const [rest, said] of [['sync-main', sync], ['push-branch', push], ['heavy-run -- <command>', 'bulbboard heavy-run -- <command>'], ['heavy-run --exclusive -- <command>', 'bulbboard heavy-run --exclusive -- <command>']] as const) {
       assert.ok(named.includes(`\`${said}\` (\`${cli} ${rest}\` when \`bulbboard\` is not found)`), rest);
     }
     assert.doesNotMatch(flat(builtInBrief('Ada', undefined, { heavyRun: true })), /when `bulbboard` is not found/, 'no CLI known: the commands stand as they are');
@@ -137,7 +149,7 @@ describe('the settings of a worker', () => {
   it('refuses them for a read-only task, a commit too, and checks every write tool', () => {
     const s = workerSettings('read-only', HOOKS) as { permissions: unknown; hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> } };
     assert.deepEqual(s.permissions, { deny: [...OUTWARD, 'Bash(git commit:*)', 'Skill(plugin-authoring)'] });
-    assert.equal((s.permissions as { allow?: unknown }).allow, undefined, 'and no sync-main');
+    assert.equal((s.permissions as { allow?: unknown }).allow, undefined, 'and no sync-main or push-branch');
     assert.deepEqual(READ_ONLY_DENY, [...OUTWARD, 'Bash(git commit:*)']);
     assert.equal(s.hooks.PreToolUse[0]!.matcher, 'Edit|Write|MultiEdit|NotebookEdit');
     assert.equal(s.hooks.PreToolUse[0]!.hooks[0]!.command, guardHookCommand(HOOKS.node, HOOKS.script, HOOKS.findingsDir));
@@ -508,6 +520,10 @@ describe('the outward check of a worker\'s shell commands', () => {
       // sync-main gets no answer: its allow rule then lets it run without a prompt.
       [call('bulbboard sync-main'), null, null],
       [call('bulbboard sync-main && git merge main'), 'ask', 'deny'],
+      // push-branch the same; the push and the merge it does not do keep asking beside it.
+      [call('bulbboard push-branch'), null, null],
+      [call('bulbboard push-branch && gh pr merge 7'), 'ask', 'deny'],
+      [call('bulbboard push-branch; git push --force origin main'), 'ask', 'deny'],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { command: 'git -C . push' } }, 'ask', 'deny'],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { ws: { url: 'wss://x' } } }, null, null],
       [call(undefined), 'ask', 'deny'],

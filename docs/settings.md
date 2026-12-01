@@ -329,6 +329,17 @@ prompt: only in its own worktree, on a branch of its own, with no uncommitted ch
 merge for the worker to resolve. Merging into main, a push and a pull request still ask, and so does a plain
 `git merge`. It is read each time the command runs, so running workers follow a change at once.
 
+### Push and open pull requests without asking
+
+Lets a worker push its own branch to origin and open or update its pull request with `bulbboard push-branch`,
+without a permission prompt. Never the default branch, `main` or `master`, never forced, no tags, only to
+origin, and no new pull request after you closed one; the title and body come from the worker's
+`$CLAUDE_JOB_DIR/tmp/pull-request.md`. Merging stays with you: `gh pr merge`, `git merge`, and a `git push` or
+`gh pr create` the worker types itself still ask. It is read each time the command runs, so running workers
+follow a change at once; with it on, the brief of a new worker tells it to push this way. Off (the default),
+a push and a pull request ask you. The limits are in
+[the security model](security-model.md#push-and-pull-request-without-asking-a-setting-off-by-default).
+
 ### Hand off at
 
 The orchestrator reads its whole context on every reply. Once its context passes this, Bulbboard asks it
