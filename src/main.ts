@@ -63,7 +63,7 @@ import { readSteps } from './sessionSteps.ts';
 import { SettingsStore, autoRestartOn, updateChecksOn } from './settings.ts';
 import { type SetupReport, readSetup, setupIntervalMs } from './setup.ts';
 import { BackgroundService, claudeProblem, fetchMcp, fetchSessions } from './sources/claude.ts';
-import { PackageChecker, ownNpmConfigFiles, ownNpmRegistry } from './sources/packages.ts';
+import { PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeStalePrivateNpmConfigs } from './sources/packages.ts';
 import { Demand, Poller } from './sources/poller.ts';
 import { type Repo, RepoScanner } from './sources/repos.ts';
 import {
@@ -194,6 +194,8 @@ const packages = new PackageChecker({
   configFiles: () => ownNpmConfigFiles(run, home),
 });
 await packages.load();
+// Private npm config copies a killed server left behind; a minute past the timeout, so another server's check is never hit.
+await removeStalePrivateNpmConfigs(TIMING.packages.timeoutMs + 60_000);
 
 /** Built-in reviewer roles, presets and the seat protocol ship with Bulbboard; yours are in paths.reviewers. */
 const builtInReviewers = path.join(projectRoot, 'reviewers');

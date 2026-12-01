@@ -14,7 +14,8 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   writes each `${NAME}` of your own npm config that its environment sets into a private copy (readable by you alone,
   removed after each check, also when npm fails or times out) and gives npm that copy, still in its small environment:
   a scanned repo's `.npmrc` that names `${NPM_TOKEN}` still gets nothing, whatever registry or scope it points at. A
-  value written out is never logged and is hidden in npm's error messages.
+  value written out is never logged and is hidden in npm's error messages. A copy left behind by a server that was
+  killed during a check is removed at the next start.
 
 ## [1.0.1] - 2026-12-01
 

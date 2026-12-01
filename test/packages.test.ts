@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, lutimesSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { HiddenRepos } from '../src/hidden.ts';
-import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, resolveNpmConfig } from '../src/sources/packages.ts';
+import { CLOUD_REASON, NOT_INSTALLED_REASON, PackageChecker, ownNpmConfigFiles, ownNpmRegistry, removeStalePrivateNpmConfigs, resolveNpmConfig } from '../src/sources/packages.ts';
 import type { Repo } from '../src/sources/repos.ts';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
@@ -341,6 +341,43 @@ describe('PackageChecker', () => {
     assert.equal(lines.length, 1);
     assert.match(lines[0]!, /\[packages\] a private copy of your npm config could not be written \(ENOENT\)/);
     assert.equal(lines[0]!.includes('tok-1234567890'), false);
+
+    // A copy left by a server killed mid-check is removed at the next start once it is older than a check can run;
+    // a younger one (another server's check, running now), a link, a file and any other folder stay.
+    const temp = path.join(dir, 'temp');
+    const outside = path.join(dir, 'outside');
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, 'keep'), 'x');
+    const now = Date.now();
+    const leftovers: Array<[string, 'dir' | 'link' | 'file', number, boolean]> = [
+      // [name, kind, age in ms, removed]
+      ['bulbboard-npm-old', 'dir', 10 * 60_000, true],
+      ['bulbboard-npm-old2', 'dir', 3 * 60_000, true],
+      ['bulbboard-npm-running', 'dir', 60_000, false],
+      ['bulbboard-npm-link', 'link', 10 * 60_000, false],
+      ['bulbboard-npm-file', 'file', 10 * 60_000, false],
+      ['bulbboard-other-old', 'dir', 10 * 60_000, false],
+    ];
+    mkdirSync(temp);
+    for (const [name, kind, age] of leftovers) {
+      const at = path.join(temp, name);
+      if (kind === 'dir') {
+        mkdirSync(at);
+        writeFileSync(path.join(at, 'userconfig'), '"//npm.example.test/:_authToken"="tok-1234567890"\n', { mode: 0o600 });
+      } else if (kind === 'file') writeFileSync(at, 'x');
+      else symlinkSync(outside, at);
+      const when = new Date(now - age);
+      if (kind === 'link') lutimesSync(at, when, when);
+      else utimesSync(at, when, when);
+    }
+    utimesSync(outside, new Date(now - 10 * 60_000), new Date(now - 10 * 60_000));
+    lines.length = 0;
+    assert.equal(await removeStalePrivateNpmConfigs(2 * 60_000, temp, now), 2);
+    for (const [name, , , removed] of leftovers) assert.equal(lstatSync(path.join(temp, name), { throwIfNoEntry: false }) !== undefined, !removed, name);
+    assert.equal(existsSync(path.join(outside, 'keep')), true, 'what a link points at is never touched');
+    assert.deepEqual(lines.map((l) => l.replace(/^\S+ /, '')), ['[packages] removed 2 private copies of your npm config left by a check that did not finish.']);
+    assert.equal(await removeStalePrivateNpmConfigs(2 * 60_000, path.join(dir, 'no-such-folder'), now), 0);
+    assert.equal(lines.length, 1, 'nothing to say when nothing was left');
   });
 
   it('writes out each ${NAME} of the person’s own npm config as their npm reads it in the server’s environment, and leaves npm nothing to look up again in its own', { timeout: 120_000 }, async (t) => {

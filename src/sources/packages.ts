@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { log } from '../log.ts';
@@ -204,7 +204,7 @@ async function privateNpmConfig(files: NpmConfigFiles, env: NodeJS.ProcessEnv): 
       }
       const resolved = resolveNpmConfig(text, env);
       if (resolved.text === null) continue;
-      dir ??= await mkdtemp(path.join(tmpdir(), 'bulbboard-npm-'));
+      dir ??= await mkdtemp(path.join(tmpdir(), PRIVATE_COPY_PREFIX));
       const copy = path.join(dir, name);
       await writeFile(copy, resolved.text, { mode: 0o600, flag: 'wx' });
       settings[`npm_config_${name}`] = copy;
@@ -217,6 +217,41 @@ async function privateNpmConfig(files: NpmConfigFiles, env: NodeJS.ProcessEnv): 
     return { env: Object.fromEntries(own.map(([name, file]) => [`npm_config_${name}`, file])), values: [], dispose: async () => {} };
   }
   return { env: settings, values, dispose };
+}
+
+/** The folder name of a private copy, in the temp folder (privateNpmConfig). */
+const PRIVATE_COPY_PREFIX = 'bulbboard-npm-';
+
+/**
+ * Removes private copies of the person's npm config that a check left behind when its server was killed before it
+ * could remove them (`kill -9`): the folders in `dir` named as privateNpmConfig names them, owned by this user, last
+ * changed more than `olderThanMs` ago (longer than a check can run, so one running now in another server is never
+ * touched). A symbolic link is never followed or removed. Says how many in one line, never what they held.
+ */
+export async function removeStalePrivateNpmConfigs(olderThanMs: number, dir = tmpdir(), now = Date.now()): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  let failed = 0;
+  for (const name of names.filter((entry) => entry.startsWith(PRIVATE_COPY_PREFIX))) {
+    const folder = path.join(dir, name);
+    try {
+      const stat = await lstat(folder);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.() || now - stat.mtimeMs <= olderThanMs) continue;
+      await rm(folder, { recursive: true, force: true });
+      removed++;
+    } catch {
+      failed++;
+    }
+  }
+  if (removed > 0 || failed > 0) {
+    log('packages', `removed ${removed} private ${removed === 1 ? 'copy' : 'copies'} of your npm config left by a check that did not finish${failed > 0 ? `; ${failed} could not be removed` : ''}.`);
+  }
+  return removed;
 }
 
 /** `text` without any of `values` in it (a token, not a word: four characters or more), as npm's own messages could quote one. */
