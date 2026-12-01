@@ -1,35 +1,42 @@
 name: CI
 
+# Two tiers, one check.
+#
+#   The pull request gate (pull_request, and merge_group for a GitHub merge queue): the typecheck and the unit
+#   tests on both Node versions, the page tests the change can reach (npm run test:diff, once each), and the
+#   Chromium smoke of the visual suite. About ten minutes on a normal runner.
+#   The full run (push to main, a v* tag, workflow_dispatch): every page test and the whole visual suite in
+#   Chromium and WebKit, in shards. A tag runs it before the Package job (below), so a release is never built from
+#   a commit whose full run is not green; a failed full run on main opens, or adds to, the issue "main is red".
+#
+# The check the branch ruleset requires is the one job "CI gate": it passes when every job of the tier that ran
+# passed. The other jobs are not required by name, so a job can be added, split or renamed without the ruleset.
 on:
+  pull_request:
+  merge_group:
   push:
     branches: [main]
     # A release tag runs the tests again on exactly what clones update to.
     tags: ['v*']
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  # ---- Both tiers ----
+  unit:
     # Bulbboard is for macOS (launchd, osascript); its tests run where it runs.
     runs-on: macos-latest
-    # A whole run takes a few minutes; a test that hangs ends the job here instead of after six hours.
-    timeout-minutes: 20
+    # About 5 minutes on a normal runner, a few times that on a slow one; a test that hangs ends the job here
+    # instead of after six hours.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Node that engines in package.json allows, and the newest 24. The page tests (Playwright,
-        # the longest part of npm test) run once, on the oldest, where a Node API the real server uses that is
-        # newer than engines allows would show first; the unit tests, which start the real server too
-        # (test/helpers.ts), and the other steps run on both.
-        include:
-          - node: '24.3.0'
-            pages: true
-          - node: '24'
-            pages: false
-    # The names the branch ruleset requires: test (Node 24.3.0) and test (Node 24).
-    name: test (Node ${{ matrix.node }})
+        # The oldest Node that engines in package.json allows, and the newest 24.
+        node: ['24.3.0', '24']
+    name: unit tests (Node ${{ matrix.node }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -41,23 +48,98 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # The browsers of the Playwright version in package-lock.json, for the Playwright page tests (test/e2e):
-      # Chromium for every spec, WebKit for the tagged ones. Only the job that runs the page tests needs them.
-      - run: npx playwright install chromium webkit
-        if: ${{ matrix.pages }}
-      # npm test runs the page tests after the unit tests (scripts/test.ts). CI is set here, so it runs in gate
-      # mode: a skipped test fails the run, and so does a run without Playwright's Chromium (scripts/e2e-run.ts).
-      - run: npm test
-        if: ${{ matrix.pages }}
-      # The same gate mode, the unit tests alone: none of them drives a browser (scripts/browser-tests.ts).
+      # CI is set here, so it runs in gate mode: a skipped test fails the run. None of the unit tests drives a
+      # browser (scripts/browser-tests.ts), so no browser is installed in this job.
       - run: npm run test:unit
-        if: ${{ !matrix.pages }}
       # Every mutation of the strength check (scripts/mutations*.ts, docs/test-strength.md) still applies to the code; runs no test.
       - run: node scripts/mutation-check.ts --dry
       # The demo site is built from the same state types; a broken build fails here, not on deploy.
       - run: node scripts/build-demo.ts
       # The Mac app (npm run app) is compiled only on a Mac that builds it; this catches a broken one here.
       - run: swiftc -typecheck -target "$(uname -m)-apple-macos13.0" mac/Bulbboard.swift
+
+  # ---- The pull request gate ----
+  pages-diff:
+    # The Playwright page tests (test/e2e) that npm run test:diff chooses for this change, each once: the ones that
+    # changed, import a changed file, or are named after one, and every spec when a page file changed. Against the
+    # base of the pull request, or of the merge queue's group. On the oldest Node: where a Node API newer than
+    # engines allows would show first.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    runs-on: macos-latest
+    # 8 minutes at most on a normal runner (every spec at one worker), 3 times that on a slow one.
+    timeout-minutes: 30
+    name: page tests of the change
+    env:
+      # Playwright's own limit of a run (test/e2e/playwright.config.ts) is 15 minutes: too little for every spec on a slow runner.
+      E2E_TIMEOUT_MINUTES: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The base commit must be there to diff against.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.3.0'
+          cache: npm
+      - run: npm ci
+      # Chromium for every spec, WebKit for the tagged ones.
+      - run: npx playwright install chromium webkit
+      # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
+      - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
+        env:
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+
+  smoke:
+    # The visual suite's cheap test (docs/testing.md): the main views at 1440 px, dark, in Chromium, against the
+    # screenshots. The whole suite runs after the merge. macOS 26, where the screenshots were taken.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    runs-on: macos-26
+    timeout-minutes: 15
+    name: visual smoke (Chromium)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run test:visual:smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: visual-smoke-diffs
+          path: |
+            test-results/visual
+            test-results/visual-report
+          retention-days: 14
+
+  # ---- The full run ----
+  pages:
+    # Every page test (test/e2e), split over runners: Playwright's --shard through scripts/test.ts. As many shards as
+    # the matrix lists. On the oldest Node, as in the gate.
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: page tests shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    env:
+      E2E_TIMEOUT_MINUTES: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.3.0'
+          cache: npm
+      - run: npm ci
+      # The browsers of the Playwright version in package-lock.json: Chromium for every spec, WebKit for the tagged ones.
+      - run: npx playwright install chromium webkit
+      # CI is set here, so it runs in gate mode: a skipped test fails the run, and so does a run without Playwright's
+      # Chromium (scripts/e2e-run.ts).
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   visual-shard:
     # The page in every state, width and theme, in Chromium and in WebKit (the Mac app draws the page in
@@ -68,8 +150,9 @@ jobs:
     #
     # One runner per shard, all at once: Playwright's --shard, as many shards as the matrix lists (add a
     # number to the matrix and it is used; nothing else changes). Every test is in exactly one shard.
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -108,18 +191,74 @@ jobs:
             test-results/visual-report-performance
           retention-days: 14
 
-  visual:
-    # The check the branch ruleset requires, one name for all the shards: it passes when every shard passed.
-    # It runs even when a shard failed (not only when none did): a job whose needs failed is skipped otherwise,
+  # ---- The one required check ----
+  gate:
+    # The check the branch ruleset requires: "CI gate", for a pull request, a merge queue group and a push alike.
+    # It passes when every job of the tier that ran passed, and fails when one failed, was cancelled or did not run.
+    # It runs even when a job failed (not only when none did): a job whose needs failed is skipped otherwise,
     # and GitHub counts a skipped required check as met.
-    needs: visual-shard
+    needs: [unit, pages-diff, smoke, pages, visual-shard]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    name: visual (Chromium, WebKit)
+    name: CI gate
     steps:
       - env:
-          SHARDS: ${{ needs.visual-shard.result }}
+          EVENT: ${{ github.event_name }}
+          UNIT: ${{ needs.unit.result }}
+          PAGES_DIFF: ${{ needs.pages-diff.result }}
+          SMOKE: ${{ needs.smoke.result }}
+          PAGES: ${{ needs.pages.result }}
+          VISUAL: ${{ needs.visual-shard.result }}
         run: |
-          echo "visual shards: $SHARDS"
-          test "$SHARDS" = success
+          case "$EVENT" in
+            pull_request|merge_group) required="unit pages-diff smoke" ;;
+            *) required="unit pages visual" ;;
+          esac
+          bad=0
+          for job in $required; do
+            case "$job" in
+              unit) result="$UNIT" ;;
+              pages-diff) result="$PAGES_DIFF" ;;
+              smoke) result="$SMOKE" ;;
+              pages) result="$PAGES" ;;
+              visual) result="$VISUAL" ;;
+            esac
+            echo "$job: $result"
+            [ "$result" = success ] || bad=1
+          done
+          exit "$bad"
+
+  # ---- After the full run ----
+  main-red:
+    # A full run that failed on main opens one issue, "main is red", with the run's link; while it is open, a later
+    # failed run adds a comment to it instead of a second issue. Closing it is for a person, once main is green.
+    needs: gate
+    if: ${{ always() && needs.gate.result == 'failure' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: main is red
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          body="The full CI run on main failed for ${SHA}: ${RUN_URL}"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search '"main is red" in:title' --json number,title --jq '[.[] | select(.title == "main is red")][0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "main is red" --body "$body"
+          fi
+
+  package:
+    # A v* tag builds the release package (package.yml) only after the full run of this very commit passed: the
+    # gate above covers the unit tests on both Node versions, every page test and the whole visual suite.
+    needs: gate
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    name: package
+    uses: ./.github/workflows/package.yml

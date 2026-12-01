@@ -341,8 +341,8 @@ logged the person out. So outside CI WebKit runs only for the one spec `PW_WEBKI
 refused), and then one browser at a time. `PW_WEBKIT=performance.spec.ts` runs WebKit's CPU budget. CI
 runs every spec in both engines, as before.
 
-**CI runs the suite in shards.** The `visual` check that branch protection requires is one job on its own
-that needs the `visual-shard` jobs (`visual shard 1/3`, `2/3`, `3/3`) and fails unless every one passed. Each
+**CI runs the suite in shards** (the full run; a pull request gets the smoke test only). The `visual shard` jobs
+(`visual shard 1/3`, `2/3`, `3/3`) are counted by `CI gate`, which fails unless every one passed. Each
 shard is a runner of its own (`macos-26`) that runs Playwright's `--shard=<n>/3` of the tests, both engines, then
 the performance projects' share as a second run on the same runner: `--no-deps` in both, because Playwright
 splits a project and its dependencies only as one piece, so the order that `dependencies` gives on one computer
@@ -374,10 +374,26 @@ every test ran. A skipped or todo test fails it, a run of no tests fails it, a t
 temp folder fails it, so does one that leaves a process running with a file of that folder in its command
 line (any run ends such a process and names it), and without Playwright's Chromium the page tests fail instead of skipping.
 
-CI runs it in two Node jobs, `test (Node 24.3.0)` and `test (Node 24)`: both run the unit tests (`npm run test:unit`
-on 24, the same run `npm test` starts with), only the one on 24.3.0 runs the page tests too (`npm test`, and it
-installs Playwright's browsers). The page tests run once because they are the longest part, and on the oldest Node
-because that is where a Node API newer than `engines` allows would show first; the unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts).
+CI runs it in two tiers (`.github/workflows/ci.yml`), both in gate mode (CI is set):
+
+- **The pull request gate** (`pull_request`, and `merge_group` for a merge queue): the unit tests on Node 24.3.0
+  and 24 (`npm run test:unit`, no browser installed), and on 24.3.0 the page tests the change can reach:
+  `node scripts/test-diff.ts --base <base> --once --only e2e`, the files `npm run test:diff` chooses against the
+  pull request's base (the queue's base commit for a group), each once, a skipped test failing the run. A change that
+  reaches no page test runs none. Then the Chromium visual smoke (`npm run test:visual:smoke`).
+- **The full run** (push to `main`, a `v*` tag, `workflow_dispatch`): the unit tests on both versions again, every
+  page test in two shards on 24.3.0 (`npm run test:e2e -- --shard=<n>/2`), and the whole visual suite in three
+  shards (below). test/visual-config.test.ts lists the shards of both and fails when a test is in none or in two.
+
+The page tests run on the oldest Node because that is where a Node API newer than `engines` allows would show first; the
+unit tests start the real server on both versions (`startBulbboard()` in test/helpers.ts). Playwright's own limit of the
+page-test run is 15 minutes (`globalTimeout` in test/e2e/playwright.config.ts); `E2E_TIMEOUT_MINUTES` sets another, which
+CI does for runners that are several times slower than a normal one.
+
+The check the branch ruleset requires is one job, `CI gate`: it needs every job and passes when each job of the tier
+that ran passed, so a job can be added, split or renamed without touching the ruleset. A failed full run on `main`
+opens the issue "main is red" (a later failure adds a comment while it is open); a `v*` tag builds the release package
+(`package.yml`) only after its gate passed.
 
 The one exception is a skip that belongs to the OS, on the list in `test/allowed-skips.json`:
 

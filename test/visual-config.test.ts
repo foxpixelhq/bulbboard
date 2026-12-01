@@ -74,22 +74,40 @@ describe('WebKit in the visual tests', () => {
   });
 });
 
-describe('the visual shards of CI (.github/workflows/ci.yml)', () => {
+describe('the shards of CI (.github/workflows/ci.yml)', () => {
   /** The listing (`playwright test --list`) of a run with `args` in gate mode, as one line per test: "[project] › file:line:col › title". */
-  const listed = (args: string[], tmp: string): string[] => {
+  const listed = (config: string, args: string[], tmp: string): string[] => {
     const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
     // Its own temp folder: Playwright leaves a transform cache in it, and a gate run fails on a file left in its own.
-    const out = execFileSync(process.execPath, [cli, 'test', '--config', 'playwright.config.ts', '--list', ...args], { cwd: ROOT, env: { ...process.env, CI: '1', TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
+    // The list reporter: with CI set the config's HTML reporter would write test-results/visual-report, which runs side by side share.
+    const out = execFileSync(process.execPath, [cli, 'test', '--config', config, '--list', '--reporter=list', ...args], { cwd: ROOT, env: { ...process.env, CI: '1', TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
     return out.split('\n').filter((line) => line.startsWith('  ['));
   };
   const count = (lines: string[]) => lines.reduce((m, line) => m.set(line, (m.get(line) ?? 0) + 1), new Map<string, number>());
+  const ci = readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  /** The text of one job of ci.yml: from its key to the next job's (or the next section comment). */
+  const job = (id: string): string => new RegExp(`^  ${id}:\\n[^]*?(?=^  [\\w-]+:\\n|^  # ----|(?![^]))`, 'm').exec(ci)?.[0] ?? '';
+  /** The shard numbers of a job's matrix, 1..N. */
+  const shardsOf = (text: string): number[] => {
+    const shards = (/^\s+shard: \[([\d, ]+)\]\s*$/m.exec(text)?.[1] ?? '').split(',').map(Number);
+    assert.ok(shards.length >= 2 && shards.every((n, i) => n === i + 1), `the shard matrix is 1..N: ${shards}`);
+    return shards;
+  };
+  /** The tests that the shards of `runs` do not list exactly as often as the whole listing does (once). */
+  const notOnce = (config: string, runs: string[], shards: number[], tmp: string): string[] => {
+    const everything = listed(config, [], tmp);
+    assert.ok(everything.length > 100, 'the whole listing has the tests');
+    const inShards = shards.flatMap((n) => runs.flatMap((run) => listed(config, run.replaceAll('${{ matrix.shard }}', String(n)).replaceAll('${{ strategy.job-total }}', String(shards.length)).split(' '), tmp)));
+    const want = count(everything);
+    const got = count(inShards);
+    return [...new Set([...want.keys(), ...got.keys()])].filter((line) => want.get(line) !== got.get(line)).map((line) => `${line.trim()}: ${got.get(line) ?? 0} times`);
+  };
 
-  it('runs every project and every test in exactly one shard, the performance projects as a run after the rest', (t) => {
+  it('runs every visual project and test in exactly one shard, the performance projects as a run after the rest', (t) => {
     const tmp = scratch(t, 'visual-shards');
-    const ci = readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
-    const shards = (/^\s+shard: \[([\d, ]+)\]\s*$/m.exec(ci)?.[1] ?? '').split(',').map(Number);
-    assert.ok(shards.length >= 2 && shards.every((n, i) => n === i + 1), `the shard matrix of ci.yml is 1..N: ${shards}`);
-    const runs = [...ci.matchAll(/^\s+- run: npm run test:visual -- (.*)$/gm)].map((m) => m[1]!);
+    const visual = job('visual-shard');
+    const shards = shardsOf(visual);
+    const runs = [...visual.matchAll(/^\s+- run: npm run test:visual -- (.*)$/gm)].map((m) => m[1]!);
     assert.equal(runs.length, 2, 'two runs in a shard: the tests, then the performance projects');
     const [tests, performance] = runs as [string, string];
     const projectsOf = (run: string) => [...run.matchAll(/--project (\S+)/g)].map((m) => m[1]!);
@@ -97,15 +115,19 @@ describe('the visual shards of CI (.github/workflows/ci.yml)', () => {
     for (const run of runs) assert.match(run, /--no-deps /, run);
     assert.deepEqual([...projectsOf(tests), ...projectsOf(performance)].sort(), projects('all').map((p) => p.name).sort(), 'every project of the config is in one of the two runs');
     assert.deepEqual(projectsOf(performance), ['chromium-performance', 'webkit-performance'], 'the performance projects are the second run');
-    assert.match(ci, /- run: npm run test:visual -- --no-deps --project chromium-performance[^]*--workers=1[^]*\n\s+if: \$\{\{ !cancelled\(\) \}\}/, 'the second run is alone on the runner, and runs after a failure of the first');
-
-    const everything = listed([], tmp);
-    assert.ok(everything.length > 100 && everything.some((l) => l.includes('[webkit-performance]')), 'the whole listing has the tests');
-    const inShards = shards.flatMap((n) => runs.flatMap((run) => listed([...run.replaceAll('${{ matrix.shard }}', String(n)).replaceAll('${{ strategy.job-total }}', String(shards.length)).split(' ')], tmp)));
-    const want = count(everything);
-    const got = count(inShards);
-    const wrong = [...new Set([...want.keys(), ...got.keys()])].filter((line) => want.get(line) !== got.get(line)).map((line) => `${line.trim()}: ${got.get(line) ?? 0} times`);
+    assert.match(visual, /- run: npm run test:visual -- --no-deps --project chromium-performance[^]*--workers=1[^]*\n\s+if: \$\{\{ !cancelled\(\) \}\}/, 'the second run is alone on the runner, and runs after a failure of the first');
+    const wrong = notOnce('playwright.config.ts', runs, shards, tmp);
     assert.deepEqual(wrong.slice(0, 5), [], `every test runs once: ${wrong.length} wrong`);
+  });
+
+  it('runs every page test in exactly one shard of the full run', (t) => {
+    const tmp = scratch(t, 'page-shards');
+    const pages = job('pages');
+    const runs = [...pages.matchAll(/^\s+- run: npm run test:e2e -- (.*)$/gm)].map((m) => m[1]!);
+    assert.equal(runs.length, 1, 'one run of the page tests in a shard');
+    assert.match(runs[0]!, /^--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/);
+    const wrong = notOnce('test/e2e/playwright.config.ts', runs, shardsOf(pages), tmp);
+    assert.deepEqual(wrong.slice(0, 5), [], `every page test runs once: ${wrong.length} wrong`);
   });
 });
 

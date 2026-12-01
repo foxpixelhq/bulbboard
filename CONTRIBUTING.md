@@ -75,9 +75,13 @@ own paths, repo names, account names and anything else personal before you commi
 - If you changed what Bulbboard reads from Claude Code, update
   [docs/claude-dependencies.md](docs/claude-dependencies.md).
 
-CI (`.github/workflows/ci.yml`) runs on every pull request: the typecheck, the tests in gate mode on Node 24.3 and 24,
-the page tests on 24.3 alone (the unit tests run on both), a dry run of the mutation list, the demo build, a Swift
-typecheck of the Mac app, and the visual tests in Chromium and WebKit on macOS 26, in three shards that run at once. The [DCO app](https://github.com/apps/dco) checks that every commit is signed off.
+CI (`.github/workflows/ci.yml`) runs in two tiers and has one required check, `CI gate`. A pull request, and a
+merge queue group, gets the typecheck, the unit tests on Node 24.3 and 24 in gate mode, a dry run of the mutation list,
+the demo build, a Swift typecheck of the Mac app, the page tests the change can reach (`npm run test:diff`), and the
+Chromium visual smoke test: about ten minutes. After the merge, a push to `main`, a `v*` tag or a run by hand gets the
+full run: every page test, and the visual tests in Chromium and WebKit on macOS 26, in three shards. A failed full run
+on `main` opens the issue "main is red", and a tag builds the release package only when its full run passed. The
+[DCO app](https://github.com/apps/dco) checks that every commit is signed off.
 
 ## Sign your commits (DCO)
 
