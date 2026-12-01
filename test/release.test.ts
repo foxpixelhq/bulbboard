@@ -50,6 +50,10 @@ describe('npm run release', () => {
   before(async () => {
     template = root = scratch(null, 'release-template');
     await git('init', '--quiet', '--initial-branch=main');
+    // No background gc or maintenance after the commit below: a detached git touching .git/objects while the
+    // copy of this template is made once failed a run with ENOENT on .git/objects (cp).
+    await git('config', 'gc.auto', '0');
+    await git('config', 'maintenance.auto', 'false');
     await writeFile(path.join(root, 'package.json'), `${JSON.stringify({ name: 'x', version: '0.1.0', private: true }, null, 2)}\n`);
     await writeFile(path.join(root, 'package-lock.json'), `${JSON.stringify({ name: 'x', version: '0.1.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '0.1.0' } } }, null, 2)}\n`);
     await writeFile(path.join(root, 'CHANGELOG.md'), CHANGELOG);
