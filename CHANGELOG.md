@@ -3,7 +3,7 @@
 What changed in each version of Bulbboard, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Each version is a tag `vX.Y.Z` on `main`; how to release
-one and how the page updates to it is in [docs/updates.md](docs/updates.md).
+one is in [docs/release.md](docs/release.md), and how the page updates to it in [docs/updates.md](docs/updates.md).
 
 ## [Unreleased]
 
@@ -16,6 +16,15 @@ one and how the page updates to it is in [docs/updates.md](docs/updates.md).
   new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
   a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
   changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
+
+### Security
+
+- A release is published to npm by GitHub Actions alone, from the tag's own workflow, with npm's trusted publishing:
+  no npm token exists anywhere, and the package carries a provenance statement that ties it to the commit and the
+  workflow run that built it (`npm audit signatures` checks it). It goes out only for a `v*` tag on `main` that only
+  an admin can push, after CI's full run of that commit passed, and only after the GitHub Release with the same
+  tarball (the same sha256 that the Homebrew formula checks): the one `npm pack` made, whose checksums are written
+  before the trial install runs anything from the registry.
 
 ## [1.0.2] - 2026-12-01
 

@@ -1,5 +1,6 @@
-// npm run release, on a scratch git repo: what it refuses, and that it commits the version and makes
-// a local tag without pushing. Your git settings are left out (no signing, no hooks of yours).
+// npm run release, on a scratch git repo: what it refuses, that it commits the version on a release branch for a
+// pull request, and that --tag tags the merged commit where origin's main is, all without pushing. Your git settings
+// are left out (no signing, no hooks of yours).
 import { before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync } from 'node:fs';
@@ -68,25 +69,25 @@ describe('npm run release', () => {
     cpSync(template, root, { recursive: true });
   });
 
-  it('turns Unreleased into the version, commits it with package.json and the lock file, and tags it locally', async () => {
-    // While it commits and tags, a server that runs from this clone sees a release under way (src/restartBlockers.ts).
+  it('turns Unreleased into the version and commits it with package.json and the lock file on a branch for a pull request, with no tag', async () => {
+    // While it commits, a server that runs from this clone sees a release under way (src/restartBlockers.ts).
     const marked: boolean[] = [];
     const watching: Runner = (command, args, options) => {
       if (args[0] === 'commit' || args[0] === 'tag') marked.push(existsSync(path.join(root, '.git', RELEASE_MARK)));
       return isolated(command, args, options);
     };
+    const main = await git('rev-parse', 'main');
     const result = await release({ root, version: '0.2.0', run: watching, today: '2026-11-20' });
-    assert.deepEqual(marked, [true, true], 'marked while it commits and tags');
+    assert.deepEqual(marked, [true], 'marked while it commits');
     assert.equal(existsSync(path.join(root, '.git', RELEASE_MARK)), false, 'and not after it');
     assert.deepEqual(result, {
       ok: true,
       tag: 'v0.2.0',
       message: [
-        'Committed Release v0.2.0 (CHANGELOG.md, package.json, package-lock.json) and tagged it as v0.2.0. Nothing was pushed. To publish it, in this order:',
-        '  1. the local release gate in docs/updates.md, on this commit (if it fails, undo this release as it says there)',
-        '  2. git push origin main',
-        '  3. gh workflow run ci.yml --ref main    (a push to main starts no full run) and wait until it passes for that commit on GitHub; the tag run reuses it',
-        '  4. git push origin v0.2.0    (clones update to it from here on; a tag is never moved, a fix is a new version)',
+        'Committed [Release] Bulbboard 0.2.0 (CHANGELOG.md, package.json, package-lock.json) on the new branch release-0.2.0. Nothing was pushed and no tag was made. To publish it, in this order:',
+        '  1. the local release gate in docs/release.md, on this commit (if it fails, undo this release as it says there)',
+        '  2. git push -u origin release-0.2.0, and a pull request of it into main (main takes no direct push)',
+        '  3. once it is merged: git switch main && git pull --ff-only, then npm run release -- 0.2.0 --tag',
       ].join('\n'),
     });
     assert.equal((await json('package.json')).version, '0.2.0');
@@ -94,14 +95,61 @@ describe('npm run release', () => {
     assert.equal(lock.version, '0.2.0');
     assert.equal(lock.packages[''].version, '0.2.0');
     assert.match(await readFile(path.join(root, 'CHANGELOG.md'), 'utf8'), /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-11-20\n\n### Added\n\n- Something new\./);
-    assert.equal(await git('log', '-1', '--format=%s'), 'Release v0.2.0');
+    assert.equal(await git('symbolic-ref', '--short', 'HEAD'), 'release-0.2.0', 'on the release branch');
+    assert.equal(await git('log', '-1', '--format=%s%n%n%b'), '[Release] Bulbboard 0.2.0\n\nSigned-off-by: Test <test@example.com>', 'signed off');
+    assert.equal(await git('rev-parse', 'HEAD~1'), main, 'one commit on top of main');
+    assert.equal(await git('rev-parse', 'main'), main, 'main itself is where it was');
     assert.equal(await git('status', '--porcelain'), '', 'nothing left uncommitted');
-    assert.equal(await git('rev-parse', 'v0.2.0^{commit}'), await git('rev-parse', 'HEAD'));
-    assert.equal(await git('cat-file', '-t', 'v0.2.0'), 'tag', 'an annotated tag');
+    assert.equal(await git('tag'), '', 'no tag: it goes on the merge commit');
     assert.equal(await git('remote'), '', 'no remote, nothing pushed');
 
-    const again = await cut('0.2.0');
-    assert.deepEqual(again, { ok: false, message: 'The tag v0.2.0 already exists.' });
+    assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'Releases are made on main; this clone is on release-0.2.0.' });
+    await git('switch', '--quiet', 'main');
+    assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'The branch release-0.2.0 already exists. Once its pull request is merged, tag it: npm run release -- 0.2.0 --tag' });
+  });
+
+  it("tags the merged release commit with --tag, only where origin's main is, and pushes nothing", async () => {
+    const origin = `${root}-origin.git`;
+    const tag = () => release({ root, version: '0.2.0', run: isolated, today: '2026-11-20', tag: true });
+    try {
+      // Without origin there is no main of origin's to tag.
+      assert.match((await tag()).message, /^v0\.2\.0 goes on the commit origin's main is at, and origin's main could not be fetched\./);
+      assert.equal((await isolated('git', ['init', '--quiet', '--bare', origin], { timeoutMs: 30_000 })).code, 0);
+      await git('remote', 'add', 'origin', origin);
+      await git('push', '--quiet', 'origin', 'main');
+      assert.deepEqual(await tag(), { ok: false, message: 'package.json says 0.1.0, not 0.2.0: the release pull request (npm run release -- 0.2.0) is not merged into main yet.' });
+
+      assert.equal((await cut('0.2.0')).ok, true);
+      await git('switch', '--quiet', 'main');
+      await git('merge', '--quiet', '--no-ff', '-m', 'Merge pull request: release 0.2.0', 'release-0.2.0');
+      const merge = await git('rev-parse', 'HEAD');
+      assert.match((await tag()).message, /^main is at [0-9a-f]{7} and origin's main at [0-9a-f]{7}\. Merge the release pull request, git pull --ff-only, and tag again\.$/);
+      await git('push', '--quiet', 'origin', 'main');
+
+      const result = await tag();
+      assert.deepEqual(result, {
+        ok: true,
+        tag: 'v0.2.0',
+        message: [
+          `Tagged ${merge.slice(0, 7)}, the commit origin's main is at, as v0.2.0. Nothing was pushed. To publish it:`,
+          '  git push origin v0.2.0    (an admin only: the "release tags" ruleset; a tag is never moved, a fix is a new version)',
+          "  From then on clones update to it, and package.yml makes the GitHub Release and publishes to npm once CI's full run of the commit passed.",
+          '  Then the Homebrew tap, by hand: docs/release.md',
+        ].join('\n'),
+      });
+      assert.equal(await git('rev-parse', 'v0.2.0^{commit}'), merge, 'on the merge commit');
+      assert.equal(await git('cat-file', '-t', 'v0.2.0'), 'tag', 'an annotated tag');
+      assert.equal(await git('rev-parse', 'HEAD'), merge, 'no new commit');
+      assert.equal(await git('ls-remote', '--tags', 'origin'), '', 'nothing pushed');
+      assert.deepEqual(await tag(), { ok: false, message: 'The tag v0.2.0 already exists.' });
+
+      // A tag only origin has is a released version as well.
+      await git('push', '--quiet', 'origin', 'v0.2.0');
+      await git('tag', '-d', 'v0.2.0');
+      assert.deepEqual(await tag(), { ok: false, message: 'origin has the tag v0.2.0 already: that version is released. A fix is a new version.' });
+    } finally {
+      await rm(origin, { recursive: true, force: true });
+    }
   });
 
   // The test count of the last release (scripts/test-counts.ts): the release copies the last whole `npm test` run into
@@ -184,8 +232,8 @@ describe('npm run release', () => {
       const result = await cut('0.2.0');
       assert.equal(result.ok, true, result.message);
       assert.deepEqual((await json('package.json')).bulbboard, { claudeCode: '2.1.314' }, 'no real fix to fall back to: the field goes');
-      await git('tag', '-d', 'v0.2.0');
-      await git('reset', '--quiet', '--hard', 'HEAD~1');
+      await git('switch', '--quiet', 'main');
+      await git('branch', '--quiet', '-D', 'release-0.2.0');
       await writeChangelog(CHANGELOG.replace('- The first.\n', '- The first.\n\n### Security\n\n- An old fix.\n'));
       await cut('0.2.0');
       assert.equal((await json('package.json')).bulbboard.lastSecurityFix, '0.1.0', 'the newest fix a release up to this one has');
@@ -215,12 +263,16 @@ describe('npm run release', () => {
       const result = await cut('0.2.0');
       assert.equal(result.ok, true, result.message);
       assert.equal((await json('package.json')).bulbboard.lastSecurityFix, '0.2.0', 'outside the branch that changes the version');
-      assert.equal(await git('log', '-1', '--format=%s'), 'Release v0.2.0');
+      assert.equal(await git('log', '-1', '--format=%s'), '[Release] Bulbboard 0.2.0');
       assert.equal(await git('status', '--porcelain'), '');
-      await git('tag', '-d', 'v0.2.0');
+      // Merged: the field is right now, so there is nothing more to commit.
+      await git('switch', '--quiet', 'main');
+      await git('merge', '--quiet', '--ff-only', 'release-0.2.0');
+      await git('branch', '--quiet', '-D', 'release-0.2.0');
       const head = await git('rev-parse', 'HEAD');
       const again = await cut('0.2.0');
-      assert.match(again.message, /^Tagged it as v0\.2\.0\./, 'nothing left to write: only the tag');
+      assert.equal(again.ok, false);
+      assert.match(again.message, /^package\.json and CHANGELOG\.md already say 0\.2\.0: there is no release commit to make\./, 'nothing left to write');
       assert.equal(await git('rev-parse', 'HEAD'), head);
     });
 
@@ -232,17 +284,20 @@ describe('npm run release', () => {
     });
   });
 
-  it('only tags when package.json already has the version and its section exists', async () => {
+  it('makes no release commit when package.json and its section already have the version, and says to tag it', async () => {
     await writeFile(path.join(root, 'CHANGELOG.md'), CHANGELOG.replace('## [Unreleased]', '## [0.2.0] - 2026-11-11'));
     const pkg = await json('package.json');
     await writeFile(path.join(root, 'package.json'), `${JSON.stringify({ ...pkg, version: '0.2.0' }, null, 2)}\n`);
     await git('commit', '--quiet', '-am', 'Bump');
     const head = await git('rev-parse', 'HEAD');
-    const result = await cut('0.2.0');
-    assert.equal(result.ok, true, result.message);
-    assert.match(result.message, /^Tagged it as v0\.2\.0\./);
+    assert.deepEqual(await cut('0.2.0'), {
+      ok: false,
+      message: "package.json and CHANGELOG.md already say 0.2.0: there is no release commit to make. Once that is on origin's main, tag it: npm run release -- 0.2.0 --tag",
+    });
     assert.equal(await git('rev-parse', 'HEAD'), head, 'no new commit');
-    assert.equal(await git('rev-parse', 'v0.2.0^{commit}'), head);
+    assert.equal(await git('symbolic-ref', '--short', 'HEAD'), 'main', 'back on main');
+    assert.equal(await git('branch', '--list', 'release-0.2.0'), '', 'no branch left behind');
+    assert.equal(await git('tag'), '');
   });
 
   it('refuses another branch, uncommitted changes, a lower version, a bad one, and no changelog entry', async () => {

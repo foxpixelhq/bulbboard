@@ -1184,9 +1184,9 @@ This is a clone's update; a copy installed by Homebrew or npm is [below](#homebr
   `refs/remotes/origin/main`, and its `package.json` saying the same version. A tag someone pushed for a
   commit that only a fork or a branch has does not count; neither does a tag whose version disagrees.
   So whoever can publish an update is whoever can push to `main` of that repo. Releases pass the release
-  gate first (the local one in docs/updates.md, before any push; CI then runs on the pushed commit), push
-  `main`, and only
-  then push the tag (`npm run release` prints those steps).
+  gate first (the local one in docs/updates.md, before any push; CI then runs on the pushed commit), reach
+  `main` by a pull request, and only
+  then is the tag pushed (`npm run release` prints those steps; docs/release.md).
 - **The commit that was checked**: the update moves to the commit the check verified, not to the tag
   name, and checks everything again first. On `main` it is a fast-forward (`git merge --ff-only`); a
   clone with uncommitted changes, on another branch, detached anywhere but at a release tag, or with
@@ -1285,8 +1285,20 @@ above, and what does not:
   tarball and the install scripts of its dependencies from the registry (Bulbboard has no `postinstall`),
   and `brew upgrade` runs the formula in `foxpixelhq/homebrew-tap`; Bulbboard adds no check of its own to
   either, and an attacker who controls the package or the tap controls the update, as with the clone's
-  `origin`. The publishing side is the release gates: 2FA for every npm publish, a protected
-  tap branch.
+  `origin`. The publishing side is the release gates: npm publishes only from the release job of
+  `package.yml` on a `v*` tag (trusted publishing: no npm token anywhere), in the environment `npm`
+  that only `v*` tags may deploy to, after CI's full run of the tag's commit on `main` passed; only an admin
+  creates, moves or deletes a `v*` tag (the ruleset "release tags"); and a protected tap branch
+  ([docs/release.md](release.md)). The release job checks the environment's policy and the ruleset before it
+  publishes, and the tarball against the checksums written before the smoke install ran anything of the registry.
+- **An accepted risk: the one factor of a publish is an admin's tag push.** Before, every npm publish needed the
+  maintainer's 2FA code at a terminal. Now a `v*` tag pushed by an admin of the repository publishes, with no
+  reviewer and no second factor of npm's (the environment `npm` has no required reviewers, by choice: the pushed tag
+  is the decision). Whoever holds an admin's GitHub session or credentials can publish a version: a commit on `main`,
+  green in CI's full run, and nothing else. What is still required: the commit is on `main` (so it passed the pull
+  request ruleset of `main`), and every publish carries npm's provenance, which names the commit and the workflow
+  run, so a version published this way can be traced. Once the first publish from CI went through, the package's
+  npm setting "Require two-factor authentication and disallow tokens" closes the old path of a token.
 - **The way back is on disk before the tab opens**: `last-update.json` holds from, to, the kind and the
   command that goes back (`npm i -g bulbboard@<previous>` for npm); Homebrew keeps no older versions, so for
   brew it says so and names the npm command. Without that record no tab opens. `npm run rollback` reads it
