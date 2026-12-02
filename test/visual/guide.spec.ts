@@ -125,7 +125,14 @@ for (const size of [{ width: 320, height: 640 }, { width: 375, height: 667 }, { 
         expect.soft(await guideBoxProblems(page), step.heading).toEqual([]);
         await checkRules(page, { state: 'typical', view: `setup guide, ${step.heading} (${scheme})`, width });
         if (REPORTED.has(step.id) && (size.width === 320 || (size.width === 1440 && scheme === 'dark'))) {
-          await page.screenshot({ path: info.outputPath(`guide-${step.id}-${size.width}-${scheme}.png`), fullPage: true });
+          const path = info.outputPath(`guide-${step.id}-${size.width}-${scheme}.png`);
+          // The step itself on a phone; the whole page at 1440 px.
+          if (size.width === 320) {
+            // A tall window, so the phone's sticky bars stay off the step while it is shot.
+            await page.setViewportSize({ width: 320, height: 3000 });
+            await page.locator('#guide-body').screenshot({ path });
+            await page.setViewportSize(size);
+          } else await page.screenshot({ path, fullPage: true });
         }
       }
       // Kept for the report: the sign-in step (it has the check rows) on a phone.
