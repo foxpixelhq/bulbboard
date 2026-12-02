@@ -26,7 +26,10 @@ Claude Code asks once per folder whether you trust it. The first time, the page 
   must outlive the conversation gets a new worker. One task is one branch, no two workers share a branch,
   and a branch is free again only once the previous worker's worktree is removed.
 - **Shipping a branch** follows the `deliveryFlow` setting. `pull-request` (the default): once the tests
-  pass and you say yes, the worker pushes the branch and opens a pull request; you merge it.
+  pass and you say yes, the worker pushes the branch and opens a pull request; you merge it, unless Merge pull
+  requests when CI is green is on: then, once the milestone gate has no MUST, the orchestrator runs
+  `bulbboard auto-merge` and GitHub merges a pull request that qualifies when CI is green
+  ([settings](settings.md#merge-pull-requests-when-ci-is-green)). It never runs `gh pr merge` itself.
   `local-merge`: the orchestrator tries the merge in a throwaway `git clone --shared` with the project's
   full tests, then merges each branch into the default branch with `--no-ff` in the order you agreed, and
   pushes only after your yes (or a standing consent you wrote in your own instructions). It removes a

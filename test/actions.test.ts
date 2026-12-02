@@ -83,6 +83,9 @@ const PAGE_ONLY = [
 const FOR_SESSIONS = [
   'agents.matrix',
   'anchor.get',
+  // The orchestrator only (src/actions/autoMerge.ts): a worker and the CLI outside any session are refused.
+  'automerge.enable',
+  'automerge.list',
   'checkup.run',
   // The orchestrator with the person's words from the chat; a worker and the CLI outside any session are refused.
   'config.acknowledge',

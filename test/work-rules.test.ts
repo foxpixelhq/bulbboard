@@ -91,6 +91,30 @@ describe('orchestrator instructions: work rules', () => {
     assert.match(ship, /Only after their yes, `send` the worker to push the\s+branch and open the pull request/);
     assert.match(ship, /`git -C <worktree> status --ignored`/);
     assert.doesNotMatch(text, /clone --shared|merge --no-ff/, 'nothing of the other flow');
+
+    // Merge pull requests when CI is green (autoMerge), off by default: the merge rule and Shipping a branch read it, for pull requests only.
+    assert.equal(SETTINGS.autoMerge.default, 'off');
+    const on = /run `bulbboard auto-merge <number> --repo <repo> --task <id>`\. GitHub merges it when its required checks pass\. Only this command/;
+    const rows: Array<[string, Brief, boolean]> = [
+      ['left out', brief('pull-request'), false],
+      ['off', { ...brief('pull-request'), autoMerge: false }, false],
+      ['on', { ...brief('pull-request'), autoMerge: true }, true],
+      ['on, with a local merge', { ...brief('local-merge'), autoMerge: true }, false],
+    ];
+    for (const [name, b, merges] of rows) {
+      const t = instructions(b);
+      const rules = flat(section(t, 'Rules'));
+      const shipping = flat(section(t, 'Shipping a branch'));
+      if (merges) {
+        assert.match(rules, /Merging a pull request is Ada's: you never merge one, and never run `gh pr merge` in any form\. With Merge pull requests when CI is green on, only `bulbboard auto-merge` turns on GitHub's auto-merge/, name);
+        assert.match(shipping, on, name);
+        assert.match(shipping, /After a pull request merged, run the command again for each other one it is on for: one that fell behind its base branch gets the base merged in/, name);
+        assert.doesNotMatch(shipping, /Ada merges it\./, name);
+      } else {
+        assert.match(rules, /Merging a pull request is Ada's: you never merge one\. /, name);
+        assert.doesNotMatch(t, /auto-merge/, name);
+      }
+    }
   });
 
   it('merges locally after a trial in a throwaway clone, and pushes only after a yes or a decision in force', () => {

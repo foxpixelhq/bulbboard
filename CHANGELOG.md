@@ -20,6 +20,14 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - Add folder opens the system's folder window: Choose folder… in the guide and under Settings › Repo folders,
   the app's own window in the Mac app and macOS's in a browser. It says when a folder was chosen, the window was
   cancelled or could not open; typing the path stays under "Type a path instead".
+- Settings › Merge pull requests when CI is green (off by default): the orchestrator may turn on GitHub's
+  auto-merge for your own pull request with `bulbboard auto-merge`, once a milestone gate the orchestrator or you
+  started reviewed its head commit with no MUST, bound to that commit, so GitHub merges it when CI is green. The
+  command refuses a fork's or another author's pull request, a draft, a base branch that requires no status check,
+  and one that changes `.github/`, `scripts/`, a `package.json`, `package-lock.json`, `tsconfig*.json` or
+  `CODEOWNERS`. A pull request behind main gets main merged in; new commits from `bulbboard push-branch` turn
+  auto-merge off until a gate saw them. Each step is logged (`bulbboard auto-merge --list`), and turning the setting
+  off turns auto-merge off where Bulbboard turned it on.
 
 ### Changed
 

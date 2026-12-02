@@ -3,6 +3,7 @@
 import path from 'node:path';
 import type { AgentMatrixResult } from '../agentMatrix.ts';
 import type { AgentRemover } from '../agentRemoval.ts';
+import type { AutoMergeDeps } from '../autoMerge.ts';
 import type { CheckupReport } from '../checkup.ts';
 import type { SessionCleanup } from '../cleanup.ts';
 import type { ActionResult, SessionControl } from '../control.ts';
@@ -113,6 +114,11 @@ export interface ActionContext {
    * Left out where nothing checks it (a test's context): Settings then says nothing of gh.
    */
   ghReady?: () => Promise<string | null>;
+  /**
+   * What `bulbboard auto-merge` and the setting Merge pull requests when CI is green work with (src/autoMerge.ts): gh, the
+   * setting, the reviews and the log. Left out where nothing merges (a test's context): the command is refused.
+   */
+  autoMerge?: AutoMergeDeps;
   /** Latest session list, null before the first read. */
   sessions: () => SessionView[] | null;
   /** The scanned repos, [] before the first scan. */

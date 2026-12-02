@@ -494,7 +494,7 @@ describe('the task board in the running server', { concurrency: 4 }, () => {
   });
 
   it('keeps the text a task was started with, and a review against the task reads it with the title and note', async (t) => {
-    const { act, appDir, board, repo, starts, startedT1 } = await boot(t);
+    const { act, page, as, appDir, board, repo, starts, startedT1, setSessions, worker, until, call } = await boot(t);
     await startedT1();
     // t1 was started with "fix it": kept in a file of its own, not in the board the page reads.
     assert.equal(readFileSync(path.join(appDir, 'task-starts', 't1.txt'), 'utf8'), 'fix it');
@@ -517,8 +517,17 @@ describe('the task board in the running server', { concurrency: 4 }, () => {
     assert.match(spec, /^# Task t1: Idempotency keys/);
     assert.match(spec, /Payments API/);
     assert.match(spec, /fix it/);
-    const record = JSON.parse(readFileSync(path.join(reviews, id, 'review.json'), 'utf8')) as { seats: Array<{ role: string }> };
+    const record = JSON.parse(readFileSync(path.join(reviews, id, 'review.json'), 'utf8')) as { seats: Array<{ role: string }>; startedBy?: string };
     assert.deepEqual(record.seats.map((s) => s.role), ['spec-conformance'], 'one seat by default');
+    // Who asked is kept as the server tells it, never as the body says: auto-merge counts a gate of the page or the orchestrator only (src/autoMerge.ts).
+    assert.equal(record.startedBy, 'orchestrator');
+    await setSessions([worker({ id: 'ab000005', sessionId: 'w5-conv', name: 'w5', status: 'busy', state: 'running' })]);
+    await until('w5 is listed', async () => (JSON.stringify((await call('GET', '/api/sessions')).body).includes('w5-conv') ? true : null));
+    for (const [who, send] of [['page', (b: unknown) => page('reviews.start', b)], ['session', (b: unknown) => as('w5-conv', 'reviews.start', b)]] as const) {
+      const r = await send({ repo, ref: 'feature', task: 't1', startedBy: 'orchestrator' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal((JSON.parse(readFileSync(path.join(reviews, String(r.body.id), 'review.json'), 'utf8')) as { startedBy?: string }).startedBy, who);
+    }
 
     // The kind of work the plan wrote into the details picks the preset for --preset auto; alone, --task stays one seat.
     assert.equal((await act('tasks.edit', { id: 't1', details: 'Kind: ux\n\nThe rest of the brief.' })).status, 200);

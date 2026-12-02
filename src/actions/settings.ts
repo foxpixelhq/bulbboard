@@ -1,4 +1,6 @@
 // The settings dialog: saving settings, start at login, a test notification.
+import { disableAll, disabledWords, readLog, stillEnabled } from '../autoMerge.ts';
+import { describeReason } from '../log.ts';
 import { setStartAtLogin } from '../install.ts';
 import { prepareWorkspace } from '../orchestrator.ts';
 import { paceMessage } from '../workPace.ts';
@@ -33,11 +35,22 @@ export function settingActions(ctx: ActionContext): Record<string, Action> {
         if (changed('configHold') && after.configHold === 'off') await ctx.configWatch?.release();
         // Push and open pull requests without asking needs gh logged in to github.com: turned on, it says so when it is not.
         const gh = changed('pushBranch') && after.pushBranch === 'on' ? await ctx.ghReady?.() : null;
+        // Merge pull requests when CI is green turned off: auto-merge goes off on every pull request Bulbboard turned it on for
+        // (src/autoMerge.ts), in the background as at a start, so the save never waits on GitHub; server.log says how it went.
+        const merges = changed('autoMerge') && after.autoMerge === 'off' && ctx.autoMerge ? stillEnabled(await readLog(ctx.autoMerge.logFile)).length : 0;
+        if (merges > 0 && ctx.autoMerge) {
+          const deps = ctx.autoMerge;
+          void disableAll(deps, 'setting').then(
+            (r) => deps.say?.(disabledWords(r) ?? 'nothing was left to turn off'),
+            (err: unknown) => deps.say?.(`turning auto-merge off failed: ${describeReason(err)}`),
+          );
+        }
         await prepareWorkspace(paths.orchestrator, brief());
         const restart = settings.report().restartNeeded.length > 0;
         const saved = restart ? 'Saved. The port changes when Bulbboard restarts.' : 'Saved.';
+        const off = merges > 0 ? `Auto-merge is being turned off on ${merges} pull request${merges === 1 ? '' : 's'}; server.log says how it went.` : null;
         // The level the saved values read as: the page shows it, it never works it out itself.
-        return respond({ ok: true, message: gh ? `${saved} ${gh}` : saved, data: { level: settings.report().workPace.level } });
+        return respond({ ok: true, message: [saved, gh, off].filter((s) => s).join(' '), data: { level: settings.report().workPace.level } });
       },
     },
     /** Work pace in the settings: a level sets all its knobs in one update (src/workPace.ts); Custom keeps the values. */

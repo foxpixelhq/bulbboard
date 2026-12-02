@@ -4,6 +4,7 @@ import type { Action } from '../server.ts';
 import type { ActionContext } from './context.ts';
 import { agentActions } from './agents.ts';
 import { anchorActions } from './anchor.ts';
+import { autoMergeActions } from './autoMerge.ts';
 import { decisionActions } from './decisions.ts';
 import { findingActions } from './findings.ts';
 import { guideActions } from './guide.ts';
@@ -34,6 +35,7 @@ export const GROUPS: ReadonlyArray<(ctx: ActionContext) => Record<string, Action
   decisionActions,
   anchorActions,
   taskActions,
+  autoMergeActions,
   ideaActions,
   reviewActions,
   guideActions,
