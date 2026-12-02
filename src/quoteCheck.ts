@@ -289,7 +289,7 @@ export async function replyInTranscripts(quote: string | null, files: string[], 
 // ---------- a reply that confirms a decision the orchestrator showed ----------
 
 /** In a transcript, in order: a text the orchestrator wrote on the screen, or a message the person typed (operatorEntries). */
-export type Said = { kind: 'said'; text: string } | { kind: 'typed'; message: OperatorMessage };
+export type Said = { kind: 'said'; text: string; at: number | null } | { kind: 'typed'; message: OperatorMessage };
 
 /**
  * What the orchestrator wrote (its text blocks, never a tool call, a tool result or a sidechain) and what the
@@ -309,7 +309,7 @@ export function conversationOf(lines: Iterable<string>): Said[] {
       // A line of the orchestrator's own, whatever else it holds (a field that says "human", say).
       if (isRecord(entry) && entry.type === 'assistant') {
         if (entry.isSidechain === true || !isRecord(entry.message) || !Array.isArray(entry.message.content)) continue;
-        for (const block of entry.message.content) if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') said.push({ kind: 'said', text: block.text });
+        for (const block of entry.message.content) if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') said.push({ kind: 'said', text: block.text, at: typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) || null : null });
         continue;
       }
     }
@@ -318,8 +318,12 @@ export function conversationOf(lines: Iterable<string>): Said[] {
   return said;
 }
 
+/**
+ * `said`: the orchestrator's message the reply answered, as it wrote it, and `saidAt` when it wrote it (null when the
+ * transcript does not say), so a caller checks its own words and their time against it.
+ */
 export type ShownReplyCheck =
-  | { found: true; at: number }
+  | { found: true; at: number; said: string; saidAt: number | null }
   | { found: false; why: Exclude<ReplyCheck, { found: true }>['why'] | 'not-assent' | 'shown-too-short' | 'not-shown' | 'worker-text' };
 
 /**
@@ -385,16 +389,16 @@ export function findShownReply(
   if (letters.length < MIN_QUOTE_CHARS) return { found: false, why: 'shown-too-short' };
   const byBulbboard = options.typedByBulbboard ?? (() => false);
   const inWindow = (at: number | null): at is number => at !== null && at >= options.now - QUOTE_WINDOW_MS && at <= options.now + 60_000;
-  let best: number | null = null;
+  let best: { at: number; said: string; saidAt: number | null } | null = null;
   let answered = false;
   let waiting = false;
   for (const conversation of conversations) {
     // The orchestrator's latest text since the person's previous message: the one a reply answers.
-    let last: string | null = null;
+    let last: { text: string; at: number | null } | null = null;
     let previous: OperatorMessage | null = null;
     for (const item of conversation) {
       if (item.kind === 'said') {
-        last = item.text;
+        last = item;
         continue;
       }
       const m = item.message;
@@ -403,17 +407,18 @@ export function findShownReply(
       // A queued message comes again as a typed one right after it: still the one typed while the orchestrator worked.
       const queued = m.queued === true || (previous?.queued === true && previous.text === m.text);
       previous = m;
-      const showed = last !== null && showsAsSentences(last, letters);
+      const answers = last;
+      const showed = last !== null && showsAsSentences(last.text, letters);
       last = null;
       if (!showed || !inWindow(m.at)) continue;
       answered = true;
       const parts = typedParts(m.text);
       const whole = parts.length === 1 && parts[0]!.trim() === m.text.trim();
-      if (!queued && whole && unmarked(foldQuote(m.text)) === wanted && (best === null || m.at > best)) best = m.at;
+      if (!queued && whole && unmarked(foldQuote(m.text)) === wanted && (best === null || m.at > best.at)) best = { at: m.at, said: answers!.text, saidAt: answers!.at };
     }
-    if (last !== null && showsAsSentences(last, letters)) waiting = true;
+    if (last !== null && showsAsSentences(last.text, letters)) waiting = true;
   }
-  if (best !== null) return { found: true, at: best };
+  if (best !== null) return { found: true, ...best };
   return { found: false, why: answered ? 'not-first' : waiting ? 'not-found' : 'not-shown' };
 }
 

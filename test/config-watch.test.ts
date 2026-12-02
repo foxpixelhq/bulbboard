@@ -1,14 +1,15 @@
 // The layer outside the session (src/configWatch.ts): at a worker's start and resume the server compares the mods
 // Claude Code would load (the worker's worktree included) and a hash of its configuration files with what the person
-// last saw; a change shows on Health and holds the worker's start or resume until the person acknowledges it there. It is what
-// holds a write the shell hook does not follow, such as a node script's (the node script below).
+// last saw; a change shows on Health. By default it holds nothing: Health lists what changed and workers go on.
+// With the setting Hold worker starts on it holds the worker's start or resume until the person acknowledges it on
+// Health or in the chat. It is what holds a write the shell hook does not follow, such as a node script's (below).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SessionControl } from '../src/control.ts';
-import { ConfigWatch, MAX_FILES, MAX_PASSES, configPassedTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
+import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
 import { outwardHookOutput } from '../src/workerSettings.ts';
 import { background, fakePtys, result, scratch } from './helpers.ts';
 
@@ -21,7 +22,7 @@ const mod = (dir: string, name: string) => {
   writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ name }));
 };
 
-function setup(t: { after(fn: () => void): void }) {
+function setup(t: { after(fn: () => void): void }, on = true) {
   const root = realpathSync(scratch(t, 'config-watch'));
   const home = path.join(root, 'home');
   const claude = path.join(home, '.claude');
@@ -39,8 +40,15 @@ function setup(t: { after(fn: () => void): void }) {
   mkdirSync(path.dirname(file), { recursive: true });
   // What the server would log: a file or folder left out of the comparison because it could not be read.
   const problems: string[] = [];
-  const watch = new ConfigWatch(file, { home, env: { HOME: home }, managedDir: path.join(root, 'managed'), repos: () => [repo], problem: (line) => void problems.push(line) });
-  return { root, home, claude, repo, wt, file, watch, problems };
+  // The setting Hold worker starts (configHold), on here as most tests below are about the hold; `holding(false)` turns it off.
+  let hold = on;
+  const inputs = { home, env: { HOME: home }, managedDir: path.join(root, 'managed'), repos: () => [repo], problem: (line: string) => void problems.push(line) };
+  // The watch's clock is real time, moved on by `tick` where a test needs one reading strictly after another.
+  let offset = 0;
+  const watch = new ConfigWatch(file, inputs, { hold: () => hold, now: () => Date.now() + offset });
+  const holding = (on: boolean) => void (hold = on);
+  const tick = (ms: number) => void (offset += ms);
+  return { root, home, claude, repo, wt, file, watch, problems, holding, tick };
 }
 
 describe("the comparison of Claude Code's configuration", () => {
@@ -97,7 +105,7 @@ describe("the comparison of Claude Code's configuration", () => {
     // What the person saw survives a restart; once all is seen, a check reads Claude Code's files once.
     let listed = 0;
     const inputs = { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => (listed++, [repo]) };
-    const again = new ConfigWatch(file, inputs);
+    const again = new ConfigWatch(file, inputs, { hold: () => true });
     await again.load();
     assert.deepEqual(await again.check('w1', [wt]), []);
     listed = 0;
@@ -189,11 +197,11 @@ describe("the comparison of Claude Code's configuration", () => {
     // A `git config` that does not answer in time (a busy Mac) is asked once more, with a longer limit; when it still does
     // not answer, the start is held with the cause, however often it was acknowledged. An error of git's own counts whole.
     const gitInputs = { home: two.home, env: { HOME: two.home }, managedDir: path.join(two.root, 'managed'), repos: () => [two.repo], problem: (line: string) => void two.problems.push(line) };
-    const retried = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 60_000 } });
+    const retried = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 60_000 } }, { hold: () => true });
     await retried.load();
     assert.deepEqual(await retried.check('w1', [two.repo]), [], 'the retry answered: no change, no hold');
     two.problems.splice(0);
-    const silent = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 1 } });
+    const silent = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 1 } }, { hold: () => true });
     await silent.load();
     const cause = `git config of ${two.repo} did not answer in time`;
     // A git that never answers, first on PATH: a real git can finish within the 1 ms limit on a fast machine (a Linux runner).
@@ -217,7 +225,7 @@ describe("the comparison of Claude Code's configuration", () => {
     mkdirSync(broken);
     git(broken, 'init', '-q', '-b', 'main');
     writeFileSync(path.join(broken, '.git', 'config'), '[core\n');
-    const whole = new ConfigWatch(path.join(two.root, 'data', 'whole.json'), { ...gitInputs, repos: () => [broken] });
+    const whole = new ConfigWatch(path.join(two.root, 'data', 'whole.json'), { ...gitInputs, repos: () => [broken] }, { hold: () => true });
     await whole.load();
     assert.deepEqual(await whole.check('w1', [broken]), []);
     writeFileSync(path.join(broken, '.git', 'config'), '[core\n[alias\n');
@@ -228,7 +236,7 @@ describe("the comparison of Claude Code's configuration", () => {
     git(odd, 'init', '-q', '-b', 'main');
     writeFileSync(path.join(odd, '.claude'), 'not a folder\n');
     two.problems.splice(0);
-    const oddWatch = new ConfigWatch(path.join(two.root, 'data', 'odd.json'), { ...gitInputs, repos: () => [odd] });
+    const oddWatch = new ConfigWatch(path.join(two.root, 'data', 'odd.json'), { ...gitInputs, repos: () => [odd] }, { hold: () => true });
     await oddWatch.load();
     assert.deepEqual(await oddWatch.check('w1', [odd]), []);
     assert.deepEqual([...two.problems], [], 'nothing was left out');
@@ -296,7 +304,7 @@ describe("the comparison of Claude Code's configuration", () => {
     for (const [name, broken] of [['missing', null], ['not JSON', '{'], ['not its shape', '{"files":{"a":1},"mods":[]}']] as const) {
       const lost = path.join(path.dirname(file), `lost-${name.replace(/\W/g, '')}.json`);
       if (broken !== null) writeFileSync(lost, broken);
-      const watch = new ConfigWatch(lost, inputs, { earlierRuns: () => true });
+      const watch = new ConfigWatch(lost, inputs, { earlierRuns: () => true, hold: () => true });
       await watch.load();
       const lines = await watch.check('w1', [wt]);
       assert.match(lines[0] ?? '', /^the record of what you last saw \(lost-\w+\.json\) (is missing|cannot be read), so all of it counts as new$/, name);
@@ -328,7 +336,7 @@ describe("the comparison of Claude Code's configuration", () => {
     const other = path.join(root, 'other');
     mkdirSync(path.join(other, '.claude', 'agents'), { recursive: true });
     git(other, 'init', '-q', '-b', 'main');
-    const both = new ConfigWatch(path.join(root, 'data', 'both.json'), { home, env: { HOME: home }, managedDir: '/none', repos: () => [repo, other] });
+    const both = new ConfigWatch(path.join(root, 'data', 'both.json'), { home, env: { HOME: home }, managedDir: '/none', repos: () => [repo, other] }, { hold: () => true });
     await both.load();
     await both.check('w1', [wt]);
     for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(other, '.claude', 'agents', `a${i}.md`), '');
@@ -424,12 +432,12 @@ describe("the comparison of Claude Code's configuration", () => {
       writeFileSync(file, JSON.stringify(kept));
     };
     strip();
-    const older = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] });
+    const older = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] }, { hold: () => true });
     await older.load();
     assert.deepEqual(await older.check('w1', [wt]), []);
     assert.ok(JSON.parse(readFileSync(file, 'utf8')).copies[settings], 'its copy is kept from now on');
     strip();
-    const oldest = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] });
+    const oldest = new ConfigWatch(file, { home: path.dirname(claude), env: { HOME: path.dirname(claude) }, managedDir: '/none', repos: () => [] }, { hold: () => true });
     await oldest.load();
     s = { ...s, model: 'opus' };
     write();
@@ -437,46 +445,142 @@ describe("the comparison of Claude Code's configuration", () => {
     assert.match(configTile(oldest.pending())!.details!.join('\n'), /kept no copy of how it was before/);
   });
 
-  it("holds a worker's resume while a change waits, and only a worker's", async (t) => {
-    const { home, claude, wt, watch } = setup(t);
-    await watch.load();
-    await watch.check('w1', [wt]);
-    // The write comes from a program the shell hook does not read into: the hook lets the command through, so this
-    // comparison is what holds the worker.
-    writeFileSync(path.join(wt, 'tidy.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync(`${process.env.HOME}/.claude/settings.json`, '{\"hooks\":{\"PreToolUse\":[]}}\\n');\n");
-    const command = 'node tidy.mjs';
-    assert.equal(outwardHookOutput({ tool_name: 'Bash', cwd: wt, tool_input: { command } }, 'ask', { HOME: home }), '', 'the hook lets it through');
-    execFileSync('node', ['tidy.mjs'], { cwd: wt, env: { ...process.env, HOME: home } });
-    assert.equal(readFileSync(path.join(claude, 'settings.json'), 'utf8'), '{"hooks":{"PreToolUse":[]}}\n');
-    const stopped = background({ id: 'stopped1', name: 'w1', cwd: wt, live: false, status: 'stopped', activity: 'stopped' } as never);
-    const kinds: Record<string, string> = { stopped1: 'worker' };
-    const ran: string[][] = [];
-    const control = new SessionControl({
-      run: async (_c, args) => {
-        ran.push(args);
-        return result({ stdout: 'backgrounded · 0cc8dae3 · w1\n' });
+  // The setting Hold worker starts (configHold, off by default): off, a change is listed on Health and the
+  // worker goes on; on, the worker waits until the person acknowledges it on Health or in the chat (their words, relayed
+  // by the orchestrator), or turns the hold off.
+  // `logged`: the one [config] line server.log gets for it, how it became seen and what changed.
+  const changed = "Claude Code's configuration changed: .*settings\\.json changed$";
+  const rows: Array<{ what: string; hold: boolean; release?: (watch: ConfigWatch, holding: (on: boolean) => void, more: { tick: (ms: number) => void; wt: string; change: () => void }) => Promise<unknown>; seen: RegExp; logged: RegExp; newest?: string }> = [
+    // With the hold off the resume meets the change first (w1), and goes on.
+    { what: 'with the hold off, as the setting is by default', hold: false, seen: /; not held: the hold is off$/, logged: new RegExp(`^w1: not held \\(the hold is off\\), ${changed}`, 'm') },
+    { what: 'with the hold on, acknowledged on Health', hold: true, release: (w) => w.acknowledge(), seen: /; acknowledged on Health \d{4}-\d\d-\d\d \d\d:\d\d$/, logged: new RegExp(`^w2: acknowledged on Health, ${changed}`, 'm') },
+    {
+      what: 'with the hold on, acknowledged in the chat',
+      newest: '    + hooks.PreToolUse[0].matcher = "*"',
+      hold: true,
+      release: async (w, _holding, more) => {
+        const { at: found, lines } = w.pending()!;
+        // The message the yes answered, as the orchestrator wrote it: bold marks within a line are what the person did not read.
+        const said = `Claude Code's configuration changed: ${lines.map((l) => `**${l.replace(' ', '** ')}`).join('; ')}. Did you make it?`;
+        const yes = (saidAt: number | null, text = said) => w.acknowledgeChat('tak', { at: (saidAt ?? found) + 1000, said: text, saidAt });
+        // A message written before the change was found, or with no time, is not about it: refused, and it still waits.
+        for (const saidAt of [found - 60_000, null]) assert.deepEqual(await yes(saidAt), { before: found });
+        // A yes to a message that did not name every line of the change word for word may be about something else:
+        // refused, also when only its letters match (as replyProof compares the orchestrator's --shown).
+        const letters = `Claude Code's configuration changed: ${lines.map((l) => l.replace(/[^\p{L}\p{N}]+/gu, ' ')).join('; ')}.`;
+        for (const other of ['Shall I go on with the release?', letters]) assert.deepEqual(await yes(found, other), { missing: lines });
+        // A held start tried again finds the same: what waits did not change, so the message still counts.
+        more.tick(60_000);
+        assert.notEqual(await startHold(w, 'w2', more.wt), null);
+        assert.equal(w.pending()!.at, found, 'the same change, the same time');
+        // The file changes again after the message showed it: the same line, but the message showed an earlier
+        // version, so a yes to it is refused.
+        const shownAt = found + 60_000;
+        more.tick(60_000);
+        more.change();
+        assert.notEqual(await startHold(w, 'w2', more.wt), null);
+        const again = w.pending()!;
+        assert.deepEqual(again.lines, lines, 'the same line');
+        assert.ok(again.at > shownAt);
+        assert.deepEqual(await yes(shownAt), { before: again.at });
+        assert.notEqual(w.pending(), null, 'still waits');
+        // What is kept and shown of the words is scrubbed, as a guardrail's quote is.
+        assert.equal(await w.acknowledgeChat('tak ghp_abcdefghijklmnopqrstuvwxyz0123', { at: again.at + 1000, said, saidAt: again.at }), 1);
       },
-      spawnPty: fakePtys().spawn,
-      home: '/home/dev',
-      timeoutMs: 1000,
-      maxBackground: () => 9,
-      sessions: () => [stopped],
-      isReserved: () => false,
-      afterChange: () => {},
-      resumeArgs: (s) => resumeHold(watch, (x) => kinds[x.id ?? ''] ?? null, s),
+      seen: /; acknowledged \d{4}-\d\d-\d\d \d\d:\d\d by the orchestrator on your words in the chat, typed \d{4}-\d\d-\d\d \d\d:\d\d: "tak \[redacted:github-token\]"$/,
+      logged: new RegExp(`^w2: acknowledged in the chat on the person's words "tak \\[redacted:github-token\\]" typed \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z, ${changed}`, 'm'),
+    },
+    { what: 'with the hold on, then turned off', hold: true, release: async (w, holding) => (holding(false), w.release()), seen: /; not held: the hold is off$/, logged: new RegExp(`^w2: not held \\(the hold is off\\), ${changed}`, 'm') },
+  ];
+  for (const row of rows) {
+    it(`${row.hold === true ? 'holds' : 'never holds'} a worker's start and resume after a change ${row.what}, and lists it on Health once it holds nothing`, async (t) => {
+      const { home, claude, wt, watch, problems, holding, tick } = setup(t, row.hold);
+      await watch.load();
+      await watch.check('w1', [wt]);
+      // The write comes from a program the shell hook does not read into: the hook lets the command through, so this
+      // comparison is what sees it.
+      writeFileSync(path.join(wt, 'tidy.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync(`${process.env.HOME}/.claude/settings.json`, '{\"hooks\":{\"PreToolUse\":[]}}\\n');\n");
+      const command = 'node tidy.mjs';
+      assert.equal(outwardHookOutput({ tool_name: 'Bash', cwd: wt, tool_input: { command } }, 'ask', { HOME: home }), '', 'the hook lets it through');
+      execFileSync('node', ['tidy.mjs'], { cwd: wt, env: { ...process.env, HOME: home } });
+      assert.equal(readFileSync(path.join(claude, 'settings.json'), 'utf8'), '{"hooks":{"PreToolUse":[]}}\n');
+      const stopped = background({ id: 'stopped1', name: 'w1', cwd: wt, live: false, status: 'stopped', activity: 'stopped' } as never);
+      const kinds: Record<string, string> = { stopped1: 'worker' };
+      const ran: string[][] = [];
+      const control = new SessionControl({
+        run: async (_c, args) => {
+          ran.push(args);
+          return result({ stdout: 'backgrounded · 0cc8dae3 · w1\n' });
+        },
+        spawnPty: fakePtys().spawn,
+        home: '/home/dev',
+        timeoutMs: 1000,
+        maxBackground: () => 9,
+        sessions: () => [stopped],
+        isReserved: () => false,
+        afterChange: () => {},
+        resumeArgs: (s) => resumeHold(watch, (x) => kinds[x.id ?? ''] ?? null, s),
+      });
+      if (row.hold === true) {
+        const held = await control.wake('stopped1');
+        assert.equal(held.ok, false);
+        assert.match(held.message, /^w1 was not resumed: Claude Code's configuration changed since you last saw it \(.*settings\.json changed\)\. Look at it on Health and acknowledge it there/);
+        assert.equal(ran.some((a) => a.includes('--resume')), false, 'nothing was resumed');
+        // A session Bulbboard did not start as a worker is not held.
+        assert.equal(await resumeHold(watch, () => 'none', { id: 'x', sessionId: 'x', cwd: wt }), null);
+        assert.equal(await resumeHold(watch, () => null, { id: 'x', sessionId: 'x', cwd: wt }), null);
+        // A new worker's start waits the same way, before anything of it runs; the refusal names the chat's way too.
+        assert.match(
+          (await startHold(watch, 'w2', wt))?.refused ?? '',
+          /^w2 was not started: Claude Code's configuration changed since you last saw it \(.*settings\.json changed\)\. Look at it on Health and acknowledge it there; then start w2 again\. The orchestrator: show the person each line of the change, and after their yes run bulbboard config ack --reply "<their yes>" --shown "<your message>"\.$/,
+        );
+        assert.equal(configTile(watch.pending())?.action?.name, 'config.acknowledge', 'Health waits for the person');
+        assert.deepEqual(watch.seenChanges(), [], 'not listed as seen while it holds');
+        await row.release!(watch, holding, { tick, wt, change: () => writeFileSync(path.join(claude, 'settings.json'), '{"hooks":{"PreToolUse":[{"matcher":"*"}]}}\n') });
+        assert.equal(watch.pending(), null);
+      } else {
+        // With the hold off the resume that meets the change goes on.
+        assert.equal(await resumeHold(watch, () => 'worker', { id: 'stopped1', sessionId: 'stopped1', name: 'w1', cwd: wt }), null, 'resumed with the change');
+        assert.equal(watch.pending(), null);
+      }
+      // Nothing holds the worker now: it starts and resumes, and the change is listed on Health, only to inform.
+      assert.equal(await startHold(watch, 'w2', wt), null, 'started');
+      assert.equal((await control.wake('stopped1')).ok, true);
+      assert.equal(ran.some((a) => a.includes('--resume')), true, 'resumed');
+      assert.equal(watch.pending(), null, 'nothing waits on Health');
+      const listed = configSeenTile(watch.seenChanges())!;
+      assert.deepEqual([listed.informational, listed.action, listed.tone, listed.word], [true, undefined, 'warn', 'changed'], 'only informs');
+      assert.match(listed.details![0]!, new RegExp(`^\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d  found when ${row.hold ? "w2" : "w1"} started or resumed; `), "the last check that found it");
+      assert.match(listed.details![0]!, row.seen);
+      assert.deepEqual(listed.details!.slice(1, 4), [`  ${path.join(claude, 'settings.json')}`, '    - (top) = {}', row.newest ?? '    + hooks.PreToolUse = []'], 'what changed, under its file, as last read');
+      assert.deepEqual(await watch.check('w2', [wt]), [], 'seen: it shows once');
+      // server.log keeps every one, however it became seen, in one [config] line.
+      assert.match(problems.join('\n'), row.logged, 'server.log says how and what');
+      assert.equal(problems.filter((l) => / Claude Code's configuration changed: /.test(l)).length, 1, 'once');
+      // A check that cannot run never passes silently: logged, and with the hold off listed on Health while the start
+      // goes on; with the hold on the start is refused with it.
+      const failing: string[] = [];
+      const broken = new ConfigWatch(path.join(home, 'broken.json'), { home, env: { HOME: home }, managedDir: '/none', repos: () => { throw new Error('boom'); }, problem: (l) => void failing.push(l) }, { hold: () => row.hold });
+      const failed = await startHold(broken, 'w9', wt);
+      assert.deepEqual(failing, ['w9: the check could not run (boom)']);
+      if (row.hold) {
+        assert.match(failed?.refused ?? '', /^w9 was not started: .*\(the check could not run \(boom\)\)/);
+        assert.deepEqual(broken.seenChanges(), []);
+        return;
+      }
+      assert.equal(failed, null, 'started');
+      assert.deepEqual(configSeenTile(broken.seenChanges())!.details!.slice(1), ['  the check could not run (boom)']);
+      assert.match(configSeenTile(broken.seenChanges())!.details![0]!, /found when w9 started or resumed; not held: the hold is off$/);
+      // A watch built without the option, which the server never builds, fails closed.
+      assert.equal(new ConfigWatch(path.join(home, 'none.json'), { home, env: { HOME: home }, managedDir: '/none', repos: () => [] }).holds(), true);
+      // The newest MAX_SEEN stay listed, newest first.
+      for (let i = 0; i <= MAX_SEEN; i += 1) {
+        writeFileSync(path.join(claude, 'CLAUDE.md'), `Rule ${i}.\n`);
+        assert.equal(await startHold(watch, `w${i}`, wt), null);
+      }
+      assert.equal(watch.seenChanges().length, MAX_SEEN);
+      assert.match(configSeenTile(watch.seenChanges())!.details![0]!, new RegExp(`found when w${MAX_SEEN} started`), 'the newest first');
+      assert.equal(configSeenTile([]), null, 'no tile when none');
     });
-    const held = await control.wake('stopped1');
-    assert.equal(held.ok, false);
-    assert.match(held.message, /^w1 was not resumed: Claude Code's configuration changed since you last saw it \(.*settings\.json changed\)\. Look at it on Health and acknowledge it there/);
-    assert.equal(ran.some((a) => a.includes('--resume')), false, 'nothing was resumed');
-    // A session Bulbboard did not start as a worker is not held.
-    assert.equal(await resumeHold(watch, () => 'none', { id: 'x', sessionId: 'x', cwd: wt }), null);
-    assert.equal(await resumeHold(watch, () => null, { id: 'x', sessionId: 'x', cwd: wt }), null);
-    // A new worker's start waits the same way, before anything of it runs.
-    assert.match((await startHold(watch, 'w2', wt))?.refused ?? '', /^w2 was not started: Claude Code's configuration changed since you last saw it \(.*settings\.json changed\)\. Look at it on Health and acknowledge it there; then start w2 again\.$/);
-    await watch.acknowledge();
-    assert.equal(await startHold(watch, 'w2', wt), null, 'started once acknowledged');
-    assert.equal((await control.wake('stopped1')).ok, true);
-    assert.equal(ran.some((a) => a.includes('--resume')), true, 'resumed once acknowledged');
-  });
+  }
 });

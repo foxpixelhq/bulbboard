@@ -231,6 +231,18 @@ export const SETTINGS = {
     ],
     apply: 'now',
   },
+  configHold: {
+    kind: 'choice',
+    group: 'sessions',
+    label: "Hold worker starts after a change to Claude Code's configuration until I look",
+    help: 'Off, Health only lists the change; on, workers wait until you acknowledge it there or in the chat.',
+    default: 'off',
+    options: [
+      { value: 'off', label: 'Off: Health lists it' },
+      { value: 'on', label: 'On' },
+    ],
+    apply: 'now',
+  },
   handoffAt: {
     kind: 'number',
     group: 'orchestrator',

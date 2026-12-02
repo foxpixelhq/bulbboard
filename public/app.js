@@ -6813,6 +6813,8 @@ function guardrailDetail(l) {
     h('small', { class: 'guardrail-provenance' }, `${l.repo ? `${l.promoted ? 'Came from' : 'In'} ${l.repo}. ` : 'In every repo. '}${guardrailProvenance(l, ago(l.createdAt))} (${fullTime(l.createdAt)}) · ${l.id}`),
     // Active on the orchestrator's word alone (src/guardrails.ts autoActive): who and when, and Undo below.
     byOrchestrator ? h('small', {}, lamp('warn', 'small'), ' Added by the orchestrator, not approved by you, ', time(l.autoActivatedAt ?? l.createdAt), '.') : null,
+    // Approved by the person's own words in the chat, which the orchestrator relayed (src/guardrails.ts quote).
+    l.quote && !retired ? h('small', { class: 'guardrail-quote' }, 'Approved by your words in the chat, typed ', time(l.quoteAt ?? l.createdAt), `: “${l.quote}”`) : null,
     h('small', { class: 'guardrail-recurrence' }, `${recurrenceNote(l.recurred)} since it was written${l.recurred > 0 ? ': sessions keep proposing it, so the rule may need rewording.' : '.'}`),
     proposed && l.promoted ? h('small', {}, `Promoted to global by ${l.promotedBy ?? 'a session'}. Approving it puts it in every session, not only in ${l.repo}.`) : null,
     l.proposedGlobal && !l.promoted ? h('small', {}, `A session proposed it as global. It stays in ${l.repo} until you or the orchestrator make it global.`) : null,

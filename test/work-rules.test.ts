@@ -181,14 +181,16 @@ describe('orchestrator instructions: work rules', () => {
   it('keeps the guardrail rules in reference/guardrails.md and only the first step in CLAUDE.md', () => {
     const b = brief('pull-request');
     const text = flat(section(instructions(b), 'Guardrails, Roadmap and findings'));
-    assert.match(text, /propose it once: `bulbboard guardrail "<what went wrong>" --rule "<what to do instead>" \[--repo <repo>\]`\. One with --repo is active at once; Ada approves the rest on the page\./);
+    // What Ada says in the chat holds at once: the orchestrator records her words with the guardrail.
+    assert.match(text, /record it once: `bulbboard guardrail "<what went wrong>" --rule "<what to do instead>" \[--repo <repo>\] --quote "<their words>"`\. With their words it is active at once, global too; without, one with --repo is\./);
     assert.match(text, /`reference\/guardrails\.md`/, 'CLAUDE.md names the file where it applies');
     const guardrails = flat(references(b).find((r) => r.file === path.join('reference', 'guardrails.md'))?.text ?? '');
     assert.match(guardrails, /A guardrail with `--repo` reaches only the workers started in that repo; one without is global/);
     assert.match(guardrails, /at most 20/);
-    assert.match(guardrails, /A repo guardrail you add \(`--repo`\) is active at once, at most 3 per repo in 24 hours; Ada sees it on the Bulbboard page with who added it and when, and can undo it\. Past that number, a global one, and every worker's wait until Ada approves them on the page\./);
-    // Global is the person's, on the page: nothing tells the orchestrator it can promote.
-    assert.match(guardrails, /Only Ada makes a repo guardrail global, with Make global on the Bulbboard page\. You and any session ask with `--global`; the guardrail stays in its repo until Ada does\. `bulbboard guardrails demote <id>` takes a global one back to its repo\./);
+    assert.match(guardrails, /A guardrail from Ada's own words in this chat: add `--quote "<their whole sentences>"`, checked as a decision's quote; their words become the rule\. It is active at once, a global one too, and `--global` with it makes a repo one global; never ask Ada to approve it on the page\./);
+    assert.match(guardrails, /Without such words, a repo guardrail you add \(`--repo`\) is active at once, at most 3 per repo in 24 hours; Ada sees it on the Bulbboard page with who added it and when, and can undo it\. Past that number, a global one, and every worker's wait until Ada approves them on the page\./);
+    // Global is the person's, on the page or by their words: nothing tells the orchestrator it can promote on its own.
+    assert.match(guardrails, /Only Ada makes a repo guardrail global, with Make global on the Bulbboard page or with their words \(`--quote`\)\. Without them you and any session ask with `--global`; the guardrail stays in its repo until Ada does\. `bulbboard guardrails demote <id>` takes a global one back to its repo\./);
     assert.doesNotMatch(flat(references(b).map((r) => r.text).join('\n')), /promote/);
     assert.match(guardrails, /A similar proposal adds to "came back" on the guardrail that is there; reword that one/);
     assert.match(guardrails, /When the list is full, `bulbboard guardrails` names one to retire; retire it only after Ada agrees/);

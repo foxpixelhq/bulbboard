@@ -8,7 +8,7 @@ import { assertGuideSteps, assertMark, assertNavDots, assertNowLooks, assertThre
 import { cutLamps } from './lamp-clip-probe.ts';
 import { finishedGuide } from './states.ts';
 import { demoState } from '../../src/demo.ts';
-import { configPassedTile, configTile } from '../../src/configWatch.ts';
+import { configPassedTile, configSeenTile, configTile } from '../../src/configWatch.ts';
 import { lawSandboxTile } from '../../src/healthTile.ts';
 
 test.describe('the three looks on every surface', () => {
@@ -184,9 +184,15 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
     await app.demo.untweak();
     await app.demo.pollNow();
     // Tiles that only inform show in Health and light nothing: a folder in iCloud, a WSL note, a listed mod, a warning,
-    // a change Claude Code made by itself that held no worker.
+    // a change Claude Code made by itself that held no worker, and any other change that holds none now (the hold is off).
     const informs: Array<[string, (s: any, tile?: any) => void, string, unknown?]> = [
       ['Claude Code changed its own configuration', (s, tile) => (s.configPassed = tile), 'Claude Code changed its own configuration', configPassedTile([{ who: 'w1', at: 1, file: '/Users/ada/.claude/settings.json', lines: ['+ model = "b"'] }])],
+      [
+        'a change of the configuration that held no worker',
+        (s, tile) => (s.configSeen = tile),
+        "Changes to Claude Code's configuration",
+        configSeenTile([{ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], seen: { how: 'not-held' }, seenAt: 1 }]),
+      ],
       ['Bulbboard warns', (s) => (s.warnings = ['one thing looked wrong']), 'Bulbboard warns'],
       ['a repo folder macOS or iCloud may get in the way of', (s) => (s.checkup.folders = [{ path: '/Users/ada/Documents/app' }]), 'Repo folder'],
       ['WSL may stop while sessions run', (s) => (s.checkup.wsl = { idle: 'It may stop.', files: null }), 'WSL: idle shutdown'],

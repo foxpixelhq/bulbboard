@@ -365,10 +365,17 @@ under no session (above), which such a program, started outside every session, c
 active is a tier of its own (`src/actions/guardrails.ts`, `src/guardrails.ts`):
 
 - **Global** (no repo, or a repo guardrail promoted): it goes into every new session through the file
-  `~/.claude/CLAUDE.md` imports. Only you make one active, with a tap on the page: approving one, making a repo
+  `~/.claude/CLAUDE.md` imports. Only you make one active: with a tap on the page (approving one, making a repo
   guardrail global (`guardrails.promote`), restoring a retired one and Accept all are page-only, and Accept all
-  leaves the global ones to be approved one by one. A session, the orchestrator included, only asks for global
-  with `--global`, and a global guardrail the orchestrator adds waits for you too. The orchestrator may retire a guardrail, never bring
+  leaves the global ones to be approved one by one), or with your own words in the chat, which the orchestrator
+  relays (`bulbboard guardrail ... --quote`, with `--global` for a repo one). Those words are checked as a
+  decision's quote is: whole sentences of a message you typed into the orchestrator in the last 24 hours, not a
+  question, not text Bulbboard typed in, and not standing in a worker's or a reviewer's text. Your words become the
+  rule and its mistake reads "agreed with the person in the chat": the orchestrator's `--rule` and mistake are
+  dropped, so none of its own text reaches a session on your quote. When your words match a guardrail already there
+  (one a worker proposed, say), they replace its rule and mistake the same way before it goes active. The page shows
+  your words beside the guardrail, after the fact: what you agreed in the chat holds without a look on the page. Without them a session, the orchestrator included, only asks for global with `--global`,
+  and a global guardrail the orchestrator adds waits for you too; a worker's `--quote` is refused. The orchestrator may retire a guardrail, never bring
   one back: a restore from outside the page is refused, for every tier.
 - **A repo's, from the orchestrator**: active at once, in the fenced block every new worker of that repo gets
   after its brief, marked `[added by the orchestrator]` there, at most 3 per repo in 24 hours
@@ -930,9 +937,34 @@ back to the worker with the reason; you are not asked.
   so; an unchanged file only gets its copy. A mod only one worktree holds is gone for a session that reads that worktree, and not for
   one that does not; what the record kept for a worktree that no longer exists is dropped when it is saved. The very first reading is taken as seen;
   after workers have run, a `config-seen.json` that is missing or cannot be read counts as a change of everything
-  (so after the update that brings this, Health asks you once). A change shows on Health, with the changes in its
+  (with the hold on, Health asks you once). Everything below about holding, "holds" above included, applies only
+  with the setting Hold worker starts after a change to Claude Code's configuration until I look (Settings,
+  Sessions Bulbboard starts), which is **off by default**. Off, a change holds no worker: what is there now becomes
+  what you saw at once, `server.log` names it in a `[config]` line, and Health lists the last 10 since the server
+  started, newest first, on a quiet tile (Changes to Claude Code's configuration: no count, no lamp, no button) with
+  each one's time, the worker whose start or resume found it, how it became seen and What changed folded. **The
+  accepted risk of that default:** a program a worker runs that its hooks do not follow (a script, a test, a git
+  hook) can change what later sessions load, and the next workers start with it; you see it on Health afterwards,
+  not before. The worker's own tools still cannot write there (the hooks above), and every change still shows. A
+  check that could not run never passes silently: `server.log` names it in a `[config]` line and, with the hold
+  off, Health lists it on the same tile (with the hold on the start is refused with it). With
+  the hold on, a change shows on Health, with the changes in its
   tooltip and, folded under What changed, each file's lines gone and new (secrets hidden as above) or a folder's
-  files added, removed and changed, and no worker is started or resumed until you press I have seen it there (the page only); the start
+  files added, removed and changed, and no worker is started or resumed until you press I have seen it there, or the
+  orchestrator relays your yes from the chat (`bulbboard config ack --reply ... --shown ...`), checked as a decision's
+  reply is: `--shown` is whole sentences of the orchestrator's last message before your reply, that message as
+  Bulbboard finds it in the orchestrator's transcript names every line of the change word for word (looked for there,
+  not in `--shown`, which is matched on letters alone), that message was written after the change last changed (a
+  file that changes again after it shows the same line, so the message's own time is what tells), and your reply is a
+  plain yes and your first message after it. A worker, the CLI outside any session, a
+  reply that is not yours or not to a message that named the change, and one to a message from before the change, or
+  from before the file changed again, are refused, and nothing changes. **What a yes in the chat vouches for:** a line
+  names a file and whether it changed, was added or was removed, not what changed in it. Your yes vouches for those
+  files; what changed in each is on Health, under What changed, and the answer to `config ack` says so. An
+  orchestrator that describes a change as harmless can get a yes to that description; look at Health when it matters.
+  This applies only with the hold on. Every acknowledgement, on Health or in the chat (with your words, scrubbed of anything like a
+  secret, and when you typed them), and every change that was not held, is one `[config]` line in `server.log`.
+  Turning the setting off releases a change that waits. The start
   or resume is refused with the reason, to whoever asked for it. What you acknowledge is what Health showed, and a
   change made after that shows at the next check. Only workers are held: the orchestrator, reviews and your own
   sessions load such a change as Claude Code finds it. A change you made yourself (a setting in `/config`,

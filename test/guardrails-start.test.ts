@@ -79,10 +79,12 @@ else if (args[0] === 'agents') console.log('[]');
     await rm(home, { recursive: true, force: true });
   });
 
-  function act(name: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  /** An action from the CLI outside any session, or with `page` from the page (its Origin). */
+  function act(name: string, body: Record<string, unknown>, page = false): Promise<{ status: number; body: Record<string, unknown> }> {
+    const origin = page ? { origin: `http://127.0.0.1:${port}` } : {};
     return new Promise((resolve, reject) => {
       const req = request(
-        { host: '127.0.0.1', port, method: 'POST', path: `/api/actions/${name}`, headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' } },
+        { host: '127.0.0.1', port, method: 'POST', path: `/api/actions/${name}`, headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', ...origin } },
         (res) => {
           let data = '';
           res.setEncoding('utf8');
@@ -173,19 +175,61 @@ else if (args[0] === 'agents') console.log('[]');
     const want = [common, realpathSync(path.join(roots, 'other', '.git'))].sort();
     for (let tries = 0; tries < 100 && !(existsSync(knownFile) && readFileSync(knownFile, 'utf8').includes(want[1]!)); tries++) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(JSON.parse(readFileSync(knownFile, 'utf8')), want);
-    // A change of Claude Code's configuration since the person last saw it holds the next worker's start, before it
-    // runs, and the reason goes back to whoever started it; with the change undone, it starts.
+    // A change of Claude Code's configuration holds no worker by default: the start runs, and Health lists the change
+    // only to inform, with what changed in the file.
     const claudeSettings = path.join(home, '.claude', 'settings.json');
     mkdirSync(path.dirname(claudeSettings), { recursive: true });
     writeFileSync(claudeSettings, '{"hooks":{}}\n');
-    const before = starts().length;
-    const held = await act('sessions.start', { repo: 'app', name: 'guarded-2', prompt: 'Fix the total.' });
+    let before = starts().length;
+    const free = await act('sessions.start', { repo: 'app', name: 'guarded-2', prompt: 'Fix the total.' });
+    assert.equal(free.status, 200, JSON.stringify(free.body));
+    assert.equal(starts().length, before + 1, 'it ran');
+    let tiles = await configTiles();
+    assert.equal(tiles.change, null, 'nothing waits on Health');
+    assert.equal(tiles.seen?.informational, true);
+    assert.match(tiles.seen?.details?.[0] ?? '', /found when guarded-2 started or resumed; not held: the hold is off$/);
+    assert.ok(tiles.seen?.details?.includes(`  ${claudeSettings}`), JSON.stringify(tiles.seen?.details));
+
+    // With Hold worker starts on, a change holds the next worker's start, before it runs, and the reason goes back to
+    // whoever started it; once the person acknowledged it on Health, it starts.
+    assert.equal((await act('settings.update', { configHold: 'on' }, true)).status, 200);
+    writeFileSync(claudeSettings, '{"hooks":{"Stop":[]}}\n');
+    before = starts().length;
+    const held = await act('sessions.start', { repo: 'app', name: 'guarded-3', prompt: 'Fix the total.' });
     assert.equal(held.status, 403, JSON.stringify(held.body));
-    assert.match(String(held.body.message ?? held.body.error), /^guarded-2 was not started: Claude Code's configuration changed since you last saw it \(.*settings\.json was added\)/);
+    assert.match(String(held.body.message ?? held.body.error), /^guarded-3 was not started: Claude Code's configuration changed since you last saw it \(.*settings\.json changed\)/);
     assert.equal(starts().length, before, 'nothing was run');
+    assert.equal((await configTiles()).change?.action?.name, 'config.acknowledge');
+    assert.equal((await act('config.acknowledge', {}, true)).status, 200);
+    assert.equal((await act('sessions.start', { repo: 'app', name: 'guarded-3', prompt: 'Fix the total.' })).status, 200, 'started once acknowledged');
+    assert.match((await configTiles()).seen?.details?.[0] ?? '', /found when guarded-3 started or resumed; acknowledged on Health /);
+
+    // Turned off while a change waits: it holds nothing any more, and Health lists it as not held.
     rmSync(claudeSettings);
-    assert.equal((await act('sessions.start', { repo: 'app', name: 'guarded-3', prompt: 'Fix the total.' })).status, 200);
+    assert.equal((await act('sessions.start', { repo: 'app', name: 'guarded-4', prompt: 'Fix the total.' })).status, 403);
+    assert.equal((await act('settings.update', { configHold: 'off' }, true)).status, 200);
+    tiles = await configTiles();
+    assert.equal(tiles.change, null);
+    assert.match(tiles.seen?.details?.[0] ?? '', /found when guarded-4 started or resumed; not held: the hold is off$/);
+    assert.equal((await act('sessions.start', { repo: 'app', name: 'guarded-4', prompt: 'Fix the total.' })).status, 200);
   });
+
+  /** Health's tiles about Claude Code's configuration, as the page reads them from the state. */
+  function configTiles(): Promise<{ change: { action?: { name: string } } | null; seen: { informational?: boolean; details?: string[] } | null }> {
+    return new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, method: 'GET', path: '/api/state', headers: { authorization: `Bearer ${TOKEN}` } }, (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (data += chunk));
+        res.on('end', () => {
+          const state = JSON.parse(data) as { configChange: never; configSeen: never };
+          resolve({ change: state.configChange, seen: state.configSeen });
+        });
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
 
   it('starts a read-only task with the short brief, and refuses its edits outside tmp, commits, pushes and merges', async () => {
     const answer = await actWhenScanned('sessions.start', { repo: 'app', name: 'reader', prompt: 'Find where totals are summed.', readOnly: true });

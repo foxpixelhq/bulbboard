@@ -321,7 +321,8 @@ describe('a reply confirms a decision only when it is the person’s first messa
   const SHOWN = 'Porzucamy stary eksport z plikiem i idziemy tą drogą.';
   /** A text the orchestrator wrote on the screen. */
   const said = (text: string, extra: object = {}) => line({ type: 'assistant', timestamp: iso(NOW - 2 * HOUR), message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra });
-  const showing = said(`Moja rekomendacja jest prosta. **Porzucamy stary eksport** z plikiem i idziemy tą drogą.\n\nNapisz „tak”.`);
+  const SHOWING = `Moja rekomendacja jest prosta. **Porzucamy stary eksport** z plikiem i idziemy tą drogą.\n\nNapisz „tak”.`;
+  const showing = said(SHOWING);
   const check = (replyText: string | null, shown: string | null, transcripts: string[][], extra: { typedByBulbboard?: (folded: string) => boolean; ledgerUnreadable?: boolean } = {}) =>
     findShownReply(replyText, shown, transcripts.map(conversationOf), { now: NOW, ...extra });
 
@@ -374,7 +375,8 @@ describe('a reply confirms a decision only when it is the person’s first messa
       ['a long message', 'x'.repeat(MAX_REPLY_CHARS + 1), SHOWN, [[showing, typed('x'.repeat(MAX_REPLY_CHARS + 1))]], 'too-long'],
     ];
     for (const [what, replyText, shown, transcripts, want] of cases) {
-      assert.deepEqual(check(replyText, shown, transcripts), typeof want === 'number' ? { found: true, at: want } : { found: false, why: want }, what);
+      const got = check(replyText, shown, transcripts);
+      assert.deepEqual(got.found ? { found: true, at: got.at } : got, typeof want === 'number' ? { found: true, at: want } : { found: false, why: want }, what);
     }
   });
 
@@ -395,19 +397,19 @@ describe('a reply confirms a decision only when it is the person’s first messa
       const options = { now: NOW };
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine, other, old, path.join(dir, 'gone.jsonl')], options), { found: false, why: 'not-found' });
       await writeFile(mine, `${showing}\n${typed('tak')}\n`);
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR });
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR }, 'with the message it answered, as written');
       assert.deepEqual(await shownReplyInTranscripts('tak, ale', SHOWN, [mine], options), { found: false, why: 'condition' }, 'refused before any file is read');
       // Read as it streams: tool calls between are dropped, and only the last text before the reply counts.
       const toolCall = line({ type: 'assistant', timestamp: iso(NOW - 2 * HOUR), message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } });
       await writeFile(mine, `${said('Najpierw coś innego.')}\n${toolCall}\n${showing}\n${toolCall}\n${typed('tak')}\n`);
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR });
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR }, 'with the message it answered, as written');
       await writeFile(mine, `${showing}\n${toolCall}\n${said('Najpierw coś innego.')}\n${typed('tak')}\n`);
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: false, why: 'not-shown' });
       // Words shown that also stand in a worker's text never confirm: they become the decision.
       await writeFile(mine, `${showing}\n${typed('tak')}\n`);
       const workerText = () => [`Raport: **Porzucamy stary eksport** z plikiem i idziemy tą drogą!`];
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText }), { found: false, why: 'worker-text' });
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText: () => ['Inny raport.'] }), { found: true, at: NOW - HOUR });
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText: () => ['Inny raport.'] }), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

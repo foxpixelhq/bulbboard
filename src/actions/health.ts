@@ -5,6 +5,7 @@ import { FOLDER_ADVICE, NO_FULL_DISK_ACCESS, folderKind, folderRisk, riskNote } 
 import type { Action } from '../server.ts';
 import { type ActionContext, helpers } from './context.ts';
 import { refuse, respond } from './respond.ts';
+import { personWords } from './decisions.ts';
 import { wslLines } from '../wsl.ts';
 import { modsLines } from '../mods.ts';
 
@@ -18,19 +19,53 @@ export const ISOLATION_HINT =
 
 export function healthActions(ctx: ActionContext): Record<string, Action> {
   const { control, folderAccess, sessions, pollers, home, nameOf } = ctx;
-  const { Operator } = helpers(ctx);
+  const { Operator, taskAuthor, notYet } = helpers(ctx);
   const tilde = (p: string) => (p.startsWith(`${home}/`) ? `~/${p.slice(home.length + 1)}` : p);
   return {
     /**
-     * Health's I have seen it: what Claude Code loads now becomes what the person saw (src/configWatch.ts), and held
-     * workers may be resumed again. The page only: a session must not acknowledge a change for the person.
+     * Health's I have seen it, or the person's yes in the chat: what Claude Code loads now becomes what the person saw
+     * (src/configWatch.ts), and held workers may be resumed again. From the page; or from the orchestrator with the
+     * person's yes to its message that showed the change (`bulbboard config ack --reply ... --shown ...`), checked as a
+     * decision's reply is (personWords, replyProof): `--shown` is whole sentences of the orchestrator's last message
+     * before the person's reply, which is a plain yes and their first message after it; that message, written after the
+     * change last changed, names every line of it word for word (ConfigWatch.acknowledgeChat). A line names a file and
+     * whether it changed, was added or was removed, not what changed in it: the yes vouches for the files, and what
+     * changed in them is on Health; the answer says so. A worker, or the CLI outside any session, never acknowledges a
+     * change for the person.
      */
     'config.acknowledge': {
-      pageOnly: "acknowledge a change of Claude Code's configuration",
-      run: async () => {
+      run: async (body, caller) => {
         if (!ctx.configWatch) return refuse('invalid', "Bulbboard does not watch Claude Code's configuration here.");
-        const lines = await ctx.configWatch.acknowledge();
-        return respond({ ok: true, message: lines > 0 ? `Seen: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.` : 'Nothing was waiting; what is there now counts as seen.' });
+        const seen = (lines: number, how: string, after = '') =>
+          respond({ ok: true, message: lines > 0 ? `Seen${how}: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.${after}` : 'Nothing was waiting; what is there now counts as seen.' });
+        if (caller.fromPage) return seen(await ctx.configWatch.acknowledge({ how: 'page' }), '');
+        const by = taskAuthor(caller);
+        if (!by) return notYet(caller);
+        const { replyProof, whyNot, you } = personWords(ctx);
+        if (by.kind !== 'orchestrator') {
+          return refuse('forbidden', `Only ${you()} acknowledges a change of Claude Code's configuration: on Health, or by their yes in the chat, which the orchestrator relays. A worker never does.`);
+        }
+        const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+        const [reply, shown] = [text(body.reply), text(body.shown)];
+        const wait = `Nothing changed: workers still wait until ${you()} acknowledges it on Health or says yes in the chat.`;
+        if (reply === '' || shown === '') {
+          return refuse('invalid', `Not acknowledged: show ${you()} each line of the change, then give their reply with --reply and your message that showed it with --shown. ${wait}`);
+        }
+        const found = await replyProof(reply, shown);
+        if (!found.found) return refuse('invalid', `Not acknowledged: ${whyNot(found.why, true)}. ${wait}`);
+        const utc = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+        // The yes is about this change only when typed after it was found, to a message that named every line of it,
+        // looked for in the message Bulbboard found (ConfigWatch.acknowledgeChat), never in --shown.
+        const acked = await ctx.configWatch.acknowledgeChat(reply, found);
+        if (typeof acked !== 'number') {
+          const why =
+            'before' in acked
+              ? `the message ${you()} answered ${found.saidAt === null ? 'has no time in your transcript' : `was written at ${utc(found.saidAt)}`}, and the change last changed at ${utc(acked.before)}, so it may show an earlier version; show ${you()} the change again and relay their yes to that`
+              : `your message that ${you()} answered does not name ${acked.missing.length === 1 ? 'this line' : 'these lines'} of the change word for word, so the yes may be about something else: ${acked.missing.join('; ')}`;
+          return refuse('invalid', `Not acknowledged: ${why}. ${wait}`);
+        }
+        // Their yes vouches for the files the message named, not for what changed in them: that is on Health.
+        return seen(acked, ` on ${you()}'s yes typed at ${utc(found.at)} (Health lists it with it)`, ` Their yes vouches for the files your message named; what changed in each is on Health, under What changed.`);
       },
     },
     /** Opens System Settings at Files and Folders, the one fixed pane; never at Full Disk Access (NO_FULL_DISK_ACCESS). */

@@ -216,11 +216,14 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
   }
   // A session sent a person-only request as the page and was refused: the server words it (src/personOnly.ts).
   if (state.personOnly) tiles.push({ tone: state.personOnly.tone, title: state.personOnly.title, text: state.personOnly.cause, docs: 'refused-requests', tip: state.personOnly.fix ?? undefined });
-  // Claude Code's configuration changed since the person last saw it: workers wait for the button (src/configWatch.ts),
-  // and what changed in each file is folded under the tile.
+  // Claude Code's configuration changed since the person last saw it and the hold is on: workers wait for the button
+  // or the person's words in the chat (src/configWatch.ts), and what changed in each file is folded under the tile.
   if (state.configChange) tiles.push({ tone: state.configChange.tone, title: state.configChange.title, text: state.configChange.cause, tip: state.configChange.fix ?? undefined, action: state.configChange.action, word: state.configChange.word, details: state.configChange.details });
   // The changes Claude Code made by itself that held no worker: a quiet tile under it, counted nowhere.
-  if (state.configPassed) tiles.push({ tone: state.configPassed.tone, title: state.configPassed.title, text: state.configPassed.cause, tip: state.configPassed.fix ?? undefined, word: state.configPassed.word, details: state.configPassed.details, informational: state.configPassed.informational });
+  // The newest changes of any other kind that hold no worker now (not held, or acknowledged): the same quiet tile.
+  for (const quiet of [state.configPassed, state.configSeen]) {
+    if (quiet) tiles.push({ tone: quiet.tone, title: quiet.title, text: quiet.cause, tip: quiet.fix ?? undefined, word: quiet.word, details: quiet.details, informational: quiet.informational });
+  }
   // The Bulbboard Mac app runs and macOS denied its notifications: the server words it (src/healthTile.ts appNotificationsTile).
   if (state.appNotifications) {
     const n = state.appNotifications;

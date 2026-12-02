@@ -29,6 +29,8 @@ export function settingActions(ctx: ActionContext): Record<string, Action> {
         if (changed('roots') || changed('scanDepth')) void pollers.repos.refresh();
         if (changed('findingsDir')) void pollers.findings.refresh();
         if (changed('keepAwake')) updateAwake();
+        // The hold turned off: a change that waits on Health holds nothing any more (src/configWatch.ts release).
+        if (changed('configHold') && after.configHold === 'off') await ctx.configWatch?.release();
         // Push and open pull requests without asking needs gh logged in to github.com: turned on, it says so when it is not.
         const gh = changed('pushBranch') && after.pushBranch === 'on' ? await ctx.ghReady?.() : null;
         await prepareWorkspace(paths.orchestrator, brief());

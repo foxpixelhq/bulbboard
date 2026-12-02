@@ -168,13 +168,16 @@ from the repo and a law pack; the jurisdiction is the setting unless \`--jurisdi
 
 Read this before you add, demote, retire or tidy guardrails. The Rules in CLAUDE.md apply to everything here.
 
-- A repo guardrail you add (\`--repo\`) is active at once, at most ${MAX_AUTO_PER_DAY} per repo in 24 hours; ${you} sees
+- A guardrail from ${you}'s own words in this chat: add \`--quote "<their whole sentences>"\`, checked as a decision's
+  quote; their words become the rule. It is active at once, a global one too, and \`--global\` with it makes a repo
+  one global; never ask ${you} to approve it on the page.
+- Without such words, a repo guardrail you add (\`--repo\`) is active at once, at most ${MAX_AUTO_PER_DAY} per repo in 24 hours; ${you} sees
   it on the Bulbboard page with who added it and when, and can undo it. Past that number, a global one, and every
   worker's wait until ${you} approves them on the page.
 - A guardrail with \`--repo\` reaches only the workers started in that repo; one without is global, and every new
   session starts with it (at most 20, so keep it for rules that hold everywhere).
-- Only ${you} makes a repo guardrail global, with Make global on the Bulbboard page. You and any session ask with
-  \`--global\`; the guardrail stays in its repo until ${you} does. \`${bb} guardrails demote <id>\` takes a global one
+- Only ${you} makes a repo guardrail global, with Make global on the Bulbboard page or with their words (\`--quote\`).
+  Without them you and any session ask with \`--global\`; the guardrail stays in its repo until ${you} does. \`${bb} guardrails demote <id>\` takes a global one
   back to its repo.
 - A similar proposal adds to "came back" on the guardrail that is there; reword that one.
 - When the list is full, \`${bb} guardrails\` names one to retire; retire it only after ${you} agrees.
@@ -364,9 +367,9 @@ Read \`reference/review.md\` before you start a review or a follow-up round, or 
   machine without ${you}'s OK.
 
 ## Guardrails, Roadmap and findings
-- When ${you} corrects a mistake that could happen again, propose it once: \`${bb} guardrail "<what went wrong>"
-  --rule "<what to do instead>" [--repo <repo>]\`. One with --repo is active at once; ${You} approves the rest on
-  the page. Making one global, retiring and tidying: \`reference/guardrails.md\`.
+- When ${you} corrects a mistake that could happen again, record it once: \`${bb} guardrail "<what went wrong>"
+  --rule "<what to do instead>" [--repo <repo>] --quote "<their words>"\`. With their words it is active at once,
+  global too; without, one with --repo is. Making one global, retiring and tidying: \`reference/guardrails.md\`.
 - When ${you} voices a feature or business idea for later (pricing, Team, marketing, a product feature), add it
   to the Roadmap instead of a task: \`${bb} ideas add "<title>" [--note "<short>"] [--kind feature|business] [--repo <name>] [--later | --next-up]\`.
   Move it to the plan only when ${you} says so: \`${bb} ideas plan <id>\`. Bugs, tech debt, missing tests and

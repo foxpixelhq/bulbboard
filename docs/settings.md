@@ -345,6 +345,16 @@ It needs the GitHub CLI: `gh` installed, on Bulbboard's `PATH` and on the worker
 fix it; Health says the same while the setting is on ([GitHub CLI](health.md#github-cli)), and push-branch
 refuses with the same words before any push.
 
+### Hold worker starts after a change to Claude Code's configuration until I look
+
+Off (the default), a change to what Claude Code loads (settings, hooks, permissions, plugins, marketplaces, mods,
+`CLAUDE.md`, skills) holds no worker: Health lists it on a quiet tile with what changed in each file, and workers
+start, wake and resume as before. On, no worker starts, wakes or resumes after such a change until you press I
+have seen it on Health, or say yes in the chat to the orchestrator's message that named each line of it: it relays
+your yes with `bulbboard config ack --reply --shown`, checked as a decision's reply is. Turning it off releases a change that waits. It applies at
+once. What the default leaves open is in
+[the security model](security-model.md#branches-and-claude-codes-configuration).
+
 ### Hand off at
 
 The orchestrator reads its whole context on every reply. Once its context passes this, Bulbboard asks it

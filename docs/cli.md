@@ -29,8 +29,18 @@ bulbboard waiting-on --clear               remove that mark
 bulbboard hold <what> [--for 90m] | --clear  the same as waiting-on: put this session on hold, or take it off
 bulbboard handoff --ready <summary>        the orchestrator only, after writing its state: a fresh one
                                              takes over, then this session stops
-bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global]   R is a scanned repo (its name or folder name); any other
-                                             name is refused with the closest known ones, instead of saved for nobody
+bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global] [--quote <your words>]   R is a scanned repo (its name or
+                                             folder name); any other name is refused with the closest known ones, instead
+                                             of saved for nobody. The orchestrator's --quote, your whole typed sentences
+                                             checked as a decision's quote, becomes its rule (its mistake reads "agreed
+                                             with the person in the chat"; none of the orchestrator's text is kept) and
+                                             makes it active at once, global too, and --global with it makes a repo one
+                                             global; a worker's --quote is refused
+bulbboard config ack --reply <your yes> --shown <its words>   the orchestrator only, while Hold worker starts after a
+                                             change to Claude Code's configuration is on: your plain yes to its message
+                                             that named each line of the change acknowledges it, as I have seen it on
+                                             Health does (checked as a decision's reply, typed after the change was found;
+                                             refused otherwise, and nothing changes)
 bulbboard guardrails [retire|demote <id>]   the active guardrails with their tier, or retire one, or take a global
                                              repo guardrail back to its repo (demote); only you make one global, on the page
 bulbboard findings status <file> <new|proposed|accepted|done|dropped>   move a finding of the findings folder to a status;
@@ -338,17 +348,18 @@ same command.
 | Add, move, plan (Move to plan) or drop a Roadmap idea | yes | the orchestrator only; a worker (or the CLI outside a session) is refused and pointed to the findings inbox |
 | Start an independent review | yes | yes, unless new work is paused |
 | Mark a review as read | yes | no |
-| Add a guardrail | yes, active at once | proposes it; it reaches sessions after you approve it. The orchestrator's for one repo is active at once in that repo, at most 3 per repo in 24 hours, with Undo on the page |
+| Add a guardrail | yes, active at once | proposes it; it reaches sessions after you approve it. The orchestrator's with your words from the chat (`--quote`) is active at once, global too; without them, its one for a repo is active at once in that repo, at most 3 per repo in 24 hours, with Undo on the page |
 | Approve a guardrail, or undo one the orchestrator made active | yes | no |
 | Retire a guardrail | yes | the orchestrator only |
 | Restore a retired guardrail | yes | no |
-| Make a repo guardrail global | yes | no; a session, the orchestrator included, asks with `--global` |
+| Make a repo guardrail global | yes | the orchestrator with your words from the chat (`--global --quote`); any other session asks with `--global` |
 | Take a global repo guardrail back to its repo | yes | the orchestrator only |
 | Record or retire a decision (`decision`, `decisions retire`) | yes | the orchestrator only; a worker, or the CLI outside any session, is refused |
 | Correct a decision's text | yes | no |
 | Pin or unpin a decision, Retire all unpinned, Undo it | yes | no |
 | Read the anchor (`anchor`) | no | the orchestrator only: a worker is refused, and so is a call that names no session |
 | Confirm a decision the orchestrator wrote | yes | no |
+| Acknowledge a change of Claude Code's configuration that holds workers (Hold worker starts on) | yes, I have seen it on Health | the orchestrator with your yes in the chat to its message that named the change (`config ack --reply --shown`); a worker never |
 | Change settings, stop all, resume after a pause, open terminals, take over a session from another terminal | yes | no |
 | Remove a session, confirm the first session cleanup, hide or show a repo | yes | no |
 | Open System Settings at Files and Folders, Try again after macOS blocked a folder | yes | no |
