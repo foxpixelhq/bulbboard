@@ -16,6 +16,7 @@ import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
 import { assertShownViews, openPage, openSettings, openSettingsSection } from './global.ts';
 import { stateOf, storeOf } from './server.ts';
 import { type DemoState, demoState } from '../../src/demo.ts';
+import { NO_TOOLS } from '../../src/macApp.ts';
 
 const item = (extra: Record<string, unknown>) => ({
   id: 'login', step: 'start', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.',
@@ -293,10 +294,11 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(page.locator('#guide-body')).not.toContainText('npm run setup');
     expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === false), 'a browser asks for the app’s item').toBe(true);
 
-    // A Mac without the Command Line Tools (state.macApp, src/macApp.ts): the notice says how to get them, in place of how to build.
-    const NO_TOOLS = 'The Xcode Command Line Tools are not installed, so the Bulbboard app cannot be built. Install the command line tools (xcode-select --install), then run `bulbboard` again.';
+    // A Mac without the Command Line Tools: the state's macApp as the server gives it (src/macApp.ts AppWatch), and the
+    // notice says how to get them (xcode-select --install, then bulbboard again) in place of how to build.
     const noTools = withSetup();
-    (noTools as unknown as { macApp: unknown }).macApp = { installed: false, problem: NO_TOOLS };
+    noTools.macApp = { installed: false, problem: NO_TOOLS };
+    expect(NO_TOOLS).toContain('xcode-select --install');
     app.demo.useState(noTools);
     await guide.open();
     await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: `Skipped: ${NO_TOOLS}` } : i)));
