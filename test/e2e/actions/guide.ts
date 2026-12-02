@@ -20,10 +20,10 @@ export const guideActions = (app: App) => {
       await expect(page.getByRole('button', { name: /^1\./ })).toBeVisible();
     },
 
-    /** The guide's plan answers `items` (as the server's setup.plan does), and the Connect to Claude Code step is opened. */
-    async openConnectStep(items: unknown[]) {
+    /** The guide's plan answers `items` (as the server's setup.plan does), and the step `label` that lists them is opened. */
+    async openPlanStep(label: string, items: unknown[]) {
       await app.demo.reply('setup.plan', { ok: true, body: { ok: true, message: 'Planned.', items } });
-      await page.getByRole('button', { name: /Connect to Claude Code/ }).click();
+      await page.locator('#guide-steps').getByRole('button', { name: new RegExp(label) }).click();
       await expect(plan.locator('li').first()).toBeVisible();
     },
 

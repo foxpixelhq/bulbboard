@@ -10,6 +10,7 @@ import type { BriefingDeps } from '../briefing.ts';
 import type { DecisionStore } from '../decisions.ts';
 import type { FindingsResult } from '../findings.ts';
 import type { GuideFile } from '../guide.ts';
+import type { ForeignFindings } from '../install.ts';
 import type { Handoff } from '../handoff.ts';
 import type { WorkerAsks } from '../workerAsks.ts';
 import { ORCHESTRATOR_NAME } from '../orchestrator.ts';
@@ -155,6 +156,8 @@ export interface ActionContext {
   guideAuto: () => boolean;
   /** The setup guide was finished or skipped, or the tour was closed (the state's guide). */
   setGuide: (guide: GuideFile) => void;
+  /** The guide's adopt/own question while it is open (src/install.ts findingsOffer), else null. */
+  findingsOffer: () => ForeignFindings | null;
   /** Calls for you no longer says tabs.json could not be read. */
   dismissTabRecovery: () => void;
   /** "Resume anyway": new work goes on until this reset time. */

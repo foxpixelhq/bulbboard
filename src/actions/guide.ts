@@ -3,9 +3,12 @@
 import { access, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readGuide, writeGuide } from '../guide.ts';
-import { REPO_FOLDERS, type StepId, installContext, planInstall, planRemove } from '../install.ts';
+import { pickFolder } from '../folderPicker.ts';
+import { REPO_FOLDERS, type StepId, installContext, ownFindingsDir, planInstall, planRemove } from '../install.ts';
 import { FOLDER_ADVICE, folderKind, proposeRoots, readFolderRisks, riskNote } from '../macAccess.ts';
-import { expandHome } from '../paths.ts';
+import { appBundle, builtFrom } from '../macApp.ts';
+import { prepareWorkspace } from '../orchestrator.ts';
+import { DEFAULT_FINDINGS_DIR, expandHome } from '../paths.ts';
 import type { Action } from '../server.ts';
 import { findRepos } from '../sources/repos.ts';
 import { TIMING } from '../timing.ts';
@@ -15,43 +18,70 @@ import { CLI } from '../brand.ts';
 
 const exists = (file: string) => access(file).then(() => true, () => false);
 
-/** What the setup guide's "Connect" step offers, each made of npm run setup's steps. */
-const SETUP_ITEMS: Array<{ id: string; label: string; why: string; steps: StepId[] }> = [
-  { id: 'statusline', label: 'Plan usage and the pause', why: 'Bulbboard’s status line writes usage readings.', steps: ['statusline'] },
-  { id: 'guardrails', label: 'Guardrails in every new session', why: 'CLAUDE.md imports the guardrails you approved.', steps: ['guardrails'] },
-  { id: 'skill', label: 'Findings', why: 'Sessions park what they notice outside their task instead of fixing it there.', steps: ['skill', 'claude-md'] },
-  { id: 'council', label: 'Council review and analysis', why: 'Every session can ask a council of reviewers to review finished work or analyse a plan first.', steps: ['council-skills'] },
-  { id: 'login', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.', steps: ['runtime', 'login'] },
-  { id: 'cli', label: `The ${CLI} command`, why: `${CLI} sessions, wait, read… in your own terminal.`, steps: ['cli'] },
+/**
+ * The setup guide's change lists, each item made of `bulbboard setup`'s steps: `step` is the guide step that holds
+ * it (connect: Claude Code's own files; start: how Bulbboard starts, the Mac app and the login item).
+ */
+const SETUP_ITEMS: Array<{ id: string; step: 'connect' | 'start'; label: string; why: string; steps: StepId[] }> = [
+  { id: 'statusline', step: 'connect', label: 'Plan usage and the pause', why: 'Bulbboard’s status line writes usage readings.', steps: ['statusline'] },
+  { id: 'guardrails', step: 'connect', label: 'Guardrails in every new session', why: 'CLAUDE.md imports the guardrails you approved.', steps: ['guardrails'] },
+  { id: 'skill', step: 'connect', label: 'Findings', why: 'Sessions park what they notice outside their task instead of fixing it there.', steps: ['skill', 'claude-md'] },
+  { id: 'council', step: 'connect', label: 'Council review and analysis', why: 'Every session can ask a council of reviewers to review finished work or analyse a plan first.', steps: ['council-skills'] },
+  { id: 'cli', step: 'connect', label: `The ${CLI} command`, why: `${CLI} sessions, wait, read… in your own terminal.`, steps: ['cli'] },
+  { id: 'trust', step: 'connect', label: 'Trust for Bulbboard’s own folders', why: 'The orchestrator and reviews start in them without Claude Code’s trust question.', steps: ['trust'] },
+  { id: 'app', step: 'start', label: 'The Mac app', why: 'A window with the page and a lamp on the menu bar, so no browser tab is needed.', steps: ['runtime', 'app'] },
+  { id: 'login', step: 'start', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.', steps: ['runtime', 'login'] },
 ];
 
 export function guideActions(ctx: ActionContext): Record<string, Action> {
   const { settings, paths, home, projectRoot, run, pollers, platform } = ctx;
 
-  async function setupPlan() {
+  /** The items as `bulbboard setup` would make them now. `inApp`: the page runs in the Mac app, which needs no item for itself. */
+  async function setupPlan(inApp = false) {
     // The platform layer decides what start at login is here (LaunchAgent, systemd unit, or nothing).
     const machine = { ...(await installContext(projectRoot)), home, platform };
-    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true });
+    const withApp = platform.os === 'darwin' && !inApp;
+    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true, app: withApp });
     const remove = await planRemove(machine);
-    return SETUP_ITEMS.map((item) => {
-      // The runtime step is planned either way (the Mac app uses it), but it is not this item's job where
-      // there is no login item to start with it.
-      const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : null;
-      const todo = unavailable ? [] : install.filter((s) => item.steps.includes(s.id));
+    // runtime.json serves both the Mac app and the login item: one item's undo leaves it while the other still needs it.
+    const appBuilt = platform.os === 'darwin' && (await builtFrom(appBundle(home))) !== null;
+    const loginOn = remove.some((s) => s.id === 'login');
+    const keepsRuntime = (id: string) => (id === 'login' && appBuilt) || (id === 'app' && loginOn);
+    return SETUP_ITEMS.filter((item) => item.id !== 'app' || withApp).map((item) => {
+      const todo = install.filter((s) => item.steps.includes(s.id));
+      const undo = remove.filter((s) => item.steps.includes(s.id) && s.apply && !(s.id === 'runtime' && keepsRuntime(item.id)));
+      // The runtime step is planned either way, but it is not this item's job where there is no login item to start
+      // with it; an app that cannot be built here says why (no Swift compiler, a run through npx) in its place.
+      const appReason = item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply) ? (todo.find((s) => s.id === 'app')?.detail ?? null) : null;
+      const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : appReason;
+      const steps = unavailable ? [] : todo;
       return {
         id: item.id,
+        step: item.step,
         label: item.label,
         why: item.why,
-        detail: todo.map((s) => s.detail).join(' '),
+        detail: steps.map((s) => s.detail).join(' '),
         /** Why this item cannot be set up on this system (the platform's own words), else null. */
         unavailable,
-        canApply: todo.some((s) => s.apply),
-        canUndo: remove.some((s) => item.steps.includes(s.id) && s.apply),
-        todo,
-        undo: remove.filter((s) => item.steps.includes(s.id) && s.apply),
+        canApply: steps.some((s) => s.apply),
+        canUndo: undo.length > 0,
+        /** What Undo would do, shown before it is pressed. */
+        undoDetail: undo.map((s) => s.detail).join(' '),
+        todo: steps,
+        undo,
       };
     });
   }
+
+  /** The repos a folder holds and what its place means (iCloud, Desktop…), as Add folder shows them. */
+  async function countFolder(dir: string) {
+    const repos = (await findRepos([dir], settings.get('scanDepth'))).length;
+    const [risk] = await readFolderRisks([dir], home, (command, args) => run(command, args, { timeoutMs: TIMING.timeout.gitMs }));
+    return { path: dir, repos, risk: folderKind(risk!) === 'plain' ? null : riskNote(risk!) };
+  }
+
+  /** One folder window at a time: a second click while it is open is told so. */
+  let picking = false;
 
   return {
     'guide.finish': {
@@ -99,15 +129,59 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
         if (!(raw.startsWith('/') || raw === '~' || raw.startsWith('~/')) || raw.length > 400) return refuse('invalid', 'A folder starts with / or ~/.');
         const dir = expandHome(raw);
         if (!(await exists(dir))) return refuse('not-found', 'No such folder.');
-        const repos = (await findRepos([dir], settings.get('scanDepth'))).length;
-        const [risk] = await readFolderRisks([dir], home, (command, args) => run(command, args, { timeoutMs: TIMING.timeout.gitMs }));
-        return respond({ ok: true, message: `${repos} repos.`, data: { path: dir, repos, risk: folderKind(risk!) === 'plain' ? null : riskNote(risk!) } });
+        const found = await countFolder(dir);
+        return respond({ ok: true, message: `${found.repos} repos.`, data: found });
+      },
+    },
+    /**
+     * Add folder in a browser: macOS's folder window, opened by the server on the same Mac (src/folderPicker.ts).
+     * `outcome` is chosen (with the folder's repos, as guide.count answers), cancelled or blocked (with the reason):
+     * the page then offers the typed path. Reads folder names only, as guide.count does.
+     */
+    'folders.choose': {
+      pageOnly: 'open the folder window',
+      run: async () => {
+        if (picking) return refuse('busy', 'The folder window is open already.');
+        picking = true;
+        try {
+          const pick = await pickFolder(platform.os, run);
+          if (pick.kind === 'cancelled') return respond({ ok: true, message: 'No folder chosen.', data: { outcome: 'cancelled' } });
+          if (pick.kind === 'blocked') return respond({ ok: true, message: `${pick.reason} Type the path instead.`, data: { outcome: 'blocked' } });
+          const found = await countFolder(pick.path);
+          return respond({ ok: true, message: `${found.repos} repos.`, data: { outcome: 'chosen', ...found } });
+        } finally {
+          picking = false;
+        }
+      },
+    },
+    /**
+     * The guide's adopt/own answer for findings another tool left in ~/.claude/findings: own saves a folder of
+     * Bulbboard's own as the Findings folder, adopt the default one, so the Inbox shows its files. Only while asked.
+     */
+    'guide.findings': {
+      pageOnly: 'choose the findings folder',
+      run: async (body) => {
+        const choice = body.choice;
+        if (choice !== 'adopt' && choice !== 'own') return refuse('invalid', 'Expected {"choice": "adopt"} or {"choice": "own"}.');
+        const offer = ctx.findingsOffer();
+        if (!offer) return refuse('not-found', 'There is no findings folder to choose about.');
+        const findingsDir = choice === 'own' ? ownFindingsDir(home, process.env) : DEFAULT_FINDINGS_DIR;
+        const saved = await settings.update({ findingsDir });
+        if (!saved.ok) return refuse(saved.code === 'locked' ? 'forbidden' : 'invalid', saved.message);
+        ctx.setGuide(await writeGuide(paths.guide, { findings: choice }));
+        await appendFile(paths.changes, `${new Date().toISOString()} findings ${choice}: the Findings folder is ${findingsDir}\n`, { mode: 0o600 });
+        void pollers.findings.refresh();
+        await prepareWorkspace(paths.orchestrator, ctx.brief());
+        return respond({
+          ok: true,
+          message: choice === 'adopt' ? `Adopted: the Inbox shows the findings in ${offer.dir}.` : `Bulbboard keeps its findings in ${findingsDir} and leaves ${offer.dir} alone.`,
+        });
       },
     },
     'setup.plan': {
       pageOnly: 'change how Claude Code is set up',
-      run: async () => {
-        const items = (await setupPlan()).map(({ todo: _todo, undo: _undo, ...item }) => item);
+      run: async (body) => {
+        const items = (await setupPlan(body.inApp === true)).map(({ todo: _todo, undo: _undo, ...item }) => item);
         return respond({ ok: true, message: 'Planned.', data: { items } });
       },
     },

@@ -91,15 +91,42 @@ export interface ForeignFindings {
  * nobody chose a folder and Bulbboard wrote nothing there): another tool's park-finding skill made them.
  * Null on any later run: the Findings folder was settled then.
  */
-export async function foreignFindings(ctx: InstallContext): Promise<ForeignFindings | null> {
+export async function foreignFindings(ctx: Pick<InstallContext, 'home' | 'env'>): Promise<ForeignFindings | null> {
   if ((await readText(appPaths(ctx.env).settings)) !== null) return null;
-  const dir = expandIn(ctx.home, DEFAULT_FINDINGS_DIR);
+  return findingsIn(ctx.home);
+}
+
+/** The visible files of the default findings folder, or null when it holds none. */
+async function findingsIn(home: string): Promise<ForeignFindings | null> {
+  const dir = expandIn(home, DEFAULT_FINDINGS_DIR);
   try {
     const count = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && !e.name.startsWith('.')).length;
-    return count > 0 ? { dir: tildeIn(ctx.home, dir), count } : null;
+    return count > 0 ? { dir: tildeIn(home, dir), count } : null;
   } catch {
     return null;
   }
+}
+
+/** The folder of Bulbboard's own that 'own' saves as the Findings folder setting, as `~/…`. */
+export const ownFindingsDir = (home: string, env: NodeJS.ProcessEnv): string => tildeIn(home, path.join(appPaths(env).dir, 'findings'));
+
+/**
+ * Whether the setup guide asks adopt or own, decided once when the server starts (before anything reads the
+ * settings): the default findings folder holds files Bulbboard did not create, and nobody answered yet. That is
+ * a first start with no settings file (foreignFindings), or a first `bulbboard setup` that kept its own folder
+ * (own is its default) while the guide has not ended. Null once the guide holds an answer.
+ */
+export async function findingsOffer(o: {
+  home: string;
+  env: NodeJS.ProcessEnv;
+  /** The Findings folder setting as the settings file has it when the server starts; undefined without a file. */
+  savedFindingsDir: string | undefined;
+  guide: { status: string | null; findings: string | null };
+}): Promise<ForeignFindings | null> {
+  if (o.guide.findings !== null) return null;
+  if (o.savedFindingsDir === undefined) return foreignFindings(o);
+  if (o.guide.status !== null || expandIn(o.home, o.savedFindingsDir) !== expandIn(o.home, ownFindingsDir(o.home, o.env))) return null;
+  return findingsIn(o.home);
 }
 
 /** A line of CLAUDE.md that already says where findings go: a park-finding skill of the user's own, or a findings inbox. */
@@ -632,7 +659,7 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
       if (options.findings === 'adopt') {
         findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create; Bulbboard adopts it and shows them in the inbox.`;
       } else {
-        initial.findingsDir = tildeIn(ctx.home, path.join(app.dir, 'findings'));
+        initial.findingsDir = ownFindingsDir(ctx.home, ctx.env);
         findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create, so Bulbboard uses its own folder ${initial.findingsDir} and leaves yours alone (rerun setup with --adopt-findings to read yours instead).`;
       }
     }

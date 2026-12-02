@@ -197,6 +197,11 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
       if (!entry?.editable) return json(route, 404, { ok: false, code: 'not-found', message: 'Nothing is queued under that name.' });
       return json(route, 200, { ok: true, message: `Editing ${entry.name}. It keeps its place in the queue.`, edit: { name: entry.name, prompt: `Fix ${entry.name}: the checkout total is wrong when a coupon and a gift card are used together.`, model: 'sonnet', effort: '' } });
     }
+    case 'setup.plan':
+      // As src/actions/guide.ts plans them on a Mac: the app's own item only for a browser.
+      return json(route, 200, { ok: true, message: 'Planned.', items: SETUP_PLAN.filter((i) => i.id !== 'app' || (body as Record<string, unknown>).inApp !== true) });
+    case 'guide.folders':
+      return json(route, 200, { ok: true, message: '2 folders found.', folders: GUIDE_FOLDERS, proposed: [GUIDE_FOLDERS[0]!.path], advice: null, gitName: 'Ada' });
     case 'queue.editSave':
       return json(route, 200, { ok: true, name: 'storefront-fix', message: 'Saved storefront-fix. It waits in the same place.' });
     case 'queue.editCancel':
@@ -205,6 +210,27 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
       return json(route, 200, { ok: true, message: 'Done.' });
   }
 }
+
+/** The setup guide's change lists on a Mac with part of the setup done, in the made-up home of "ada". */
+const SETUP_PLAN = (
+  [
+    ['statusline', 'connect', 'Plan usage and the pause', 'Bulbboard’s status line writes usage readings.', 'Set statusLine in /Users/ada/.claude/settings.json to Bulbboard’s.', true, false],
+    ['guardrails', 'connect', 'Guardrails in every new session', 'CLAUDE.md imports the guardrails you approved.', '/Users/ada/.claude/CLAUDE.md imports the guardrails already.', false, true],
+    ['skill', 'connect', 'Findings', 'Sessions park what they notice outside their task instead of fixing it there.', 'Copy bulbboard-park-finding to /Users/ada/.claude/skills.', true, false],
+    ['council', 'connect', 'Council review and analysis', 'Every session can ask a council of reviewers to review finished work or analyse a plan first.', 'Copy the council skills to /Users/ada/.claude/skills.', true, false],
+    ['cli', 'connect', `The ${CLI} command`, `${CLI} sessions, wait, read… in your own terminal.`, `/Users/ada/.local/bin/${CLI} runs this install.`, false, true],
+    ['trust', 'connect', 'Trust for Bulbboard’s own folders', 'The orchestrator and reviews start in them without Claude Code’s trust question.', 'Trust /Users/ada/.config/bulbboard/orchestrator and /Users/ada/.config/bulbboard/reviews in /Users/ada/.claude.json.', true, false],
+    ['app', 'start', 'The Mac app', 'A window with the page and a lamp on the menu bar, so no browser tab is needed.', 'Build /Users/ada/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc. About 20 s, nothing is downloaded.', true, false],
+    ['login', 'start', 'Start at login', 'Bulbboard runs whenever you are logged in.', '/Users/ada/Library/LaunchAgents/com.bulbboard.server.plist starts Bulbboard at login.', false, true],
+  ] as const
+).map(([id, step, label, why, detail, canApply, canUndo]) => ({
+  id, step, label, why, detail, unavailable: null, canApply, canUndo,
+  undoDetail: canUndo ? `Take back what Bulbboard wrote for ${label.toLowerCase()}.` : '',
+}));
+const GUIDE_FOLDERS = [
+  { path: '/Users/ada/Developer', repos: 7, chosen: true, risk: null },
+  { path: '/Users/ada/Documents/Code', repos: 2, chosen: false, risk: null },
+];
 
 /** The modules as the server lists them now: those approved since the page opened among them. */
 function listedModules(backend: Backend, trail: ModuleTrail): ModulesAnswer {

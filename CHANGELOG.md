@@ -7,7 +7,24 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- The setup guide asks, in a step of its own, whether to adopt findings another tool left in `~/.claude/findings`
+  (the Inbox then shows them) or to keep a folder of Bulbboard's own, which is chosen until you pick. It shows
+  only when that folder holds files Bulbboard did not create.
+- The setup guide's new step The app and start at login builds the Mac app (in a browser; in the app it says the
+  app is built already) and sets start at login, each with its own button, the change shown first, and Undo.
+  Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of
+  `bulbboard setup`.
+- Add folder opens the system's folder window: Choose folder… in the guide and beside Settings › Repo folders,
+  the app's own window in the Mac app and macOS's in a browser. It says when a folder was chosen, the window was
+  cancelled or could not open; typing the path stays under "Type a path instead".
+
 ### Changed
+
+- The setup guide opens on the first step not done, not on Choose your agent, and the Setup chip counts its new
+  steps. Every button of a change list names its item for screen readers, and the guide points to Undo or
+  `bulbboard setup --remove` instead of `npm run setup -- --remove`.
 
 - A worker's shell command that Bulbboard could not check (it could not run, or not finish in 4 s) no longer
   asks you: it goes back to the worker, which runs it again in a moment and stops and reports after 3 refusals
