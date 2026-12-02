@@ -137,25 +137,48 @@ const real = (p: string) => {
   }
 };
 
+/** The one seat of a review against a task (src/review.ts SPEC_ROLE), and the seat a council must have to stand as a gate. */
+const GATE_SEAT = 'spec-conformance';
+const SECURITY_SEAT = 'security-engineer';
+
 /**
- * The milestone gate of `task` for commit `sha` of the repo at `repoPath`: every review of the task (not an analysis or
- * a legal research) whose target was exactly that commit of that repo. At least one, all finished, none with a MUST or
- * a verdict that rejects the work.
+ * Whether a review has the milestone gate's shape and origin: started by the person on the page or by the orchestrator
+ * (never by another session, nor one whose starter was not kept), with no focus areas, and either the one seat that
+ * checks the work against its task or a council with a security seat. Null when it has; else why not.
+ */
+export function notAGate(f: ReviewFile): string | null {
+  const r = f.record;
+  if (r.startedBy !== 'orchestrator' && r.startedBy !== 'page') return r.startedBy ? `it was started by ${r.startedBy === 'cli' ? 'a command outside every session' : 'a session'}, not by the orchestrator` : 'Bulbboard did not keep who started it';
+  if (r.focus.length > 0) return `it was given focus areas (${r.focus.join(', ')})`;
+  const roles = r.seats.map((s) => s.role);
+  if (!((roles.length === 1 && roles[0] === GATE_SEAT) || roles.includes(SECURITY_SEAT))) return `its seats (${roles.join(', ') || 'none'}) are neither the one task check nor a council with a security seat`;
+  return null;
+}
+
+/**
+ * The milestone gate of `task` for commit `sha` of the repo at `repoPath`: the reviews of the task (not an analysis or a
+ * legal research) whose target was exactly that commit of that repo and that have the gate's shape and origin
+ * (notAGate). At least one, all finished, none with a MUST or a verdict that rejects the work; a MUST in any other
+ * review of the task at that commit stops it too.
  */
 export function gateOf(files: readonly ReviewFile[], o: { task: string; repoPath: string; sha: string }): { ok: true; reviews: GateReview[] } | { ok: false; why: string } {
   const repo = real(o.repoPath);
   const ofTask = files.filter((f) => f.record.task === o.task && (f.record.kind ?? 'review') === 'review');
   const atSha = ofTask.filter((f) => f.record.target.kind === 'ref' && f.record.target.head === o.sha && real(f.record.target.repo) === repo);
   const short = o.sha.slice(0, 12);
-  if (atSha.length === 0) {
-    const other = ofTask.length > 0 ? ` Its reviews looked at other commits (${[...new Set(ofTask.map((f) => (f.record.target.kind === 'ref' ? f.record.target.head.slice(0, 12) : f.record.target.label)))].join(', ')}): the pull request changed since, so it needs a gate again.` : '';
-    return { ok: false, why: `no milestone gate review of ${o.task} looked at the pull request's head commit ${short}: run bulbboard review <branch> --repo <repo> --task ${o.task} on that commit first.${other}` };
+  const rejects = (f: ReviewFile) => f.result !== null && (f.result.must > 0 || f.result.verdict === 'changes-required' || f.result.verdict === 'blocked');
+  const rejected = atSha.find(rejects);
+  if (rejected) return { ok: false, why: `review ${rejected.record.id} of ${o.task} at ${short} says ${rejected.result!.verdict} with ${rejected.result!.must} MUST: the person decides on this pull request.` };
+  const gates = atSha.filter((f) => notAGate(f) === null);
+  if (gates.length === 0) {
+    const other = ofTask.length > 0 && atSha.length === 0 ? ` Its reviews looked at other commits (${[...new Set(ofTask.map((f) => (f.record.target.kind === 'ref' ? f.record.target.head.slice(0, 12) : f.record.target.label)))].join(', ')}): the pull request changed since, so it needs a gate again.` : '';
+    const notGates = atSha.map((f) => ` Review ${f.record.id} is no gate: ${notAGate(f)}.`).join('');
+    return { ok: false, why: `no milestone gate review of ${o.task} looked at the pull request's head commit ${short}: the orchestrator runs bulbboard review <branch> --repo <repo> --task ${o.task} on that commit first.${other}${notGates}` };
   }
   const reviews: GateReview[] = [];
-  for (const f of atSha) {
+  for (const f of gates) {
     if (f.result === null) return { ok: false, why: `review ${f.record.id} of ${o.task} at ${short} has no result yet${f.resultProblem ? ` (${f.resultProblem})` : ''}: wait until it is done.` };
     const { verdict, must, should } = f.result;
-    if (must > 0 || verdict === 'changes-required' || verdict === 'blocked') return { ok: false, why: `review ${f.record.id} of ${o.task} at ${short} says ${verdict} with ${must} MUST: the person decides on this pull request.` };
     reviews.push({ review: f.record.id, verdict, must, should });
   }
   return { ok: true, reviews };
@@ -235,9 +258,10 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
   const pr = await view();
   if (typeof pr === 'string') return failedWith(pr);
   const name = `${input.repo}#${pr.number}`;
-  if (pr.state !== 'OPEN') return refused(`${name} is ${pr.state.toLowerCase()}.`);
+  // What Bulbboard last wrote of this pull request.
+  const mine = (await readLog(deps.logFile)).filter((l) => l.repo.toLowerCase() === input.repo.toLowerCase() && l.pr === pr.number).at(-1);
 
-  const line = (event: LogLine['event'], sha: string | null, extra: Partial<LogLine> = {}): LogLine => ({
+  const line =(event: LogLine['event'], sha: string | null, extra: Partial<LogLine> = {}): LogLine => ({
     at: now(),
     event,
     repo: input.repo,
@@ -250,7 +274,15 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     why: null,
     ...extra,
   });
-  /** Brings a pull request that fell behind its base branch up to date: GitHub merges the base into it. */
+  // Merged or closed: nothing to turn on, and one Bulbboard turned it on for is off now in the log too.
+  if (pr.state !== 'OPEN') {
+    if (mine && mine.event !== 'disabled') await appendLog(deps.logFile, line('disabled', pr.headRefOid, { why: `it was ${pr.state.toLowerCase()}` }));
+    return refused(`${name} is ${pr.state.toLowerCase()}.`);
+  }
+  /**
+   * Brings a pull request that fell behind its base branch up to date: GitHub merges the base into it. Auto-merge stays
+   * bound to the head it was turned on at, so the command runs again once the new head is there and binds it anew.
+   */
   const update = async (state: string, sha: string): Promise<string> => {
     if (state !== 'BEHIND') return '';
     // GitHub's own update, and only of the head read here: one that moved meanwhile is not updated.
@@ -258,8 +290,18 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     if (r.code !== 0) return ` It is behind ${pr.baseRefName}, and GitHub's update-branch failed: ${said(r)}. Run the command again later.`;
     await appendLog(deps.logFile, line('updated', sha, { why: `merged ${pr.baseRefName} into the pull request` }));
     say(`auto-merge: brought ${name} up to date with ${pr.baseRefName}`);
-    return ` It was behind ${pr.baseRefName}: GitHub merged ${pr.baseRefName} into it, and the checks run again.`;
+    return ` It was behind ${pr.baseRefName}: GitHub merges ${pr.baseRefName} into it, a new head. Run the command again once that head is there, so auto-merge binds to it.`;
   };
+  /** The status checks the base branch requires, from its rulesets and its branch protection; null when GitHub could not be asked. */
+  const requiredChecks = async (): Promise<number | null> => {
+    const rules = await gh(['api', `repos/${input.repo}/rules/branches/${pr.baseRefName}`, '--jq', '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks | length] | add // 0']);
+    const branch = await gh(['api', `repos/${input.repo}/branches/${pr.baseRefName}`, '--jq', '[(.protection.required_status_checks.contexts // [])[], (.protection.required_status_checks.checks // [])[]] | length']);
+    const count = (r: typeof rules) => (r.code === 0 && /^\d+$/.test(r.stdout.trim()) ? Number(r.stdout.trim()) : null);
+    const [a, b] = [count(rules), count(branch)];
+    return a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+  };
+  /** Turns auto-merge on bound to `sha`: GitHub merges that head only (gh's --match-head-commit, GraphQL's expectedHeadOid). */
+  const turnOn = (sha: string) => gh(['pr', 'merge', String(pr.number), repoArg, '--auto', '--merge', `--match-head-commit=${sha}`]);
 
   /** Whether `sha` is a commit of the base branch: the base branch's tip is it or comes after it (GitHub's compare). */
   const onBase = async (sha: string): Promise<boolean> => {
@@ -327,8 +369,8 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
   };
 
   // Already turned on by Bulbboard and still on at GitHub: only keep it from waiting behind its base branch. Its head must be
-  // the commit Bulbboard last wrote down, or GitHub's merge of the base into that one; anything else is a push no gate saw.
-  const mine = (await readLog(deps.logFile)).filter((l) => l.repo.toLowerCase() === input.repo.toLowerCase() && l.pr === pr.number).at(-1);
+  // the commit Bulbboard last wrote down, or GitHub's merge of the base into that one, to which auto-merge is bound anew;
+  // anything else is a push no gate saw.
   if (mine && mine.event !== 'disabled' && pr.autoMergeRequest) {
     const known = mine.sha ?? '';
     if (pr.headRefOid !== known) {
@@ -339,7 +381,16 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
         say(`auto-merge: ${name}: ${why}; ${off.code === 0 ? 'turned off' : `turning it off failed: ${said(off)}`}`);
         return off.code === 0 ? refused(`${why}, so it was turned off: the new commits need a gate.`) : failedWith(`${why}, and gh pr merge --disable-auto failed: ${said(off)}. Turn auto-merge off on ${pr.url} by hand.`);
       }
-      await appendLog(deps.logFile, line('updated', pr.headRefOid, { why: `GitHub merged ${pr.baseRefName} into ${known.slice(0, 12)}` }));
+      // Bound anew to this head: off, then on with it. When it does not go on again, it stays off, the safe side.
+      const off = await gh(['pr', 'merge', String(pr.number), repoArg, '--disable-auto']);
+      const on = off.code === 0 ? await turnOn(pr.headRefOid) : off;
+      if (on.code !== 0) {
+        const why = `binding auto-merge to GitHub's merge of ${pr.baseRefName} (${pr.headRefOid.slice(0, 12)}) failed: ${said(on)}`;
+        if (off.code === 0) await appendLog(deps.logFile, line('disabled', pr.headRefOid, { why }));
+        say(`auto-merge: ${name}: ${why}`);
+        return failedWith(`${name}: ${why}. ${off.code === 0 ? 'Auto-merge is off; run the command again.' : `Turn auto-merge off on ${pr.url} by hand.`}`);
+      }
+      await appendLog(deps.logFile, line('updated', pr.headRefOid, { why: `GitHub merged ${pr.baseRefName} into ${known.slice(0, 12)}; auto-merge bound to it` }));
     }
     const behind = await update(pr.mergeStateStatus, pr.headRefOid);
     return { ok: true, message: `Auto-merge is already on for ${name}: ${pr.url}.${behind || ` It is not behind ${pr.baseRefName}.`}` };
@@ -384,7 +435,12 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     if (!(await onBase(base))) return refused(`review ${g.review} compared the pull request's head with ${base.slice(0, 12) || 'nothing'}, which is not a commit of ${pr.baseRefName}, so it did not see the whole pull request: run the gate against ${pr.baseRefName}.`);
   }
 
-  const on = await gh(['pr', 'merge', String(pr.number), repoArg, '--auto', '--merge']);
+  // "When CI is green" holds only where the base branch requires a status check: without one GitHub merges at once.
+  const checks = await requiredChecks();
+  if (checks === null) return failedWith(`GitHub's rules of ${pr.baseRefName} could not be read, so it is not known that ${pr.baseRefName} requires a status check.`);
+  if (checks === 0) return refused(`${pr.baseRefName} of ${input.repo} requires no status check, so GitHub would merge it without CI: a ruleset or branch protection with a required check comes first (the person's step).`);
+
+  const on = await turnOn(pr.headRefOid);
   if (on.code !== 0) return failedWith(`gh pr merge --auto of ${name} failed: ${said(on)}. If it says auto-merge is not allowed, the repo needs Allow auto-merge in its settings on GitHub (the person's step).`);
   await appendLog(deps.logFile, line('enabled', pr.headRefOid, { gate: gate.reviews }));
   const gateWords = gate.reviews.map((g) => `${g.review} ${g.verdict}`).join(', ');
@@ -393,7 +449,15 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
   // The head commit read once more: a push between the checks and the enable would merge what no gate saw.
   const after = await view();
   if (typeof after === 'string') return failedWith(`Auto-merge is on for ${name}, but reading it again failed (${after}). Check its head commit is ${pr.headRefOid}.`);
-  if (after.state === 'MERGED') return { ok: true, message: `${name} was merged at once: its checks had already passed. ${pr.url}` };
+  if (after.state === 'MERGED') {
+    // Merged at once: GitHub found nothing to wait for. Said as that, with the commit it merged.
+    await appendLog(deps.logFile, line('disabled', after.headRefOid, { why: 'it was merged' }));
+    if (after.headRefOid !== pr.headRefOid) {
+      say(`auto-merge: ${name} was merged at ${after.headRefOid}, not at ${pr.headRefOid}, the commit its gate saw`);
+      return failedWith(`${name} was merged at once at ${after.headRefOid.slice(0, 12)}, not at ${pr.headRefOid.slice(0, 12)}, the commit its gate saw: look at what merged. ${pr.url}`);
+    }
+    return { ok: true, message: `${name} was merged at once at ${pr.headRefOid.slice(0, 12)}, the commit its gate saw: GitHub had nothing left to wait for. ${pr.url}` };
+  }
   if (after.headRefOid !== pr.headRefOid) {
     const off = await gh(['pr', 'merge', String(pr.number), repoArg, '--disable-auto']);
     const why = `its head moved from ${pr.headRefOid.slice(0, 12)} to ${after.headRefOid.slice(0, 12)} while auto-merge was turned on`;

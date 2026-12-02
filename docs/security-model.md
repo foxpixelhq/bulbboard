@@ -751,24 +751,34 @@ look at that moment. Who may merge is decided in code, each time, never by the o
   `tsconfig*.json` or `CODEOWNERS`, by GitHub's own list, which must be complete.
 - **The gate**: the milestone gate of its task reviewed exactly the pull request's head commit, against a commit of
   the base branch (GitHub's compare), so a review of the last commits alone does not count; and no review of the
-  task at that commit has a MUST or rejects the work. The head is read again right after auto-merge goes on, and a
-  moved head turns it off again. Run again later, the command accepts only the head it wrote down or GitHub's
+  task at that commit has a MUST or rejects the work. A review counts as the gate only when the orchestrator or the
+  page started it (its record keeps who did, as the server proved the caller), with no focus areas, as the one
+  task-check seat or a council with a security seat: a worker cannot write itself a gate.
+- **The head**: auto-merge goes on bound to the head the gate saw (`gh pr merge --match-head-commit`, GitHub's
+  `expectedHeadOid`), so GitHub refuses the enable when the head is another. The head is read again right after,
+  and a moved head turns it off again; a pull request GitHub merged at once is reported with the commit it merged,
+  and one other than the gate's is reported as a failure.
+- **CI**: the base branch must require at least one status check (its rulesets and branch protection, read from
+  GitHub), or the command refuses: without one, auto-merge would merge at once.
+- **A later run**: the command accepts only the head it wrote down or GitHub's
   clean merge of the base into it (first parent that head, second a commit of the base, and in the whole git trees of
   the four commits, the merge base included, every file's path, mode and content is what a clean merge gives);
-  anything else turns it off. The update itself names the head it read (`expected_head_sha`), so a head that moved is not updated.
-  `bulbboard push-branch` turns it off before it pushes new commits.
+  anything else turns it off, and such a clean merge gets auto-merge bound to it anew. The update itself names the
+  head it read (`expected_head_sha`), so a head that moved is not updated. `bulbboard push-branch` turns it off
+  before it pushes new commits.
 
-What it does not hold: a pull request's head can still move between two runs of the command by a push that is not
-push-branch's (your own, or one you allowed), and auto-merge stays on until the next run, since GitHub keeps it on
-for a push by someone with write access. A merge of the base is judged by its content, not by who
+What it does not hold: GitHub checks `expectedHeadOid` when auto-merge goes on; whether it holds the merge to that
+head later is not documented. So a push between two runs of the command that is not push-branch's (your own, or one
+you allowed) may leave auto-merge on until the next run, since GitHub keeps it on for a push by someone with write
+access. A merge of the base is judged by its content, not by who
 signed it (GitHub signs commits made through its API too): a merge with anything a clean merge would not have fails
 (one more change, a change of main left out, a renamed or re-moded file), and so does a merge where both sides changed
 one file, which turns auto-merge off and leaves the merge to you. A tree GitHub cuts short (a very large repo) cannot
-be checked and fails the same way. Who
-started a gate review is not checked; its result counts only when its own review session wrote it
-(src/reviewAuthor.ts). The required checks are the repo's ruleset: Bulbboard does not read
-or change it. Every step is a line of `auto-merge.jsonl` and `server.log`; turning the setting off turns auto-merge
-off on every pull request Bulbboard turned it on for.
+be checked and fails the same way. A gate review's result counts only when its own review session wrote it
+(src/reviewAuthor.ts), and a review from before Bulbboard kept who started it counts as no gate. The required checks
+are the repo's: Bulbboard reads that there is at least one, and never changes them. Every step is a line of
+`auto-merge.jsonl` and `server.log`; turning the setting off turns auto-merge off, in the background, on every pull
+request Bulbboard turned it on for.
 
 ### Ask, deny, and what the hook cannot see
 

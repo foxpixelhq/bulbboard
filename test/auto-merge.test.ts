@@ -20,8 +20,11 @@ const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 const REPO_PATH = '/code/demo';
 
-/** A review of the board's task `task` at commit `head` of /code/demo, with a result (null: not finished). */
-function review(id: string, o: { task?: string; head?: string; repo?: string; kind?: 'review' | 'analysis'; result?: Partial<ReviewResult> | null } = {}): ReviewFile {
+/**
+ * A review of the board's task `task` at commit `head` of /code/demo, with a result (null: not finished); by default the
+ * milestone gate the orchestrator starts: the one task-check seat, no focus.
+ */
+function review(id: string, o: { task?: string; head?: string; repo?: string; kind?: 'review' | 'analysis'; result?: Partial<ReviewResult> | null; startedBy?: string | null; focus?: string[]; seats?: string[] } = {}): ReviewFile {
   const result: ReviewResult | null =
     o.result === null ? null : { verdict: 'accept', summary: '', must: 0, should: 1, consider: 0, findings: [], earlier: [], challenges: [], recommendation: '', options: [], dissent: '', confidence: '', ...o.result };
   return {
@@ -30,9 +33,11 @@ function review(id: string, o: { task?: string; head?: string; repo?: string; ki
       title: id,
       createdAt: 1,
       target: { kind: 'ref', repo: o.repo ?? REPO_PATH, mode: 'branch', label: 'work', base: 'c'.repeat(40), head: o.head ?? SHA, baseLabel: 'origin/main', files: 2 },
-      seats: [],
+      seats: (o.seats ?? ['spec-conformance']).map((role) => ({ role, name: role, model: 'opus' })),
+      focus: o.focus ?? [],
       task: o.task ?? 't5',
       kind: o.kind ?? 'review',
+      ...(o.startedBy === null ? {} : { startedBy: o.startedBy ?? 'orchestrator' }),
     } as unknown as ReviewFile['record'],
     result,
     resultProblem: null,
@@ -78,7 +83,7 @@ const treeOf = (commit: string) => `0${commit.slice(1)}`;
  * `compare` GitHub's compare status of a commit against the base (ahead: the commit is on the base), `parents` those of
  * the head commit, `merged` its tree (by default GitHub's clean merge of main), `truncated` a tree GitHub cut short.
  */
-function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; parents?: string[]; merged?: Entry[]; truncated?: boolean } = {}) {
+function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; parents?: string[]; merged?: Entry[]; truncated?: boolean; rules?: RunResult; protection?: RunResult; disable?: RunResult } = {}) {
   const calls: string[][] = [];
   const views = [...(o.views ?? [view()])];
   const trees: Record<string, Entry[]> = { ...TREES, ...(o.merged ? { [OTHER]: o.merged } : {}) };
@@ -90,6 +95,9 @@ function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: R
     if (args[0] === 'pr' && args[1] === 'view') return ok(views.length > 1 ? views.shift()! : views[0]!);
     if (args[0] === 'api' && route === 'user') return ok(`${o.login ?? 'ada'}\n`);
     if (args[0] === 'api' && route === '-X') return o.update ?? ok('{"message":"Updating pull request branch."}\n');
+    // The base branch's required checks: one in its rulesets by default, none in its branch protection.
+    if (args[0] === 'api' && route.includes('/rules/branches/')) return o.rules ?? ok('1\n');
+    if (args[0] === 'api' && route.includes('/branches/')) return o.protection ?? ok('0\n');
     if (args[0] === 'api' && route.includes('/compare/') && args.at(-1) === '.status') return ok(`${o.compare ?? 'ahead'}\n`);
     if (args[0] === 'api' && route.includes('/compare/') && args.at(-1) === '.merge_base_commit.sha') return ok(`${FORK}\n`);
     if (args[0] === 'api' && route.includes('/commits/') && args.at(-1) === '.commit.tree.sha') return ok(`${treeOf(route.slice(route.lastIndexOf('/') + 1))}\n`);
@@ -100,7 +108,7 @@ function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: R
     }
     if (args[0] === 'api') return ok(o.files ?? '["src/a.ts",null]\n["docs/b.md",null]\n');
     if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--auto')) return o.merge ?? ok('');
-    if (args[0] === 'pr' && args[1] === 'merge') return ok('');
+    if (args[0] === 'pr' && args[1] === 'merge') return o.disable ?? ok('');
     throw new Error(`unexpected gh ${args.join(' ')}`);
   };
   return { run, calls };
@@ -163,6 +171,16 @@ describe('what auto-merge takes', () => {
       ['changes required', [review('r1', { result: { verdict: 'changes-required' } })], /says changes-required/],
       ['blocked', [review('r1', { result: { verdict: 'blocked' } })], /says blocked/],
       ['not finished', [review('r1', { result: null })], /review r1 of t5 at a{12} has no result yet: wait until it is done/],
+      // Who started it and its shape: the orchestrator's or the page's, unfocused, the task check or a council with a security seat.
+      ['the page’s', [review('r1', { startedBy: 'page' })], ['r1']],
+      ['a council with a security seat', [review('r1', { seats: ['security-engineer', 'infra-engineer'] })], ['r1']],
+      ['a session’s is no gate', [review('r1', { startedBy: 'session' })], /Review r1 is no gate: it was started by a session, not by the orchestrator\./],
+      ['nor one from outside every session', [review('r1', { startedBy: 'cli' })], /it was started by a command outside every session/],
+      ['nor one whose starter was not kept', [review('r1', { startedBy: null })], /Bulbboard did not keep who started it/],
+      ['nor a focused one', [review('r1', { focus: ['the docs only'] })], /it was given focus areas \(the docs only\)/],
+      ['nor a council without a security seat', [review('r1', { seats: ['design-principal', 'staff-engineer'] })], /its seats \(design-principal, staff-engineer\) are neither the one task check nor a council with a security seat/],
+      ['a session’s beside the gate is left out', [review('r1'), review('r2', { startedBy: 'session' })], ['r1']],
+      ['a MUST stops it from any review at the head', [review('r1'), review('r2', { startedBy: 'session', result: { verdict: 'changes-required', must: 1 } })], /review r2 of t5 at a{12} says changes-required with 1 MUST/],
     ];
     for (const [name, files, want] of gates) {
       const gate = gateOf(files, { task: 't5', repoPath: REPO_PATH, sha: SHA });
@@ -184,7 +202,11 @@ describe('bulbboard auto-merge', () => {
       ['api', '--paginate', 'repos/ada/demo/pulls/7/files', '--jq', '.[] | [.filename, .previous_filename] | @json'],
       // The gate's review compared the head with a commit of main.
       ['api', `repos/ada/demo/compare/${'c'.repeat(40)}...main`, '--jq', '.status'],
-      ['pr', 'merge', '7', '--repo=github.com/ada/demo', '--auto', '--merge'],
+      // main requires a status check: its rulesets, then its branch protection.
+      ['api', 'repos/ada/demo/rules/branches/main', '--jq', '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks | length] | add // 0'],
+      ['api', 'repos/ada/demo/branches/main', '--jq', '[(.protection.required_status_checks.contexts // [])[], (.protection.required_status_checks.checks // [])[]] | length'],
+      // Bound to the head the gate saw: GitHub merges that commit only.
+      ['pr', 'merge', '7', '--repo=github.com/ada/demo', '--auto', '--merge', `--match-head-commit=${SHA}`],
       ['pr', 'view', '7', '--repo=github.com/ada/demo', `--json=${VIEW_FIELDS}`],
     ]);
     const lines = await readLog(d.logFile);
@@ -195,6 +217,17 @@ describe('bulbboard auto-merge', () => {
     assert.match(logText(lines), /^1970-01-01 00:00  enabled  ada\/demo#7 \(t5\) at a{12}; gate r1 accept, 0 MUST, by orchestrator$/);
     assert.deepEqual(d.said, [`auto-merge: turned on for ada/demo#7 at ${SHA} (t5, gate r1 accept)`], 'server.log has it too');
     assert.equal(readFileSync(d.logFile, 'utf8').split('\n').length, 2, 'one line');
+
+    // GitHub merged it at once (nothing left to wait for): said with the commit it merged, which must be the gate's; no claim about checks.
+    for (const [name, mergedAt, want] of [
+      ['at the gate’s commit', SHA, { ok: true, message: `ada/demo#7 was merged at once at ${SHA.slice(0, 12)}, the commit its gate saw: GitHub had nothing left to wait for. https://github.com/ada/demo/pull/7` }],
+      ['at another commit', OTHER, { ok: false, code: 'failed', message: `ada/demo#7 was merged at once at ${OTHER.slice(0, 12)}, not at ${SHA.slice(0, 12)}, the commit its gate saw: look at what merged. https://github.com/ada/demo/pull/7` }],
+    ] as const) {
+      const at = fakeGh({ views: [view(), view({ state: 'MERGED', headRefOid: mergedAt })] });
+      const dm = deps(t, at.run);
+      assert.deepEqual(await enableAutoMerge(INPUT, dm), want, name);
+      assert.deepEqual((await readLog(dm.logFile)).map((l) => [l.event, l.sha, l.why]), [['enabled', SHA, null], ['disabled', mergedAt, 'it was merged']], `${name}: off in the log, nothing left to turn off`);
+    }
   });
 
   it('brings a pull request behind its base up to date, at once and when run again; one whose head moved meanwhile goes off again', async (t) => {
@@ -203,20 +236,28 @@ describe('bulbboard auto-merge', () => {
     const d1 = deps(t, behind.run);
     const a1 = await enableAutoMerge(INPUT, d1);
     assert.equal(a1.ok, true);
-    assert.match(a1.message, /It was behind main: GitHub merged main into it, and the checks run again\.$/);
+    assert.match(a1.message, /It was behind main: GitHub merges main into it, a new head\. Run the command again once that head is there, so auto-merge binds to it\.$/);
     // GitHub's update, only of the head read: one that moved meanwhile is not updated.
     assert.deepEqual(behind.calls.at(-1), ['api', '-X', 'PUT', 'repos/ada/demo/pulls/7/update-branch', '-f', `expected_head_sha=${SHA}`]);
     assert.deepEqual((await readLog(d1.logFile)).map((l) => l.event), ['enabled', 'updated']);
 
-    // Run again later, its head now GitHub's merge of main into the commit it was turned on at, behind again: that head
-    // is written down, then only the update; no second enable.
+    // Run again later, its head now GitHub's merge of main into the commit it was turned on at, behind again: auto-merge is
+    // bound anew to that head (off, then on with it), written down, then only the update; no gate asked again.
     const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })], parents: [SHA, BASE] });
     const a2 = await enableAutoMerge(INPUT, { ...d1, run: again.run });
     assert.match(a2.message, /^Auto-merge is already on for ada\/demo#7: https:\/\/github\.com\/ada\/demo\/pull\/7\. It was behind main/);
     // Its parents, main's commit on main, where the two forked, and the whole tree of each of the four commits.
     const trees = [OTHER, SHA, BASE, FORK].flatMap((c) => [['api', `repos/ada/demo/commits/${c}`], ['api', `repos/ada/demo/git/trees/${treeOf(c)}?recursive=1`]]);
-    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${BASE}...main`], ['api', `repos/ada/demo/compare/${SHA}...${BASE}`], ...trees, ['api', '-X']]);
+    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${BASE}...main`], ['api', `repos/ada/demo/compare/${SHA}...${BASE}`], ...trees, ['pr', 'merge'], ['pr', 'merge'], ['api', '-X']]);
+    assert.deepEqual(again.calls.filter((a) => a[1] === 'merge').map((a) => a.slice(3)), [['--repo=github.com/ada/demo', '--disable-auto'], ['--repo=github.com/ada/demo', '--auto', '--merge', `--match-head-commit=${OTHER}`]]);
     assert.deepEqual((await readLog(d1.logFile)).map((l) => [l.event, l.sha]), [['enabled', SHA], ['updated', SHA], ['updated', OTHER], ['updated', OTHER]]);
+    // Bound anew fails: it stays off, the safe side, and the log says so.
+    const unbound = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })], parents: [SHA, BASE], merge: failed('GraphQL: head moved') });
+    const d5 = deps(t, unbound.run);
+    await appendLog(d5.logFile, { at: 1, event: 'enabled', repo: 'ada/demo', pr: 7, url: 'https://github.com/ada/demo/pull/7', sha: SHA, task: 't5', gate: null, by: 'orchestrator', why: null });
+    const a5 = await enableAutoMerge(INPUT, d5);
+    assert.deepEqual(a5, { ok: false, code: 'failed', message: `ada/demo#7: binding auto-merge to GitHub's merge of main (${OTHER.slice(0, 12)}) failed: GraphQL: head moved. Auto-merge is off; run the command again.` });
+    assert.deepEqual(stillEnabled(await readLog(d5.logFile)), [], 'the log holds it as off');
     // Up to date at the head written down: nothing to do.
     const clean = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })] });
     assert.match((await enableAutoMerge(INPUT, { ...d1, run: clean.run })).message, /It is not behind main\.$/);
@@ -286,6 +327,10 @@ describe('bulbboard auto-merge', () => {
       ['a MUST in the gate', {}, { reviews: [review('r1', { result: { verdict: 'changes-required', must: 1 } })] }, 'forbidden', /review r1 of t5 at a{12} says changes-required with 1 MUST/],
       // A review of the last commits alone (--base on the branch) is no gate of the whole pull request.
       ['a gate that compared with a commit not on main', { compare: 'diverged' }, {}, 'forbidden', /review r1 compared the pull request's head with c{12}, which is not a commit of main, so it did not see the whole pull request/],
+      ['a gate a session started', {}, { reviews: [review('r1', { startedBy: 'session' })] }, 'forbidden', /Review r1 is no gate: it was started by a session/],
+      // "When CI is green" needs a required check: without one GitHub merges at once.
+      ['main requires no status check', { rules: ok('0\n'), protection: failed('HTTP 404: Branch not protected') }, {}, 'forbidden', /main of ada\/demo requires no status check, so GitHub would merge it without CI/],
+      ['main’s rules cannot be read', { rules: failed('HTTP 403'), protection: failed('HTTP 403') }, {}, 'failed', /^GitHub's rules of main could not be read, so it is not known that main requires a status check\.$/],
       ['GitHub refusing auto-merge', { merge: failed('GraphQL: Auto merge is not allowed for this repository') }, {}, 'failed', /gh pr merge --auto of ada\/demo#7 failed: GraphQL: Auto merge is not allowed for this repository\. If it says auto-merge is not allowed, the repo needs Allow auto-merge/],
     ];
     for (const [name, gh, o, code, why] of rows) {
@@ -298,6 +343,18 @@ describe('bulbboard auto-merge', () => {
       const turnedOn = enabled(g.calls).length;
       assert.equal(turnedOn, name === 'GitHub refusing auto-merge' ? 1 : 0, `${name}: auto-merge not asked for`);
       assert.deepEqual(await readLog(d.logFile), [], `${name}: no line in the log`);
+    }
+    // A required check in the branch protection alone counts too.
+    const protectedOnly = fakeGh({ rules: ok('0\n'), protection: ok('2\n') });
+    assert.equal((await enableAutoMerge(INPUT, deps(t, protectedOnly.run))).ok, true);
+    // Merged or closed, one Bulbboard turned it on for is marked off in the log, so turning the setting off skips it.
+    for (const state of ['MERGED', 'CLOSED']) {
+      const g = fakeGh({ views: [view({ state })] });
+      const d = deps(t, g.run);
+      await appendLog(d.logFile, { at: 1, event: 'enabled', repo: 'ada/demo', pr: 7, url: 'https://github.com/ada/demo/pull/7', sha: SHA, task: 't5', gate: null, by: 'orchestrator', why: null });
+      assert.equal((await enableAutoMerge(INPUT, d)).ok, false, state);
+      assert.deepEqual((await readLog(d.logFile)).map((l) => [l.event, l.why]), [['enabled', null], ['disabled', `it was ${state.toLowerCase()}`]], state);
+      assert.deepEqual(g.calls.map((a) => a[1]), ['view'], `${state}: nothing asked of GitHub`);
     }
   });
 
@@ -372,13 +429,21 @@ describe('auto-merge in a running server', () => {
     assert.match(asks(), /^pr merge 1 --repo=github\.com\/ada\/demo --disable-auto$/m);
     assert.equal((await readLog(logFile)).at(-1)!.by, 'start');
 
-    // Turned on, then off on the page: #2, on since, goes off, and Settings says so.
+    // Turned on, then off on the page: #2, on since, goes off in the background (the save never waits on GitHub), and
+    // Settings says it is under way; server.log says how it went.
     assert.equal((await post('settings.update', { autoMerge: 'on' }, true)).message, 'Saved.');
     await appendLog(logFile, line(2));
     const saved = await post('settings.update', { autoMerge: 'off' }, true);
-    assert.equal(saved.message, 'Saved. Auto-merge is off again on 1 pull request.');
+    assert.equal(saved.message, 'Saved. Auto-merge is being turned off on 1 pull request; server.log says how it went.');
+    for (const deadline = Date.now() + 30_000; !server.output().includes('Auto-merge is off again on 1 pull request.'); ) {
+      assert.ok(Date.now() < deadline, `server.log has the outcome: ${server.output().slice(-400)}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
     assert.match(asks(), /^pr merge 2 --repo=github\.com\/ada\/demo --disable-auto$/m);
     assert.deepEqual(stillEnabled(await readLog(logFile)), []);
+    // Nothing left on: nothing to say.
+    assert.equal((await post('settings.update', { autoMerge: 'on' }, true)).message, 'Saved.');
+    assert.equal((await post('settings.update', { autoMerge: 'off' }, true)).message, 'Saved.');
     assert.notEqual(JSON.parse(readFileSync(path.join(appDir, 'settings.json'), 'utf8')).autoMerge, 'on', 'the stored file: off, the default, is not written');
 
     // A command outside every session (what a worker that drops its session id looks like) is not the orchestrator.

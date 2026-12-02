@@ -330,16 +330,20 @@ request with `bulbboard auto-merge`, and GitHub merges it once its required chec
 everything itself, each time: the setting; that the caller is the orchestrator; that the pull request is open, not a
 draft, opened by the account `gh` is logged in as, from a branch of the same repo (no fork, no outside
 contributor); that it changes nothing under `.github/` or `scripts/`, no `package.json`, `package-lock.json`,
-`tsconfig*.json` or `CODEOWNERS`; and that the milestone gate of its task reviewed exactly its head commit, against
-the base branch, with no MUST. A pull request that is behind its base branch gets the base merged in (GitHub's update-branch), so a ruleset
-that wants branches up to date does not hold it forever; the orchestrator runs the command again after each merge.
-New commits pushed with `bulbboard push-branch` turn auto-merge off until a gate saw them.
+`tsconfig*.json` or `CODEOWNERS`; that the milestone gate of its task, started by the orchestrator or you, reviewed
+exactly its head commit, against the base branch, with no MUST; and that the base branch requires at least one status
+check. Auto-merge is bound to that head commit (`--match-head-commit`). A pull request that is behind its base branch
+gets the base merged in (GitHub's update-branch), so a ruleset that wants branches up to date does not hold it
+forever; the orchestrator runs the command again once the new head is there, which binds auto-merge to it, and after
+each merge. New commits pushed with `bulbboard push-branch` turn auto-merge off until a gate saw them.
 
 Each step is a line of `auto-merge.jsonl` in Bulbboard's folder and of `server.log` (the pull request, its commit,
 the gate's reviews and verdicts); `bulbboard auto-merge --list` prints them. Turning the setting off turns
-auto-merge off at once on every pull request Bulbboard turned it on for, and Settings says how many; a start of
-Bulbboard with the setting off does the same. Only for pull requests (Shipping a branch, Pull request); the repo
-needs Allow auto-merge in its settings on GitHub, a step that is yours. Details in [the cli](cli.md#merge-a-pull-request-when-ci-is-green).
+auto-merge off, in the background, on every pull request Bulbboard turned it on for: Settings says how many, and
+`server.log` how it went; a start of Bulbboard with the setting off does the same. Only for pull requests (Shipping
+a branch, Pull request). It needs two steps that are yours, on GitHub: Allow auto-merge in the repo's settings, and
+at least one required status check on the base branch (a ruleset or branch protection); without one the command
+refuses. Details in [the cli](cli.md#merge-a-pull-request-when-ci-is-green).
 
 ### Merge main without asking
 

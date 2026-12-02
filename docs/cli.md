@@ -346,7 +346,8 @@ When that fails, nothing is pushed.
 ## Merge a pull request when CI is green
 
 `bulbboard auto-merge <pr> --repo <repo> --task <id>` turns on GitHub's auto-merge for one pull request
-(`gh pr merge --auto --merge`), so GitHub merges it once its required checks pass. Only the orchestrator may run
+(`gh pr merge --auto --merge --match-head-commit <head>`), bound to the head commit its gate saw, so GitHub merges
+that commit once its required checks pass. Only the orchestrator may run
 it (a worker, and a command outside every session, are refused), only with Settings › Merge pull requests when CI is
 green on (off by default), and it is the only way Bulbboard turns auto-merge on. `<pr>` is the number (`12`, `#12`)
 or the address of a pull request of the repo's `origin` on github.com. It refuses, and says why, unless:
@@ -359,23 +360,32 @@ or the address of a pull request of the repo's `origin` on github.com. It refuse
 - the milestone gate of the task (`bulbboard review <branch> --repo <repo> --task <id>`) reviewed exactly the pull
   request's head commit, compared with a commit of the base branch (so it saw the whole pull request, not the last
   commits alone), and every review of that task at that commit is finished with no MUST, and none says
-  changes-required or blocked.
+  changes-required or blocked. A review counts as the gate only when the orchestrator or the page started it (its
+  record keeps who did, as the server told the caller), with no focus areas, and as the one seat that checks the work
+  against its task or a council with a security seat: one a worker started never stands as the gate;
+- the base branch requires at least one status check (a ruleset or branch protection, read from GitHub): without
+  one GitHub would merge at once, with no CI.
 
-Then it reads the head commit once more: when it moved meanwhile, auto-merge goes off again. When the pull request
-is behind its base branch, it asks GitHub's update-branch, only for the head it read (GitHub merges the base into it), as a ruleset that wants
-branches up to date would otherwise hold it forever. Run again on a pull request it is already on for, it only does
-that update: the orchestrator runs it for each such pull request after another one merged. Its head must then be the
-commit it was turned on at, or a clean merge of the base into it: first parent that commit, second a commit of the
-base, and in the whole git trees every file (path, mode and content) is the base's where only the base changed it
-since the two forked, and the head's where only the head did. Any other head (one more change, a file both sides
-changed, a change of main left out, a tree GitHub cuts short) turns auto-merge off and is refused. New commits pushed with
-`bulbboard push-branch` turn auto-merge off too, and the new head needs a gate before it goes on again.
+Then it reads the pull request once more: when its head moved meanwhile, auto-merge goes off again. When GitHub
+merged it at once (nothing left to wait for), it says so with the commit that merged, and reports a commit other
+than the gate's as a failure. When the pull request is behind its base branch, it asks GitHub's update-branch, only
+for the head it read (GitHub merges the base into it), as a ruleset that wants branches up to date would otherwise
+hold it forever. That is a new head, and auto-merge is bound to the old one: the orchestrator runs the command again
+once the new head is there, and after another pull request merged. Run again on a pull request it is already on for,
+its head must be the commit it was turned on at, or a clean merge of the base into it: first parent that commit,
+second a commit of the base, and in the whole git trees every file (path, mode and content) is the base's where only
+the base changed it since the two forked, and the head's where only the head did. Such a head gets auto-merge bound
+to it (turned off, then on with `--match-head-commit` of the new head; when that fails it stays off), and then the
+update when it is behind again. Any other head (one more change, a file both sides changed, a change of main left
+out, a tree GitHub cuts short) turns auto-merge off and is refused. New commits pushed with `bulbboard push-branch`
+turn auto-merge off too, and the new head needs a gate before it goes on again.
 
 The repo needs Allow auto-merge in its settings on GitHub; without it, gh's refusal is passed on. Every enable,
 update and disable is a line of `~/.config/bulbboard/auto-merge.jsonl` (the pull request, its head commit, the task
-and the gate's reviews with their verdicts) and of `server.log`; `bulbboard auto-merge --list` prints them. Turning
-the setting off turns auto-merge off on every pull request the log holds as on, and so does a start of Bulbboard with
-the setting off.
+and the gate's reviews with their verdicts) and of `server.log`; `bulbboard auto-merge --list` prints them. A pull
+request the command finds merged or closed is marked off in the log. Turning the setting off turns auto-merge off,
+in the background, on every pull request the log holds as on (where Bulbboard turned it on), and `server.log` says
+how it went; a start of Bulbboard with the setting off does the same.
 
 ## What sessions may do
 

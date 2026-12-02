@@ -359,14 +359,17 @@ default), the command refuses and the push waits for your yes.
 With the setting on, the orchestrator turns on GitHub's auto-merge for your own pull request once the milestone
 gate of its task has no MUST, and GitHub merges it when its required checks pass: you need not press merge. Only
 `bulbboard auto-merge` does it, and it checks in code: the setting, that you opened the pull request from a branch
-of the same repo (no fork, no outside contributor), that the gate reviewed exactly its head commit, and that it
-changes nothing under `.github/` or `scripts/`, no `package.json`, `package-lock.json`, `tsconfig*.json` or
-`CODEOWNERS`; anything else is yours to merge. A pull request that falls behind main gets main merged in, so it does
-not wait forever; new commits turn auto-merge off until a gate saw them. Each step is a line of a log
-(`bulbboard auto-merge --list`); turning the setting off turns auto-merge off on every pull request it was on for.
+of the same repo (no fork, no outside contributor), that a gate the orchestrator or you started reviewed exactly its
+head commit, that main requires a status check, and that it changes nothing under `.github/` or `scripts/`, no
+`package.json`, `package-lock.json`, `tsconfig*.json` or `CODEOWNERS`; anything else is yours to merge. Auto-merge
+is bound to the head commit the gate saw. A pull request that falls behind main gets main merged in, so it does not
+wait forever, and the orchestrator runs the command again to bind the new head; new commits turn auto-merge off until
+a gate saw them. Each step is a line of a log (`bulbboard auto-merge --list`); turning the setting off turns
+auto-merge off on every pull request Bulbboard turned it on for.
 
 - **Where:** Settings › Merge pull requests when CI is green (off by default); `bulbboard auto-merge` ([cli](cli.md#merge-a-pull-request-when-ci-is-green)).
-- **Needs:** Allow auto-merge in the repo's settings on GitHub.
+- **Needs:** Allow auto-merge in the repo's settings on GitHub, and at least one required status check on main (a
+  ruleset or branch protection); without one the command refuses.
 
 ### A change to Claude Code's configuration
 

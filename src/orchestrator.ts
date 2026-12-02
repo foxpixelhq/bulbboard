@@ -416,9 +416,11 @@ function pullRequest(you: string, You: string, autoMerge: boolean): string {
   required checks pass. Only this command: it checks the setting, that the pull request is ${you}'s own (no fork), the
   gate, and that it changes nothing under .github/ or scripts/, no package.json, package-lock.json, tsconfig*.json or
   CODEOWNERS. When it refuses, ${you} merges it; never work around a refusal.
+  The gate counts only when you start it yourself (no focus), never a worker.
 - After a pull request merged, run the command again for each other one it is on for: one that fell behind its base
-  branch gets the base merged in, or it would wait forever. New commits on a pull request turn auto-merge off; it needs
-  a gate of the new head before it goes on again. \`${CLI} auto-merge --list\` shows where it is on.`
+  branch gets the base merged in, or it would wait forever. That makes a new head: run the command again once it is
+  there, so auto-merge binds to it. New commits on a pull request turn auto-merge off; it needs a gate of the new
+  head before it goes on again. \`${CLI} auto-merge --list\` shows where it is on.`
     : `- ${You} merges it.`;
   return `## Shipping a branch
 
