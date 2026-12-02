@@ -336,7 +336,7 @@ after every task Bulbboard starts.
 ### Merge main into a worker's branch
 
 With the setting on, a worker brings the default branch into its own branch with `bulbboard sync-main`,
-without a permission prompt. It runs only in the worker's own worktree, on a branch of its own, with no
+without a permission prompt, as origin has it now (it fetches that branch first). It runs only in the worker's own worktree, on a branch of its own, with no
 uncommitted changes; a conflict stops the merge with the files listed, for the worker to resolve and
 finish with `git commit --no-edit`. Off (the default), the command refuses and the worker asks you.
 Merging into main, a push, a pull request and a plain `git merge` still ask. The setting is read each time

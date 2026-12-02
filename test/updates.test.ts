@@ -16,7 +16,6 @@ import {
   changesBetween,
   compareVersions,
   inRange,
-  insecureTransport,
   lockDiffers,
   onBuildChecked,
   nodeRange,
@@ -27,6 +26,7 @@ import {
   redact,
   tagVersion,
 } from '../src/updates.ts';
+import { insecureTransport } from '../src/gitSafe.ts';
 import { BuildWatch } from '../src/build.ts';
 import { result, scratch, waitFor } from './helpers.ts';
 

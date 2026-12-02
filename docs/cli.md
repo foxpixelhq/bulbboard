@@ -298,9 +298,17 @@ command checks the rest itself each time it runs, and merges only when all of th
   both or neither it is unknown, and the command refuses.
 - **A clean tree.** No changed tracked files, staged or not; untracked files do not count.
 
-It merges the local default branch (the one finished work is merged into) with `git merge --no-edit`;
-nothing is fetched or pushed. Exit 0: merged, or already up to date. Exit 1: the merge stopped (a
-merge still running after 30 minutes is stopped, and the worker is told to check `git status`). On a
+It fetches the default branch from origin (that one branch, into `origin/<branch>`, no tags) the way the
+update check fetches (docs/updates.md): no program from the repo's git config, your own credential helpers,
+and git told not to prompt (`GIT_TERMINAL_PROMPT=0`, and `GCM_INTERACTIVE=never` for Git Credential
+Manager); an ssh key with a passphrase and no agent can still wait until the 2-minute limit. It refuses an
+origin reached over `git://`, `http://` or `ftp://`, which has no authentication. Then it merges the branch as
+origin has it now with `git merge --no-edit`: finished work is merged on origin, so the local default branch is
+often behind, and it is not moved. Without an origin it merges the local default branch. Nothing is pushed.
+Exit 0: merged, or already up to date. Exit 1: nothing was merged because the fetch failed (the worker runs it
+again in a moment, and reports it if it keeps failing), origin has no branch of that name, or origin is
+reached without authentication (both reported, as running it again will not help); or the merge
+stopped (a merge still running after 30 minutes is stopped, and the worker is told to check `git status`). On a
 conflict the worktree is left in the merge and the files in conflict are listed: the worker resolves
 them, runs `git add` and finishes with `git commit --no-edit` (`git merge --continue` and `--abort`
 ask). Exit 2: refused, or given an argument; nothing was merged. The merge runs the repo's git hooks as

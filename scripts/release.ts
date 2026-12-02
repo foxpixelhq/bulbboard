@@ -16,16 +16,15 @@ import { type Runner, type RunResult, run } from '../src/run.ts';
 import { recordCounts } from './test-counts.ts';
 import { markRelease } from '../src/restartBlockers.ts';
 import { changelogSection } from './publish.ts';
+import { GIT_ENV, insecureTransport } from '../src/gitSafe.ts';
 import {
   FETCH_ORIGIN,
-  GIT_ENV,
   ORIGIN_TAGS,
   type Version,
   compareVersions,
   type ChangelogSection,
   firstLine,
   hasSecurityGroup,
-  insecureTransport,
   packageVersion,
   parseChangelog,
   parseVersion,

@@ -777,12 +777,48 @@ const GH_KNOWN = new Set(
   ).split(' '),
 );
 
-/** Whether a text holds the words of an outward command, for code Bulbboard cannot read as a shell. */
+/**
+ * gh commands that make or change a release, or start a workflow (the one that publishes runs on a release tag):
+ * always the person's, whatever the worker push setting says (push-branch pushes one branch, never a tag).
+ * `gh release create` makes the tag on GitHub when it is not there yet; `gh run rerun` runs a workflow again with the
+ * GITHUB_SHA and GITHUB_REF of its first event (GitHub's docs on re-running workflows), so a re-run of a tag's run
+ * starts its release job again.
+ */
+const GH_RELEASE_ACTIONS: Record<'release' | 'workflow' | 'run', string[]> = {
+  release: ['create', 'edit', 'delete', 'delete-asset', 'upload'],
+  workflow: ['run', 'enable', 'disable'],
+  run: ['rerun'],
+};
+
+/**
+ * Whether a `git push` sends a tag, as its words say: `--tags`, `--follow-tags`, `--mirror`, a refspec under
+ * refs/tags/, `tag <name>`, or push.followTags set with `-c`. A push of a tag starts a release, so the prompt names
+ * it; every push asks anyway, and one whose words do not say (a tag pushed by its short name, push.followTags in
+ * the repo's config) asks as a push.
+ */
+function pushesTag(options: Word[], rest: Word[]): boolean {
+  if (rest.some((w) => ['--tags', '--follow-tags', '--mirror'].includes(w.text) || /(^|[+:])refs\/tags\//.test(w.text))) return true;
+  if (rest.some((w, j) => w.text === 'tag' && j > 0 && !rest[j - 1]!.text.startsWith('-') && rest[j + 1] !== undefined)) return true;
+  return options.some((w, j) => {
+    const value = w.text === '-c' ? (options[j + 1]?.text ?? '') : w.text.startsWith('-c') ? w.text.slice(2) : '';
+    return /^push\.followtags(=(?!(false|no|off|0)$).*)?$/i.test(value);
+  });
+}
+
+/**
+ * Whether a text holds the words of an outward command, for code Bulbboard cannot read as a shell. A git config key
+ * (`push.followTags`, `pull.rebase`: the word, a dot, a name) is not the command of that word; the same word later in
+ * the text still is (`git -c push.followTags=true push`).
+ */
 export function mentionsOutward(text: string, commit = false): Outward {
-  const git = /\b(?:git|hub)\b[^\n;]*?\b(push|merge|pull|send-pack|http-push|pull-request|dcommit)\b/.exec(text);
+  const git = /\b(?:git|hub)\b[^\n;]*?\b(push|merge|pull|send-pack|http-push|pull-request|dcommit)\b(?!\.[A-Za-z])/.exec(text);
   if (git) return `git ${git[1]}`;
   const gh = /\bgh\b[^\n;]*?\bpr\b[^\n;]*?\b(create|merge|new)\b/.exec(text);
   if (gh) return `gh pr ${gh[1]}`;
+  for (const [group, actions] of Object.entries(GH_RELEASE_ACTIONS)) {
+    const found = new RegExp(String.raw`\bgh\b[^\n;]*?\b${group}\b[^\n;]*?\b(${actions.join('|')})\b`).exec(text);
+    if (found) return `gh ${group} ${found[1]}`;
+  }
   if (/\b(?:mergePullRequest|createPullRequest|enablePullRequestAutoMerge)\b/.test(text)) return 'a pull request through the GitHub API';
   if (commit && /\bgit\b[^\n;]*?\bcommit\b/.test(text)) return 'git commit';
   return null;
@@ -1506,6 +1542,7 @@ class Follower {
     const verb = sub.text;
     const rest = args.slice(i + 1);
     const firstArg = rest.find((w) => !w.text.startsWith('-'))?.text ?? '';
+    if (verb === 'push' && pushesTag(args.slice(0, i), rest)) return 'git push of a tag';
     if (GIT_OUTWARD.has(verb)) return `git ${verb}`;
     if (this.ctx.commit && verb === 'commit') return 'git commit';
     if (GIT_OUTWARD_SUB[verb]?.includes(firstArg)) return `git ${verb} ${firstArg}`;
@@ -1589,6 +1626,7 @@ class Follower {
     if (!group) return null;
     if (group.dynamic || action?.dynamic) return this.unsure('a gh command only known when it runs');
     if (group.text === 'pr' && ['create', 'new', 'merge'].includes(action?.text ?? '')) return `gh pr ${action!.text}`;
+    if (Object.hasOwn(GH_RELEASE_ACTIONS, group.text) && GH_RELEASE_ACTIONS[group.text as keyof typeof GH_RELEASE_ACTIONS].includes(action?.text ?? '')) return `gh ${group.text} ${action!.text}`;
     // gh repo create --push pushes the local commits; gh repo sync updates a branch from another repo, on GitHub or here.
     if (group.text === 'repo' && action?.text === 'sync') return 'gh repo sync';
     if (group.text === 'repo' && action?.text === 'create') {

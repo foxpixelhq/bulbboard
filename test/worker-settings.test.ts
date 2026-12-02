@@ -6,7 +6,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import {
   guardHookCommand,
   outwardHookCommand,
   outwardHookOutput,
+  outwardUnchecked,
   protectDecision,
   protectHookCommand,
   protectedPlaces,
@@ -53,9 +54,9 @@ const line = (entry: Record<string, unknown>) => JSON.stringify(entry);
 const user = (content: unknown, extra: Record<string, unknown> = {}) => line({ type: 'user', message: { role: 'user', content }, ...extra });
 
 /** Runs the CLI as Claude Code runs a hook: JSON on stdin. */
-function run(args: string[], stdin: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], stdin: string, env: Record<string, string> = {}, cli = CLI): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? '', HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH ?? '', HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => (stdout += c));
@@ -132,7 +133,10 @@ describe('the settings of a worker', () => {
     const readable =
       "Write each shell command so Bulbboard can read it: name each program as written, never in a variable or $(…) (Bulbboard as `bulbboard`, or `'/usr/local/bin/node' '/opt/bb/bin/bulbboard.mjs'` when that is not found); " +
       'change files with the Edit tool, not with a script written and run in the same command; send output to a literal file path; run one program per command. ' +
-      'A command it cannot read is refused back to you with the reason, and nobody is asked: rewrite it that way.';
+      'A command it cannot read is refused back to you with the reason, and nobody is asked: rewrite it that way. ' +
+      // What the hook says when it could not check a command: the worker knows before it meets one.
+      'A command it could not check (it could not run, or not finish in time) is refused too, and nobody is asked. ' +
+      'Run it again in a moment, as it is; after 3 such refusals in a row, stop and report it instead of trying another way.';
     const flat = (text: string) => text.replace(/\s+/g, ' ');
     assert.ok(flat(builtInBrief('Ada', undefined, { cli })).includes(`${readable} Only a push, a merge or a pull request asks Ada.`), 'the worker brief');
     assert.ok(flat(readOnlyBrief('Ada', undefined, { cli })).includes(`${readable} - Something outside the task`), 'the read-only brief, without the push line');
@@ -487,6 +491,18 @@ describe("a worker's writes to Bulbboard's own files", () => {
 describe('the outward check of a worker\'s shell commands', () => {
   const call = (command: unknown, extra: Record<string, unknown> = {}) => ({ tool_name: 'Bash', cwd: dir, tool_input: { command }, ...extra });
   const answer = (out: string) => (out === '' ? null : (JSON.parse(out) as { hookSpecificOutput: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string } }).hookSpecificOutput);
+  /**
+   * A command Bulbboard could not check goes back to the session, worker or read-only, and nobody is asked: the
+   * reason says so, to run it again and to stop and report after 3 refusals in a row (the briefs say the same), and
+   * holds no single quote, as the hook's command line prints it inside one.
+   */
+  const assertUnchecked = (got: ReturnType<typeof answer>, kind: 'ask' | 'deny', what: string) => {
+    assert.equal(got?.permissionDecision, 'deny', what);
+    const reason = got!.permissionDecisionReason;
+    assert.match(reason, /^Bulbboard could not check this command\b.*, so it did not run and nobody was asked\. Run it again in a moment, as it is; after 3 such refusals in a row, stop and report it/, what);
+    assert.match(reason, kind === 'ask' ? /A push, a merge or a pull request still asks the person\.$/ : /This is a read-only task/, what);
+    assert.ok(!reason.includes("'"), `${what}: no single quote`);
+  };
 
   it('asks a worker, refuses a read-only one, and leaves anything else to the usual rules', () => {
     const env = { HOME: dir };
@@ -530,12 +546,16 @@ describe('the outward check of a worker\'s shell commands', () => {
       [call('git push origin v1.0'), 'ask', 'deny'],
       [call('git push origin refs/tags/v1.0:refs/tags/v1.0'), 'ask', 'deny'],
       [call('bulbboard push-branch && git push origin --tags'), 'ask', 'deny'],
+      // A release, and a workflow run, are the person's too: gh release create makes the tag on GitHub.
+      [call('gh release create v1.0.4 x.tgz'), 'ask', 'deny'],
+      [call('bulbboard push-branch && gh workflow run package.yml'), 'ask', 'deny'],
       // push-branch with an argument is not the exact allowed command, and the hook does not allow anything.
       [call('bulbboard push-branch --tags'), null, null],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { command: 'git -C . push' } }, 'ask', 'deny'],
       [{ tool_name: 'Monitor', cwd: dir, tool_input: { ws: { url: 'wss://x' } } }, null, null],
-      [call(undefined), 'ask', 'deny'],
-      [{}, 'ask', 'deny'],
+      // Input it cannot check goes back to the session: nobody is asked.
+      [call(undefined), 'deny', 'deny'],
+      [{}, 'deny', 'deny'],
       // A command it cannot read goes back to the session refused, the person is not asked; a push beside it asks.
       [call('$CMD status'), 'deny', 'deny'],
       [call('B=$(which node); $B --version'), 'deny', 'deny'],
@@ -562,7 +582,7 @@ describe('the outward check of a worker\'s shell commands', () => {
     const asked = answer(outwardHookOutput(call('git -C . push'), 'ask', env))!;
     assert.equal(asked.hookEventName, 'PreToolUse');
     assert.match(asked.permissionDecisionReason, /a worker asks you before a push, a merge or a pull request, and this command may do one \(git push\)/);
-    assert.match(answer(outwardHookOutput(call(1), 'ask', env))!.permissionDecisionReason, /could not check this command, so it asks you first/);
+    for (const kind of ['ask', 'deny'] as const) assertUnchecked(answer(outwardHookOutput(call(1), kind, env)), kind, 'input it cannot check');
     assert.match(answer(outwardHookOutput(call('git commit'), 'deny', env))!.permissionDecisionReason, /read-only task.*\(git commit\)/);
     // The refusal tells the session what it could not read and how to write it; the briefs say the same.
     const refused = answer(outwardHookOutput(call('$CMD status'), 'ask', env))!.permissionDecisionReason;
@@ -596,7 +616,8 @@ describe('the outward check of a worker\'s shell commands', () => {
     assert.equal(outwardHookOutput(call('gx'), 'ask', own), '', "another session's snapshot is not this one's");
     assert.equal(answer(outwardHookOutput(call('gx'), 'ask', { HOME: dir, CLAUDE_CONFIG_DIR: claude }))?.permissionDecision, 'ask', 'no session file: the newest snapshots');
     const late = answer(outwardHookOutput(call('git status'), 'ask', own, Date.now() - 1));
-    assert.deepEqual([late?.permissionDecision, late?.permissionDecisionReason.startsWith('Bulbboard could not finish checking this command (a check that ran out of time)')], ['ask', true], 'past the deadline it asks: no rewrite would help');
+    assertUnchecked(late, 'ask', 'past the deadline: back to the worker, nobody asked');
+    assert.match(late!.permissionDecisionReason, /^Bulbboard could not check this command \(a check that ran out of time\)/);
     mkdirSync(path.join(dir, '.claude', 'shell-snapshots'), { recursive: true });
     writeFileSync(path.join(dir, '.claude', 'shell-snapshots', 'snapshot-zsh-1795000002300-cccccc.sh'), "alias -- gm='git merge'\n");
     assert.equal(answer(outwardHookOutput(call('gm'), 'ask', { HOME: dir }))?.permissionDecision, 'ask', '~/.claude without CLAUDE_CONFIG_DIR');
@@ -613,8 +634,16 @@ describe('the outward check of a worker\'s shell commands', () => {
     // It names the CLI by the node and script the hook runs from, as the brief does.
     assert.ok(back?.permissionDecisionReason.includes(`Bulbboard as \`bulbboard\`, or \`'${process.execPath}' '${CLI}'\` when that is not found`), back?.permissionDecisionReason);
     assert.equal(answer((await run(['anchor', '--outward', 'deny'], JSON.stringify(call('git commit -m x')))).stdout)?.permissionDecision, 'deny');
-    assert.equal(answer((await run(['anchor', '--outward', 'ask'], 'not json')).stdout)?.permissionDecision, 'ask');
-    assert.equal(answer((await run(['anchor', '--outward', 'deny'], 'not json')).stdout)?.permissionDecision, 'deny');
+    for (const kind of ['ask', 'deny'] as const) assertUnchecked(answer((await run(['anchor', '--outward', kind], 'not json')).stdout), kind, `${kind}: input it cannot read`);
+    // The CLI without its code (src/ missing: a broken install, an update half done) gives its own words, the same.
+    const bare = path.join(dir, 'no-code', 'bin', 'bulbboard.mjs');
+    mkdirSync(path.dirname(bare), { recursive: true });
+    copyFileSync(CLI, bare);
+    for (const kind of ['ask', 'deny'] as const) {
+      const got = answer((await run(['anchor', '--outward', kind], JSON.stringify(call('git status')), {}, bare)).stdout);
+      assertUnchecked(got, kind, `${kind}: its code cannot be loaded`);
+      assert.equal(got!.permissionDecisionReason, outwardUnchecked(kind), `${kind}: the words of outwardUnchecked`);
+    }
     assert.equal((await run(['anchor', '--outward', 'allow'], JSON.stringify(call('git push')))).code, 2, 'it never answers allow');
   });
 
@@ -629,8 +658,7 @@ describe('the outward check of a worker\'s shell commands', () => {
         endStdin(child, JSON.stringify(call('git status')));
       });
       assert.equal(out.code, 0);
-      assert.equal(answer(out.stdout)?.permissionDecision, kind, 'even for a command that would pass');
-      assert.match(answer(out.stdout)!.permissionDecisionReason, /could not check this command/);
+      assertUnchecked(answer(out.stdout), kind, `${kind}: even for a command that would pass`);
     }
   });
 });
