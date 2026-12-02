@@ -123,7 +123,9 @@ bulbboard push-branch                      a worker pushes its own branch and op
 bulbboard setup                            open Bulbboard and its setup guide, as bulbboard alone does; asks nothing
 bulbboard setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails]
   [--no-app] [--adopt-findings] [--agent claude]   for scripts: make every change (or only show them);
-                                             --remove takes them back (install.md); --help (-h) lists the options
+                                             --help (-h) lists the options
+bulbboard setup --remove [--yes]           the uninstall: shows what setup added, asks y/N, then takes it back
+                                             (install.md); a script passes --yes, without a terminal it must
 bulbboard app [--remove]                   macOS: build the Bulbboard app into ~/Applications, or remove it (--help too)
 bulbboard selftest                         check this install without a server: Node, the page's files, xterm,
                                              a terminal that runs; exit 0, or 1 with what is missing
@@ -136,7 +138,8 @@ bulbboard url                              print the page link
 bulbboard open                             open Bulbboard (bulbboard alone in a terminal does the same): on a Mac
                                              the app, built first when missing or out of date; without the
                                              Xcode Command Line Tools, from npx or on Linux the page in your
-                                             browser, with the server started in the background (install.md)
+                                             browser, with the server started in the background (install.md);
+                                             with BULBBOARD_URL set, the page of the server at that address
 bulbboard token rotate                     a new token: earlier links stop working (Settings › Help › Rotate the token does the same)
 bulbboard <module> [<verb> ...]            a verb of one of your modules (modules.md); alone, its verbs
 ```

@@ -332,7 +332,7 @@ const USAGE = `Usage: bulbboard [<command>]   (alone, in a terminal: open Bulbbo
   setup                            open Bulbboard and its setup guide, as bulbboard alone does; asks nothing
   setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
                                    for scripts: make every change the guide offers (or only show them)
-  setup --remove                   take back what setup added (npm run setup is the same command)
+  setup --remove [--yes]           the uninstall: take back what setup added, after a y/N (--yes in a script)
   app [--remove]                   macOS: build the Bulbboard app into ~/Applications (swiftc, about 20 s, no
                                    network), or remove it; setup does the same as one of its steps
   selftest                         check this install without a server: Node, the page's files, xterm and
@@ -1994,6 +1994,19 @@ const commands = {
     console.log('The CLI and the Mac app read the file and keep working. A page that is open needs the new link: bulbboard open.');
   },
 
+  /**
+   * bulbboard open with BULBBOARD_URL set: the page of the server at that address, in the browser, as
+   * before the app; nothing is built or started (without it, src/openApp.ts, below).
+   */
+  async open() {
+    const { openPage } = await code('launch');
+    // The page hands the token to whatever serves it, so only to a listener of yours, as npm start checks.
+    const owner = await ownerProblem();
+    if (owner) throw new CliError(owner);
+    // Through a private redirect page, so the token never shows in open's arguments (ps shows those to everyone).
+    const problem = await openPage(`${baseUrl()}/#token=${token()}`, home);
+    if (problem) throw new CliError(`Could not open the page: ${problem}\nbulbboard url prints the link.`);
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);
@@ -2099,7 +2112,7 @@ if (command === 'serve') {
   // Without a server: a worker pushes its own branch and opens or updates its pull request (src/pushBranch.ts).
   const { pushBranchCli } = await code('pushBranch');
   process.exitCode = await pushBranchCli(rest);
-} else if (opensBare || command === 'open') {
+} else if (opensBare || (command === 'open' && !envSource(process.env, 'URL'))) {
   // Without a server: the Mac app, built when missing or out of date, or the page in the browser (src/openApp.ts).
   const { openCli } = await code('openApp');
   process.exitCode = await openCli(rest, root);

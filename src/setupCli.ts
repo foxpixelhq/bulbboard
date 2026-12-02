@@ -23,13 +23,13 @@ const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statuslin
 
 export const SETUP_USAGE = `Usage: ${CLI} setup
        ${CLI} setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
-       ${CLI} setup --remove
+       ${CLI} setup --remove [--yes]
 
 Alone it asks nothing: it opens ${NAME} as \`${CLI}\` does, and the setup guide makes each change with your click.
   --yes             make every change at once, for scripts
   --dry-run         only show the changes
   --adopt-findings  read the findings another tool left in ~/.claude/findings; without it ${CLI} uses a folder of its own there
-  --remove          take back what setup added; findings, settings and the token stay
+  --remove          the uninstall: take back what setup added, after a y/N (with --yes, at once); findings, settings and the token stay
   --no-login        no start at login
   --no-statusline   leave Claude Code's status line alone
   --no-skill        no bulbboard-park-finding and council skills
