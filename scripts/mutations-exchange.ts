@@ -80,6 +80,44 @@ export const EXCHANGE: Mutation[] = [
     ['security-absent-is-no', 'an absent field means there is no security fix', "if (!fix || !running) return 'unknown';", "if (!fix || !running) return 'no';"],
     ['security-cache-dropped', 'the cache and the live answer lose the field', 'return { version, node, claudeCode: claude, lastSecurityFix };', 'return { version, node, claudeCode: claude, lastSecurityFix: null };'],
   ]),
+  // The release path after 1.0.4 (docs/updates.md, Homebrew and npm installs; docs/release.md): a Homebrew install
+  // learns its newest version from the tap, its Update runs brew update first and says why it failed, the release job
+  // waits for npm, and a release is prepared from a worktree.
+  ...forModule('src/registry.ts', ['test/registry.test.ts'], [
+    ['release-path-formula-version-line', "the formula's version line is not read, only its url", '/^\\s*version\\s+"([^"\\n]*)"/m.exec(text)?.[1] ?? ', ''],
+    ['release-path-tap-any-path', 'any file of GitHub\'s raw host is asked, not only the formula', 'target.href === TAP_FORMULA_URL', 'target.hostname === TAP_HOST'],
+  ]),
+  ...forModule('src/updates.ts', ['test/updates-package.test.ts'], [
+    ['release-path-brew-reads-npm', "a Homebrew install reads npm's latest, not its tap", "return this.#o.install.kind === 'homebrew' ? 'tap' : 'npm';", "return 'npm';"],
+    ['release-path-npm-asked-always', 'npm is asked for the version even when the tap has nothing newer', 'if (running && compareVersions(parseVersion(tap.version)!, running) <= 0) {', 'if (false) {'],
+    ['release-path-cache-kept', "a Homebrew install keeps a cache of npm's latest", 'if (from !== this.#source()) return;', ''],
+    ['release-path-version-mismatch', "npm's manifest of another version is offered", 'if (version !== null && parsed.manifest.version !== version) {', 'if (false) {'],
+    ['release-path-already-installed', 'brew\'s "already installed" is not told as "Homebrew does not have it yet"', "if (manager === 'brew' && line !== null && /already installed/i.test(line)) {", 'if (false) {'],
+    ['release-path-said-dropped', "a failed update does not quote the manager's line", "const line = managerSaid(info.output ?? '');", 'const line = null;'],
+  ]),
+  ...forModule('src/updateCommand.ts', ['test/terminals.test.ts', 'test/updates-package.test.ts'], [
+    ['release-path-brew-no-update', 'the Homebrew update runs brew upgrade without brew update', `export const BREW_SCRIPT = '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard';`, `export const BREW_SCRIPT = '"$0" upgrade foxpixelhq/tap/bulbboard';`],
+    ['release-path-said-last-line', "the manager's last line is quoted, not its Error or Warning", 'lines.findLast((line) => /^(?:Error:|Warning:|npm error\\b|npm ERR!)/.test(line)) ?? ', ''],
+  ]),
+  ...forModule('src/terminals.ts', ['test/terminals.test.ts'], [
+    ['release-path-end-output', 'onEnd gets no output, so a failed update cannot say why', 'terminal.scrollback.text().slice(-END_OUTPUT)', "''"],
+  ]),
+  ...forModule('scripts/publish.ts', ['test/package-release.test.ts'], [
+    ['release-path-staged-ignored', 'a version npm staged for approval is waited for in silence', 'return /\\bstag(?:e|ed|ing)\\b/i.test(output) && /approv|npm stage\\b/i.test(output);', 'return false;'],
+    ['release-path-poll-fixed', 'the wait between asks of npm is not the one set', 'await sleep(pollMs);', 'await sleep(15_000);'],
+    ['release-path-no-approval-hint', 'the wait that ends does not say where a staged version is approved', 'If npmjs.com lists it under Staged Packages, it waits for approval: ${APPROVE}. ', ''],
+  ]),
+  ...forModule('scripts/formula.rb.tmpl', ['test/package-release.test.ts'], [
+    ['release-path-formula-sleep', "the formula's test sleeps 3 s instead of waiting for the server", '    30.times do\n', '    sleep 3\n    1.times do\n'],
+  ]),
+  ...forModule('scripts/release.ts', ['test/release.test.ts'], [
+    ['release-path-worktree-any-commit', 'a worktree off origin\'s main is released with its own commits', '    if (start !== originMain) {\n      return fail(\n', '    if (false) {\n      return fail(\n'],
+    ['release-path-worktree-steps', "a worktree's next step says to switch to main", "${onMain ? 'git switch main && git pull --ff-only' : 'git fetch origin main && git switch --detach origin/main'}", 'git switch main && git pull --ff-only'],
+  ]),
+  ...forModule('public/updates.js', ['test/e2e/updates.spec.ts'], [
+    ['release-path-page-brew-command', 'the page shows brew update && brew upgrade as text, not as one command', '|(?:brew update && )?brew upgrade foxpixelhq', '|brew upgrade foxpixelhq'],
+    ['release-path-page-asks', 'the page names the registry when the tap could not be reached', "Could not reach ${v.asks ?? (registry ? 'registry.npmjs.org' : 'origin')}", "Could not reach ${registry ? 'registry.npmjs.org' : 'origin'}"],
+  ]),
   ...forModule('scripts/release.ts', ['test/release.test.ts'], [
     ['security-carry-over', 'a release without a Security group forgets the older fix', 'carried === null ? null : parseVersion(carried)', 'null'],
     ['security-in-version-branch', 'the field is written only when the version changes', 'if (current !== version || fixChanged) {', 'if (current !== version) {'],
