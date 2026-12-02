@@ -338,10 +338,14 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(page.locator('#guide-body').getByRole('checkbox', { name: /~\/notes/ })).toBeChecked();
     expect((await app.demo.sent('guide.count')).map((a) => a.body)).toEqual([{ path: '~/notes' }]);
 
-    // Settings: beside Repo folders, the folder lands as a line of the field, saved with Save; blocked, the field takes the focus.
+    // Settings, as in the guide: Choose folder… the main button, the folder a line of the field (saved with Save), the typed
+    // path under "Type a path instead"; blocked, the Folder path field takes the focus.
     await openSettings(app);
     const repos = await openSettingsSection(app, 'repos');
     const settingsChoose = repos.getByRole('button', { name: 'Choose folder…' });
+    await expect(settingsChoose).toHaveClass(/action-button/);
+    const settingsTyped = repos.getByRole('textbox', { name: 'Folder path' });
+    await expect(settingsTyped).toBeHidden();
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: '2 repos.', outcome: 'chosen', path: '/Users/ada/studio', repos: 2, risk: null } });
     const before = await page.locator('#setting-roots').inputValue();
     await settingsChoose.click();
@@ -350,7 +354,13 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(settingsChoose).toBeFocused();
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'There is no folder window here yet. Type the path instead.', outcome: 'blocked' } });
     await settingsChoose.click();
-    await expect(page.locator('#setting-roots')).toBeFocused();
+    await expect(repos.locator('[data-key="settings-pick-status"]')).toHaveText(/Type the path instead\./);
+    await expect(settingsTyped).toBeFocused();
+    await expect(repos.getByRole('button', { name: 'Type a path instead' }), 'unfolded for it').toHaveAttribute('aria-expanded', 'true');
+    await settingsTyped.fill('~/notes');
+    await repos.getByRole('button', { name: 'Add folder', exact: true }).click();
+    await expect(page.locator('#setting-roots')).toHaveValue(`${before}\n~/studio\n~/notes`);
+    await expect(settingsTyped).toHaveValue('');
   });
 
   test('In the Mac app: The app and start at login says the app is built and lists no item for it, and Choose folder… is the app’s own folder window, busy while it is open', async ({ app }) => {
@@ -359,11 +369,11 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await asTheMacApp(page);
     app.demo.useState(unfinished());
     await guide.open();
-    await guide.openPlanStep('The app and start at login', PLAN);
+    // The plan the server gives the app (setup.plan with inApp, test/guide-server.test.ts): no item for the app.
+    await guide.openPlanStep('The app and start at login', PLAN.filter((i) => i.id !== 'app'));
     await expect(page.locator('#guide-body [data-key="guide-app-built"]')).toContainText('it is built already');
     await expect(page.locator('#guide-body [data-key="guide-app-notice"]')).toHaveCount(0);
     await expect(page.locator('#guide-body .setup-items li')).toHaveCount(1);
-    await expect(page.locator('#guide-body .setup-items')).not.toContainText('The Mac app');
     expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === true)).toBe(true);
 
     await guide.openStep('You and your repos');

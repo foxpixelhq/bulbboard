@@ -6899,7 +6899,12 @@ details.panel[open] > summary::after {
   gap: 8px;
 }
 
-.folder-choice .folder-add label.field {
+/* Settings' Repo folders: the folder window and the typed path take a line of their own under the field. */
+.setting-control .folder-add {
+  flex: 1 1 100%;
+}
+
+.folder-add label.field {
   display: grid;
   flex: 1;
   gap: 4px;

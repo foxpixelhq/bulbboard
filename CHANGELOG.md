@@ -17,7 +17,7 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   app is built already; on a Mac without the Command Line Tools it says how to get them) and sets start at login,
   each with its own button, the change shown first, and Undo. Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of
   `bulbboard setup`.
-- Add folder opens the system's folder window: Choose folder… in the guide and beside Settings › Repo folders,
+- Add folder opens the system's folder window: Choose folder… in the guide and under Settings › Repo folders,
   the app's own window in the Mac app and macOS's in a browser. It says when a folder was chosen, the window was
   cancelled or could not open; typing the path stays under "Type a path instead".
 

@@ -4914,7 +4914,7 @@ function setupFooter() {
 
 function guideConnect() {
   const plan = setupPlan();
-  const items = plan.filter((item) => (item.step ?? 'connect') === 'connect');
+  const items = plan.filter((item) => item.step === 'connect');
   return h(
     'section',
     { class: 'guide-step' },
@@ -4988,8 +4988,7 @@ function guideStart() {
   const s = ui.state;
   const plan = setupPlan();
   const inApp = inMacApp();
-  // The server leaves the app's item out for the app (setup.plan's inApp); an older server's plan has it, so the page does too.
-  const items = plan.filter((item) => item.step === 'start' && !(inApp && item.id === 'app'));
+  const items = plan.filter((item) => item.step === 'start');
   const offersApp = !inApp && (items.some((item) => item.id === 'app') || Boolean(s.macApp));
   return h(
     'section',
@@ -8655,35 +8654,82 @@ function notifyTest() {
 }
 
 /**
- * Choose folder… beside Settings' Repo folders: the system's folder window, the folder added as a line of the field
- * (saved with the dialog's Save). The field stays for typing; focus goes back to the button, or to the field when the
- * window could not open.
+ * Choose folder… under Settings' Repo folders, as in the guide: the system's folder window as the main button, and a
+ * typed path under "Type a path instead". Either adds the folder as a line of the field (saved with the dialog's Save).
+ * Focus goes back to the button, or to the Folder path field when the window could not open.
  */
 function settingsFolderPicker() {
   const status = h('p', { class: 'picker-status', role: 'status', dataset: { key: 'settings-pick-status' } });
+  const typed = /** @type {HTMLInputElement} */ (h('input', { type: 'text', placeholder: '~/work', spellcheck: 'false', dataset: { key: 'settings-extra' } }));
+  // The dialog has no <details> (its own folds are buttons), so "Type a path instead" folds the same way.
+  const typePath = h('div', { id: 'settings-type-path', hidden: true });
+  /** @param {boolean} open */
+  const unfold = (open) => {
+    typePath.hidden = !open;
+    typeToggle.setAttribute('aria-expanded', String(open));
+  };
+  const typeToggle = h(
+    'button',
+    { type: 'button', class: 'quiet-button', 'aria-expanded': 'false', 'aria-controls': 'settings-type-path', dataset: { key: 'settings-type-path' }, onclick: () => unfold(typePath.hidden) },
+    'Type a path instead',
+  );
+  /**
+   * Adds `path` as the last line of the Repo folders field, unless it is there already, and says so.
+   * @param {string} path
+   * @param {string} said
+   */
+  const add = (path, said) => {
+    const field = /** @type {HTMLTextAreaElement | null} */ ($('settings-dialog').querySelector('#setting-roots'));
+    if (!field) return;
+    const lines = field.value.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.includes(path)) field.value = [...lines, path].join('\n');
+    status.dataset.pick = 'chosen';
+    delete status.dataset.tone;
+    status.textContent = `${said} Save to keep it.`;
+  };
   const choose = button(
     'Choose folder…',
     async () => {
       choose.disabled = true;
       status.dataset.pick = 'busy';
+      delete status.dataset.tone;
       status.textContent = 'The folder window is open: choose a folder there, or Cancel.';
       const result = await chooseFolder();
       choose.disabled = false;
-      status.dataset.pick = result.outcome;
-      const field = /** @type {HTMLTextAreaElement | null} */ ($('settings-dialog').querySelector('#setting-roots'));
-      if (result.outcome === 'chosen' && field) {
-        const lines = field.value.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (result.outcome === 'chosen') {
         const path = tilde(result.path);
-        if (!lines.includes(path)) field.value = [...lines, path].join('\n');
-        status.textContent = `Added ${path}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}. Save to keep it.`;
-      } else {
-        status.textContent = result.message;
+        add(path, `Added ${path}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.`);
+        choose.focus();
+        return;
       }
-      (result.outcome === 'blocked' ? field : choose)?.focus();
+      status.dataset.pick = result.outcome;
+      if (result.outcome === 'blocked') status.dataset.tone = 'warn';
+      status.textContent = result.message;
+      if (result.outcome === 'blocked') {
+        unfold(true);
+        typed.focus();
+      } else choose.focus();
     },
-    { key: 'settings-choose-folder' },
+    { key: 'settings-choose-folder', quiet: false },
   );
-  return [choose, status];
+  typePath.append(
+    h(
+      'div',
+      { class: 'form-row' },
+      h('label', { class: 'field' }, h('span', {}, 'Folder path'), typed),
+      button(
+        'Add folder',
+        () => {
+          const path = typed.value.trim();
+          if (!path) return typed.focus();
+          add(path, `Added ${path}.`);
+          typed.value = '';
+        },
+        { key: 'settings-add-folder' },
+      ),
+    ),
+  );
+  return h('div', { class: 'folder-add' }, h('div', { class: 'form-row' }, choose, status), h('div', {}, typeToggle), typePath);
 }
 
 $('open-settings').addEventListener('click', (event) => {
