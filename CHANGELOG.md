@@ -28,17 +28,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   `disable`, and `gh run rerun`, typed by a worker, now ask you: they start or change a release (a re-run of a
   tag's run runs its release job again). A push of a tag asks as "git push of a tag"; the push setting never
   covers it.
-## [1.0.3] - 2026-12-02
 
-Workers can push their own branch and open a pull request without a prompt (opt-in), the config guard stops holding
-workers for changes Claude Code makes by itself, and npm releases now come from GitHub Actions with provenance.
+## [1.0.4] - 2026-12-02
 
-### Added
-
-- Settings › Push and open pull requests without asking (off by default): a worker pushes its own branch and
-  opens or updates its pull request with `bulbboard push-branch`, without a prompt. Never the default branch,
-  never forced, only to origin as it was at the worker's start, on github.com; merging stays with you, and `git push` or `gh pr` typed by a worker still ask.
-  It needs the GitHub CLI logged in to github.com: Settings, Health and the command say when it is not.
+A change of Claude Code's configuration no longer holds workers unless you turn that on, and the orchestrator's
+guardrails with your own words from the chat are active at once.
 
 ### Changed
 
@@ -68,6 +62,31 @@ workers for changes Claude Code makes by itself, and npm releases now come from 
   Settings, also if you used Bulbboard before: a program a worker runs can change what later workers load, and you
   see it on Health afterwards. This is an accepted risk, described in
   [docs/security-model.md](docs/security-model.md) ("The accepted risk of that default").
+
+## [1.0.3] - 2026-12-02
+
+Workers can push their own branch and open a pull request without a prompt (opt-in), the config guard stops holding
+workers for changes Claude Code makes by itself, and npm releases now come from GitHub Actions with provenance.
+
+### Added
+
+- Settings › Push and open pull requests without asking (off by default): a worker pushes its own branch and
+  opens or updates its pull request with `bulbboard push-branch`, without a prompt. Never the default branch,
+  never forced, only to origin as it was at the worker's start, on github.com; merging stays with you, and `git push` or `gh pr` typed by a worker still ask.
+  It needs the GitHub CLI logged in to github.com: Settings, Health and the command say when it is not.
+
+### Changed
+
+- The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
+  `modelSettings`), the account's skill sync updating a skill it had (`skills/synced/`; a new synced skill
+  still waits for you) and an update of a plugin from the official
+  marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
+  new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
+  a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
+  changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
+
+### Security
+
 - A release is published to npm by GitHub Actions alone, from the tag's own workflow, with npm's trusted publishing:
   no npm token exists anywhere, and the package carries a provenance statement that ties it to the commit and the
   workflow run that built it (`npm audit signatures` checks it). It goes out only for a `v*` tag on `main` that only
