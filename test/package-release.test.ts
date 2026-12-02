@@ -771,6 +771,13 @@ describe('the release job (scripts/publish.ts): the GitHub Release, then npm, ea
       assert.deepEqual(ran[0], ['npm', 'view', 'bulbboard@1.2.3', 'dist.integrity', '--json', '--prefer-online'], what);
     }
     assert.deepEqual([npmDecision('a', null), npmDecision('a', 'a'), npmDecision('a', 'b')], ['publish', 'done', 'mismatch']);
+
+    // The release job's own wait (its defaults): at least 15 minutes before it gives up. 1.0.3 and 1.0.4 showed on npm
+    // 2 to 3 minutes after a wait of 2.5 minutes had given up.
+    let waited = 0;
+    const never: Exec = async (_command, args) => (args[0] === 'view' ? e404 : { code: 0, stdout: '+ bulbboard@1.2.3', stderr: '' });
+    await assert.rejects(publishToNpm({ version: '1.2.3', artifact: ART, run: never, sleep: async (ms) => void (waited += ms) }), /still did not show the version after 15 minutes/);
+    assert.ok(waited >= 15 * 60_000, `the default wait is ${waited / 60_000} minutes`);
   });
 });
 

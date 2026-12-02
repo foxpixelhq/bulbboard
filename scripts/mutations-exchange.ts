@@ -107,6 +107,8 @@ export const EXCHANGE: Mutation[] = [
   ]),
   ...forModule('scripts/publish.ts', ['test/package-release.test.ts'], [
     ['release-path-staged-ignored', 'a version npm staged for approval is waited for in silence', 'return /\\bstag(?:e|ed|ing)\\b/i.test(output) && /approv|npm stage\\b/i.test(output);', 'return false;'],
+    ['release-path-default-wait', 'the release job waits 2.5 minutes for npm again, as it did before 1.0.5', 'const tries = o.tries ?? 31;', 'const tries = o.tries ?? 10;'],
+    ['release-path-default-poll', 'the release job asks npm every 15 seconds, so its wait is shorter', 'const pollMs = o.pollMs ?? 30_000;', 'const pollMs = o.pollMs ?? 15_000;'],
     ['release-path-poll-fixed', 'the wait between asks of npm is not the one set', 'await sleep(pollMs);', 'await sleep(15_000);'],
     ['release-path-no-approval-hint', 'the wait that ends does not say where a staged version is approved', 'If npmjs.com lists it under Staged Packages, it waits for approval: ${APPROVE}. ', ''],
   ]),

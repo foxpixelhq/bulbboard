@@ -15,8 +15,9 @@ installs learn about a release.
 3. `git push -u origin release-X.Y.Z` and a pull request of it into `main`: the ruleset of `main` takes no direct
    push. Its CI gate and the Package checks (both legs, with `npm publish --dry-run`, and release-dry-run) run on it.
    Merge it.
-4. `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
-   on the merge commit, and refuses unless `main` is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
+4. `git switch main && git pull --ff-only` (in a worktree: `git fetch origin main && git switch --detach origin/main`),
+   then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
+   on the merge commit, and refuses unless the checkout is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
    CHANGELOG.md has its section, and neither the clone nor origin has the tag.
 5. `git push origin vX.Y.Z`. Only an admin can (the ruleset "release tags", below). From this moment clones update
    to it, and the tag starts `.github/workflows/package.yml` and CI's full run (`ci.yml`) at once.

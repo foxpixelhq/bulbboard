@@ -172,8 +172,9 @@ you want to look at what came in first, turn it off.
   1. the [local release gate](#the-local-release-gate) passes on that commit, before any push, whether
      or not CI also runs; if it fails, the release is undone as described there;
   2. `git push -u origin release-X.Y.Z` and a pull request of it into `main`;
-  3. once it is merged, `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`: it makes
-     the annotated tag `vX.Y.Z` on the merge commit, and only when `main` is exactly where origin's `main` is and
+  3. once it is merged, `git switch main && git pull --ff-only` (in a worktree: `git fetch origin main && git switch
+     --detach origin/main`), then `npm run release -- X.Y.Z --tag`: it makes
+     the annotated tag `vX.Y.Z` on the merge commit, and only when the checkout is exactly where origin's `main` is and
      `package.json` and `CHANGELOG.md` have the version. Then `git push origin vX.Y.Z` (an admin only). From this
      moment clones update to it, and CI publishes it: [docs/release.md](release.md) has what runs where.
 - **A tag on origin is never moved or reused.** Once the release commit is on origin, a broken release
@@ -233,7 +234,7 @@ request is not merged, and no tag was pushed), undo it in the clone and release 
 is fixed:
 
 ```sh
-git switch main
+git switch main               # in a worktree: git fetch origin main && git switch --detach origin/main
 git branch -D release-X.Y.Z   # the [Release] Bulbboard X.Y.Z commit; close its pull request if it has one
 git tag -d vX.Y.Z             # only when npm run release -- X.Y.Z --tag made it and it was not pushed
 ```
