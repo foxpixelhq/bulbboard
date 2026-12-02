@@ -435,7 +435,9 @@ describe('auto-merge in a running server', () => {
     await appendLog(logFile, line(2));
     const saved = await post('settings.update', { autoMerge: 'off' }, true);
     assert.equal(saved.message, 'Saved. Auto-merge is being turned off on 1 pull request; server.log says how it went.');
-    for (const deadline = Date.now() + 30_000; !server.output().includes('Auto-merge is off again on 1 pull request.'); ) {
+    // The start said the same of #1: this is the second time.
+    const outcomes = () => server.output().split('Auto-merge is off again on 1 pull request.').length - 1;
+    for (const deadline = Date.now() + 30_000; outcomes() < 2; ) {
       assert.ok(Date.now() < deadline, `server.log has the outcome: ${server.output().slice(-400)}`);
       await new Promise((r) => setTimeout(r, 100));
     }
