@@ -7,6 +7,22 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Changed
+
+- Two commands install Bulbboard: `brew install foxpixelhq/tap/bulbboard`, then `bulbboard`. `bulbboard` alone (and
+  `bulbboard open`) asks nothing: on a Mac it builds the Bulbboard app when it is missing or was built from an older
+  source (one line, "Building the Bulbboard app, about 20 s…", or "Updating…"), opens it, and only brings it to the
+  front when it is current; the app starts the server as its own child, with no login item until you turn on Start
+  at login in the setup guide. Without the Xcode Command Line Tools, from npx or on Linux the server starts in the
+  background and the page opens in your browser. `bulbboard setup` alone does the same and no longer asks anything
+  (the findings folder question moves to the setup guide); `--yes`, `--dry-run` and `--remove` stay for scripts
+  and uninstalling. README, docs/install.md and Homebrew's message after the install show the two commands.
+
+### Fixed
+
+- Whether the Mac app can be built is told by `xcode-select -p` and the files it names, never by running macOS's
+  stand-in `/usr/bin/swiftc`, which opened the system's install dialog on a Mac without the command line tools.
+
 ## [1.0.4] - 2026-12-02
 
 A change of Claude Code's configuration no longer holds workers unless you turn that on, and the orchestrator's

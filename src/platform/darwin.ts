@@ -7,7 +7,7 @@ import { ENV_PREFIX, LAUNCH_AGENT_LABEL, NAME } from '../brand.ts';
 import { STATUS_LINE, noticeLine, notificationsOf, type AppWhy } from '../appChannel.ts';
 import { regionOfLocale } from '../language.ts';
 import { appPaths } from '../paths.ts';
-import { describeFailure } from '../run.ts';
+import { type Runner, describeFailure } from '../run.ts';
 import { setupPaths } from '../setup.ts';
 import { LOGIN_SHELL } from '../serverPath.ts';
 import { loginCommand } from './loginCommand.ts';
@@ -22,6 +22,15 @@ const QUERY_TIMEOUT_MS = 10_000;
  */
 const BROWSER_QUERY =
   "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('http://127.0.0.1/')).path.js";
+
+/**
+ * Opens the Bulbboard app's bundle (src/openApp.ts), or brings it to the front when it runs: `bundle` is a
+ * path, never a link, so no token is in any process's arguments. Null when it opened, else why not.
+ */
+export async function openAppBundle(bundle: string, run: Runner): Promise<string | null> {
+  const opened = await run('/usr/bin/open', [bundle], { timeoutMs: OPEN_TIMEOUT_MS });
+  return opened.code === 0 ? null : describeFailure(`open ${path.basename(bundle)}`, opened, OPEN_TIMEOUT_MS);
+}
 
 /**
  * /usr/bin/open (by full path, not whatever PATH finds) is given only the redirect file, with -a the app

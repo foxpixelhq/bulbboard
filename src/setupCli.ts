@@ -1,5 +1,7 @@
-// `bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill (bulbboard-park-finding and the council skills)] [--no-cli] [--no-guardrails] [--no-app (the Mac app)] [--adopt-findings] [--agent claude]`
-// Shows every change first; changes outside ~/.config/bulbboard only with your yes (or --yes).
+// `bulbboard setup` alone asks nothing: it opens Bulbboard as `bulbboard` does (src/openApp.ts), and the setup guide
+// on the page makes each change with its own button. For scripts and uninstalling:
+// `bulbboard setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill (bulbboard-park-finding and the council skills)] [--no-cli] [--no-guardrails] [--no-app (the Mac app)] [--adopt-findings] [--agent claude]`
+// and `bulbboard setup --remove` (which shows what it takes back and asks first, in a terminal).
 // --agent is claude, which is also what it is without it: Codex and the others are planned, not supported yet.
 // bin/bulbboard.mjs runs it (`npm run setup` too); scripts/setup.ts is a shim for the old way in.
 
@@ -9,20 +11,23 @@ import { parseAgentArg } from './agentChoice.ts';
 import { CLI, NAME } from './brand.ts';
 import { claudeVersionProblem } from './claudeVersion.ts';
 import { checkPty } from './ptyCheck.ts';
-import { type InstallContext, foreignFindings, installContext, planInstall, planRemove, serverPathFor } from './install.ts';
+import { type InstallContext, installContext, planInstall, planRemove, serverPathFor } from './install.ts';
 import { installInfo } from './installKind.ts';
 import { platformFor } from './platform/index.ts';
 import { type Runner, run as realRun } from './run.ts';
 import { claudeForServer, loginShellFor } from './serverPath.ts';
+import { openBulbboard, openDeps } from './openApp.ts';
 import { type OpenWait, type PageOpener, openWhenAnswering, opensPage, pageOpener } from './setupOpen.ts';
 
 const OPTIONS = ['--dry-run', '--yes', '--remove', '--no-login', '--no-statusline', '--no-skill', '--no-cli', '--no-guardrails', '--no-app', '--adopt-findings'];
 
-export const SETUP_USAGE = `Usage: ${CLI} setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
+export const SETUP_USAGE = `Usage: ${CLI} setup
+       ${CLI} setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
+       ${CLI} setup --remove
 
-Shows every change setup would make, then makes them with your yes.
+Alone it asks nothing: it opens ${NAME} as \`${CLI}\` does, and the setup guide makes each change with your click.
+  --yes             make every change at once, for scripts
   --dry-run         only show the changes
-  --yes             make them without asking (needed where there is no terminal to answer)
   --adopt-findings  read the findings another tool left in ~/.claude/findings; without it ${CLI} uses a folder of its own there
   --remove          take back what setup added; findings, settings and the token stay
   --no-login        no start at login
@@ -33,10 +38,14 @@ Shows every change setup would make, then makes them with your yes.
   --no-app          no Mac app in ~/Applications
   --agent claude    the agent to set up (Claude Code, the only one supported now)`;
 
-/** What setup says, and its exit code 2, when it would have to ask and nothing can answer. */
+/** What setup says, and its exit code 2, when it would open the guide or ask, and no person is at a terminal. */
 export const NO_TERMINAL =
-  `${CLI} setup asks before it changes anything, and there is no terminal here to answer, so nothing was changed. ` +
+  `${CLI} setup alone opens the setup guide for a person at a terminal, and there is none here, so nothing was changed. ` +
   `Rerun it with --yes to make the changes, or with --dry-run to see them first.`;
+
+/** What setup says, with exit code 2, to an option that only goes with --yes or --dry-run. */
+export const NEEDS_YES = (option: string) =>
+  `${option} goes with --yes or --dry-run. ${CLI} setup alone asks nothing and opens the setup guide, where each change has its own button.`;
 
 /** The machine setup acts on; tests pass a scratch one. */
 export interface SetupDeps {
@@ -52,6 +61,8 @@ export interface SetupDeps {
   opener: PageOpener;
   /** How long and how often it asks the server (openWhenAnswering); tests pass a sleep that does not wait. */
   openWait: OpenWait;
+  /** `bulbboard` itself (src/openApp.ts), which setup alone runs; resolves with the exit code. */
+  openBulbboard: () => Promise<number>;
 }
 
 /** Runs setup for the package at `projectRoot` with the words after `setup`; resolves with the exit code. */
@@ -73,11 +84,21 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
       return 2;
     }
   }
-  // Without a terminal the question below would wait forever on a stdin that never answers: said at once, nothing written.
+  // Without a terminal there is nobody to open the guide for, or to answer --remove's question: said at once, nothing written.
   const terminal = deps.terminal ?? Boolean(process.stdin.isTTY);
-  if (!args.has('--yes') && !args.has('--dry-run') && !terminal) {
+  const scripted = args.has('--yes') || args.has('--dry-run');
+  if (!scripted && !terminal) {
     console.error(NO_TERMINAL);
     return 2;
+  }
+  if (!scripted && !args.has('--remove')) {
+    const alone = [...args][0];
+    if (alone !== undefined) {
+      console.error(NEEDS_YES(alone));
+      return 2;
+    }
+    // Setup alone is `bulbboard`: no question, no change outside Bulbboard's folder; the guide does the rest.
+    return (deps.openBulbboard ?? (() => openBulbboard(openDeps(path.resolve(projectRoot)))))();
   }
   const run = deps.run ?? realRun;
   const ask =
@@ -125,18 +146,8 @@ export async function runSetup(argv: string[], projectRoot: string, deps: Partia
       for (const file of pty.changed) console.log(`Made ${file} executable (terminals need it).`);
       if (pty.problem) console.warn(`Warning: ${pty.problem}`);
     }
-    // A findings folder another tool filled: asked in a terminal; with --yes, a dry run or nothing to answer with, Bulbboard's own folder (the plan says so).
-    let findings: 'adopt' | 'own' | undefined = args.has('--adopt-findings') ? 'adopt' : undefined;
-    if (!args.has('--remove') && findings === undefined && !args.has('--yes') && !args.has('--dry-run') && terminal) {
-      const foreign = await foreignFindings(ctx);
-      if (foreign) {
-        const answer = await ask(
-          `${foreign.dir} holds ${foreign.count} file${foreign.count === 1 ? '' : 's'} that ${NAME} did not create.\n` +
-            `Adopt it (read it in the inbox), or use a folder of ${NAME}'s own and leave it alone? [a = adopt / O = own] `,
-        );
-        findings = /^a/i.test(answer.trim()) ? 'adopt' : 'own';
-      }
-    }
+    // A findings folder another tool filled: Bulbboard's own folder, unless --adopt-findings (the guide asks the person).
+    const findings: 'adopt' | undefined = args.has('--adopt-findings') ? 'adopt' : undefined;
     const steps = args.has('--remove')
       ? await planRemove(ctx)
       : await planInstall(ctx, {

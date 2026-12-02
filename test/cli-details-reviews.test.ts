@@ -4,7 +4,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -390,14 +390,6 @@ describe('bulbboard CLI', () => {
     assert.equal((await cli(['frobnicate'])).code, 2);
   });
 
-  it('opens the page through openPage, and says why when it cannot', async () => {
-    // A folder that can never be made, so openPage stops before it runs open and no browser comes up.
-    const { code, stderr } = await cli(['open'], { BULBBOARD_HOME: '/dev/null/bulbboard' });
-    assert.equal(code, 1);
-    assert.match(stderr.trimEnd(), /^Could not open the page: Could not write \/dev\/null\/bulbboard\/open\.html: .*\nbulbboard url prints the link\.$/);
-    assert.ok(!stderr.includes('t0k'));
-  });
-
   it('sends the token only to a port a process of yours listens on, unless you set the URL', async () => {
     const free = NOTHING_LISTENS;
     const refused = await cli(['sessions'], { BULBBOARD_URL: '', BULBBOARD_PORT: String(free) });
@@ -435,23 +427,6 @@ describe('bulbboard CLI', () => {
       // It closes itself after its one answer; when the CLI never asked, it would keep the file running.
       once.close();
       once.closeAllConnections();
-    }
-  });
-
-  it('opens the page only at a port a process of yours listens on, unless you set the URL', async () => {
-    const home = await mkdtemp(path.join(tmpdir(), 'bulbboard-cli-'));
-    try {
-      const free = NOTHING_LISTENS;
-      const refused = await cli(['open'], { BULBBOARD_URL: '', BULBBOARD_PORT: String(free), BULBBOARD_HOME: home });
-      assert.equal(refused.code, 1);
-      assert.equal(refused.stderr.trim(), `Nothing of yours listens on 127.0.0.1:${free} (is Bulbboard running?), so the token was not sent there.`);
-      assert.deepEqual(await readdir(home), [], 'no redirect page was written');
-
-      // The fake server listens as you, so the check passes; the folder that cannot be made stops it before open runs.
-      const ours = await cli(['open'], { BULBBOARD_URL: '', BULBBOARD_PORT: new URL(fake.url).port, BULBBOARD_HOME: '/dev/null/bulbboard' });
-      assert.match(ours.stderr, /^Could not open the page: Could not write \/dev\/null\/bulbboard\/open\.html/);
-    } finally {
-      await rm(home, { recursive: true, force: true });
     }
   });
 });

@@ -4,6 +4,7 @@
 // SHA-256 of the source into Info.plist (BulbboardAppSource). The server compares that stamp with the
 // file of the install it runs from, so the page can say "Rebuild the app" when an update changed it.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { access, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
@@ -23,11 +24,40 @@ const infoPlist = (bundle: string): string => path.join(bundle, 'Contents', 'Inf
 /** An app build takes about 20 s; this is how long it may take before it is given up. */
 export const BUILD_TIMEOUT_MS = 300_000;
 
-/** The advice when there is no Swift compiler (docs/mac-app.md). */
-export const SWIFTC_ADVICE = 'Install the command line tools (xcode-select --install), then run `bulbboard app`.';
+/** The advice when there is no Swift compiler (docs/mac-app.md): `bulbboard` builds the app once the tools are there. */
+export const SWIFTC_ADVICE = 'Install the command line tools (xcode-select --install), then run `bulbboard` again.';
+
+/** Why the app cannot be built on this Mac: no Swift compiler. */
+export const NO_TOOLS = `The Xcode Command Line Tools are not installed, so the Bulbboard app cannot be built. ${SWIFTC_ADVICE}`;
 
 /** The Swift compiler on PATH, or null: macOS's /usr/bin/swiftc is a stand-in that asks to install the tools when they are missing. */
 export const findSwiftc = (env: NodeJS.ProcessEnv): string | null => whichIn(env, 'swiftc');
+
+/** macOS's stand-in: run without the tools, it opens the system's install dialog, so it is never run to find out. */
+export const SWIFTC_STAND_IN = '/usr/bin/swiftc';
+
+/** Where a developer folder keeps swiftc: the command line tools' own, or Xcode's toolchain. */
+const DEVELOPER_SWIFTC = ['usr/bin/swiftc', 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'];
+
+/**
+ * Why the app cannot be built here (NO_TOOLS), or null when a Swift compiler is there. A swiftc of its own
+ * on PATH (a Swift.org toolchain) counts as it is. The stand-in is never run: `xcode-select -p` (which opens
+ * no dialog) names the developer folder, and the stand-in works only when that folder holds a swiftc.
+ */
+export async function toolsProblem(
+  env: NodeJS.ProcessEnv,
+  run: Runner,
+  exists: (file: string) => boolean = existsSync,
+  which: (program: string) => string | null = (program) => whichIn(env, program),
+): Promise<string | null> {
+  const swiftc = which('swiftc');
+  if (swiftc === null) return NO_TOOLS;
+  if (path.resolve(swiftc) !== SWIFTC_STAND_IN) return null;
+  const selected = await run('/usr/bin/xcode-select', ['-p'], { timeoutMs: 10_000 });
+  const developer = selected.code === 0 ? selected.stdout.trim() : '';
+  if (path.isAbsolute(developer) && DEVELOPER_SWIFTC.some((file) => exists(path.join(developer, file)))) return null;
+  return NO_TOOLS;
+}
 
 /** The SHA-256 of the app's source in the install at `root`; null when the file is not there. */
 export async function sourceHash(root: string): Promise<string | null> {
@@ -86,7 +116,8 @@ export interface BuildAppOptions {
 /** Builds ~/Applications/Bulbboard.app. Never throws: the reason is the message. */
 export async function buildApp(o: BuildAppOptions): Promise<AppResult> {
   if ((o.os ?? process.platform) !== 'darwin') return { ok: false, message: 'The Bulbboard app is for macOS.' };
-  if (!findSwiftc(o.env)) return { ok: false, message: `swiftc is not on your PATH. ${SWIFTC_ADVICE}` };
+  const tools = await toolsProblem(o.env, o.run);
+  if (tools) return { ok: false, message: tools };
   const script = path.join(o.root, 'mac', 'build-app.sh');
   try {
     await access(script);
@@ -142,6 +173,13 @@ export async function appCli(argv: string[], root: string): Promise<number> {
 
 // ---------- what the server knows about the app ----------
 
+/** What the page says about the app (state.macApp, the setup guide in a browser): whether it is in ~/Applications, and why it cannot be built here. */
+export interface MacAppView {
+  installed: boolean;
+  /** NO_TOOLS when this Mac has no Swift compiler; null when `bulbboard` can build the app. */
+  problem: string | null;
+}
+
 /** What the page shows about a build of the app (UpdateView.appBuild). */
 export interface AppBuildView {
   /** A build of the app, started from the page, runs now. */
@@ -171,6 +209,7 @@ export interface AppWatchOptions {
 export class AppWatch {
   #o: Required<AppWatchOptions>;
   #state: AppState = { installed: false, stale: false };
+  #tools: string | null = null;
   #job: Promise<void> | null = null;
   #result: AppResult | null = null;
   #timer: NodeJS.Timeout | null = null;
@@ -192,6 +231,11 @@ export class AppWatch {
 
   async refresh(): Promise<void> {
     this.#state = await appState(this.#o.home, this.#o.stableRoot);
+    this.#tools = await toolsProblem(this.#o.env, this.#o.run);
+  }
+
+  macAppView(): MacAppView {
+    return { installed: this.#state.installed, problem: this.#tools };
   }
 
   get stale(): boolean {
