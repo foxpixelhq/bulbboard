@@ -1398,8 +1398,15 @@ async function outwardHook(answer, findingsDir) {
     process.exit(2);
   }
   /** @type {string} */
+  // Before src/ is loaded, or when it cannot be: the words of outwardUnchecked (src/workerSettings.ts), written out
+  // here; test/worker-settings.test.ts runs this path and holds them equal.
+  const after = answer === 'ask' ? 'A push, a merge or a pull request still asks the person.' : 'This is a read-only task: no push, merge, pull request or commit.';
   let unchecked = JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Bulbboard could not check this command, so it did not run and nobody was asked. Run it again in a moment.' },
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: `Bulbboard could not check this command, so it did not run and nobody was asked. Run it again in a moment, as it is; after 3 such refusals in a row, stop and report it instead of trying another way. ${after}`,
+    },
   });
   let finished = false;
   /** @param {string} text */

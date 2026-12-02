@@ -659,7 +659,9 @@ on 2.1.314 to 2.1.322 `env git push` was probably not held.
   merges, and so do `git send-pack`, `git subtree push|pull|merge`, `git lfs push`, hub's `pull-request`,
   `gh repo create --push`, `gh repo sync`, and a `gh api` call that changes something (another method than GET,
   or fields; GraphQL only for a mutation). A release is yours too: `gh release create|edit|delete|upload|delete-asset`
-  (`gh release create` makes the tag on GitHub when it is not there) and `gh workflow run|enable|disable` ask, and a
+  (`gh release create` makes the tag on GitHub when it is not there), `gh workflow run|enable|disable` and
+  `gh run rerun` (a re-run keeps the `GITHUB_SHA` and `GITHUB_REF` of its first event, so a tag's run starts its
+  release job again) ask, and a
   push whose words send a tag (`--tags`, `--follow-tags`, `--mirror`, `refs/tags/…`, `tag <name>`,
   `-c push.followTags=true`) asks as "git push of a tag", so the prompt says a release may start. For an
   interpreter (`node`, `python3`, `perl`, `ruby`, `awk` and others) every argument is searched for the words of an

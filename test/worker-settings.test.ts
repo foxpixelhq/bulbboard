@@ -6,7 +6,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import {
   guardHookCommand,
   outwardHookCommand,
   outwardHookOutput,
+  outwardUnchecked,
   protectDecision,
   protectHookCommand,
   protectedPlaces,
@@ -53,9 +54,9 @@ const line = (entry: Record<string, unknown>) => JSON.stringify(entry);
 const user = (content: unknown, extra: Record<string, unknown> = {}) => line({ type: 'user', message: { role: 'user', content }, ...extra });
 
 /** Runs the CLI as Claude Code runs a hook: JSON on stdin. */
-function run(args: string[], stdin: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], stdin: string, env: Record<string, string> = {}, cli = CLI): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? '', HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH ?? '', HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => (stdout += c));
@@ -634,6 +635,15 @@ describe('the outward check of a worker\'s shell commands', () => {
     assert.ok(back?.permissionDecisionReason.includes(`Bulbboard as \`bulbboard\`, or \`'${process.execPath}' '${CLI}'\` when that is not found`), back?.permissionDecisionReason);
     assert.equal(answer((await run(['anchor', '--outward', 'deny'], JSON.stringify(call('git commit -m x')))).stdout)?.permissionDecision, 'deny');
     for (const kind of ['ask', 'deny'] as const) assertUnchecked(answer((await run(['anchor', '--outward', kind], 'not json')).stdout), kind, `${kind}: input it cannot read`);
+    // The CLI without its code (src/ missing: a broken install, an update half done) gives its own words, the same.
+    const bare = path.join(dir, 'no-code', 'bin', 'bulbboard.mjs');
+    mkdirSync(path.dirname(bare), { recursive: true });
+    copyFileSync(CLI, bare);
+    for (const kind of ['ask', 'deny'] as const) {
+      const got = answer((await run(['anchor', '--outward', kind], JSON.stringify(call('git status')), {}, bare)).stdout);
+      assertUnchecked(got, kind, `${kind}: its code cannot be loaded`);
+      assert.equal(got!.permissionDecisionReason, outwardUnchecked(kind), `${kind}: the words of outwardUnchecked`);
+    }
     assert.equal((await run(['anchor', '--outward', 'allow'], JSON.stringify(call('git push')))).code, 2, 'it never answers allow');
   });
 

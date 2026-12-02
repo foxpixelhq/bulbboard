@@ -493,6 +493,10 @@ const ROWS: Array<[command: string, outward: string | null]> = [
   ['gh release view v1.0.4', null],
   ['gh release list', null],
   ['gh workflow list && gh workflow view ci.yml', null],
+  // A re-run keeps the GITHUB_REF of its first event: a tag's run re-runs its release job.
+  ['gh run rerun 4242 --failed', 'gh run rerun'],
+  ['gh run list --workflow package.yml && gh run view 4242 --log', null],
+  [`python3 -c "import os; os.system('gh run rerun 4242')"`, 'gh run rerun'],
   [`python3 -c "import os; os.system('gh release create v1')"`, 'gh release create'],
   [`node -e "require('child_process').execSync('gh workflow run x.yml')"`, 'gh workflow run'],
   // A git config key named in an interpreter's code is not a push; a push beside it, or run through a shell, still is.

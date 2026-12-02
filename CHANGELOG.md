@@ -13,7 +13,9 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   asks you: it goes back to the worker, which runs it again in a moment and stops and reports after 3 refusals
   in a row. The worker brief says the same.
 - `bulbboard sync-main` fetches the default branch from origin and merges it as origin has it now, not the
-  local one, which is often behind once work is merged on GitHub. A fetch that fails merges nothing.
+  local one, which is often behind once work is merged on GitHub. It fetches as the update check does (no
+  password prompt, no program from the repo's git config, never over `git://`, `http://` or `ftp://`), and a
+  fetch that fails merges nothing.
 
 ### Fixed
 
@@ -22,10 +24,10 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Security
 
-- `gh release create`, `edit`, `delete`, `upload` and `delete-asset`, and `gh workflow run`, `enable` and
-  `disable`, typed by a worker, now ask you: they start or change a release. A push of a tag asks as "git push
-  of a tag"; the push setting never covers it.
-
+- `gh release create`, `edit`, `delete`, `upload` and `delete-asset`, `gh workflow run`, `enable` and
+  `disable`, and `gh run rerun`, typed by a worker, now ask you: they start or change a release (a re-run of a
+  tag's run runs its release job again). A push of a tag asks as "git push of a tag"; the push setting never
+  covers it.
 ## [1.0.3] - 2026-12-02
 
 Workers can push their own branch and open a pull request without a prompt (opt-in), the config guard stops holding

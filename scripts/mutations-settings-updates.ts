@@ -76,6 +76,13 @@ export const SETTINGS_UPDATES: Mutation[] = [
     ['pin-npm', 'an npm install reads its page files from disk for each request', "install.kind === 'clone' || install.kind === 'npm'", "install.kind === 'clone'"],
     ['page-disk-look', 'a request for a kept page does not look at the disk, so the lamp never learns it moved on', '      const disk = await buildWatch.check();\n      return page.frozen ? buildWatch.running : disk;', '      return page.frozen ? buildWatch.running : await buildWatch.check();'],
   ]),
+  // What the update fetch and sync-main's fetch share (src/gitSafe.ts): no prompt, no transport without authentication.
+  ...forModule('src/gitSafe.ts', ['test/updates.test.ts', 'test/updates-git.test.ts', 'test/release.test.ts', 'test/sync-main.test.ts'], [
+    ['transport-http', 'origin over http is accepted', " || scheme === 'http'", ''],
+    ['transport-ftp', 'origin over ftp is accepted', " || scheme === 'ftp'", ''],
+    ['transport-git', 'origin over git:// is accepted', "scheme === 'git' || ", ''],
+    ['git-env', 'git may ask for a password in a terminal', "export const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };", 'export const GIT_ENV = {};'],
+  ]),
   ...forModule('src/updates.ts', ['test/updates.test.ts', 'test/updates-git.test.ts', 'test/changelog.test.ts', 'test/release.test.ts'], [
     ['lock-version', 'a release that only changes its own version needs npm ci', '      delete lock.version;\n', ''],
     ['lock-unreadable', 'an unreadable lock file does not need npm ci', 'return a === null || a !== strip(after);', 'return a !== strip(after);'],
@@ -91,9 +98,6 @@ export const SETTINGS_UPDATES: Mutation[] = [
     ['frozen-thaw-pinned', 'a failed update thaws a pinned page to the disk, not to the copies of the start', '    this.#files = this.#pinned;\n  }\n\n  read', '    this.#files = null;\n  }\n\n  read'],
     ['restart-cuts', 'Restart to update cuts off a terminal that runs something without refusing', 'if (cuts.length > 0 && !force) return refuse(', 'if (false) return refuse('],
     ['restart-force', 'Restart anyway is refused too', 'if (cuts.length > 0 && !force) return refuse(', 'if (cuts.length > 0) return refuse('],
-    ['transport-http', 'origin over http is accepted', " || scheme === 'http'", ''],
-    ['transport-ftp', 'origin over ftp is accepted', " || scheme === 'ftp'", ''],
-    ['transport-git', 'origin over git:// is accepted', "scheme === 'git' || ", ''],
     ['redact-all', 'only the first credential in a text is removed', '/(\\w+:\\/\\/)[^/@\\s]+@/g', '/(\\w+:\\/\\/)[^/@\\s]+@/'],
     ['first-line-length', 'a long git error is not cut', '      .slice(0, 240),', '      ,'],
     ['first-line-prefix', 'git "fatal: " prefixes stay in the message', ".replace(/^(fatal|error): /, '')\n", '\n'],
@@ -111,7 +115,6 @@ export const SETTINGS_UPDATES: Mutation[] = [
     ['fetch-interval-package', "a package check exactly at the interval is not made", "since >= (mode === 'manual' ? this.#o.manualEveryMs : this.#o.fetchEveryMs)) {\n      const fetched = await this.#git(FETCH_ORIGIN", "since > (mode === 'manual' ? this.#o.manualEveryMs : this.#o.fetchEveryMs)) {\n      const fetched = await this.#git(FETCH_ORIGIN"],
     ['fetch-local', 'a local check fetches too', "if (mode !== 'local' && since >= (mode === 'manual' ? this.#o.manualEveryMs : this.#o.fetchEveryMs)) {\n      const fetched = await this.#git(FETCH_ORIGIN", "if (since >= (mode === 'manual' ? this.#o.manualEveryMs : this.#o.fetchEveryMs)) {\n      const fetched = await this.#git(FETCH_ORIGIN"],
     ['fetch-keeps-time', 'a failed fetch forgets the last good one', 'fetchedAt: this.#cache.fetchedAt, problem', 'fetchedAt: null, problem'],
-    ['git-env', 'git may ask for a password in a terminal', "const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };", 'const GIT_ENV = {};'],
     ['fetch-force', 'a moved tag on origin is not overwritten locally', "'--prune', '--force', '--no-tags'", "'--prune', '--no-tags'"],
     ['fetch-no-tags', 'a fetch also brings your own tag namespace along', "'--force', '--no-tags'", "'--force'"],
     ['clone-toplevel', 'Bulbboard inside another repo updates that repo', 'if (folder !== this.#o.root && folder !== real) {', 'if (false) {'],

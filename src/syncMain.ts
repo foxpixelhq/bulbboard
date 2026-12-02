@@ -16,6 +16,7 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import { ENV_PREFIX, chooseAppDir } from './brand.ts';
 import { compareVersions } from './claudeVersion.ts';
+import { GIT_ENV, GIT_NO_PROGRAMS_ENV, insecureTransport, safeGitEnv } from './gitSafe.ts';
 import { parseParents } from './heavyRun.ts';
 import { appPathsIn } from './paths.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
@@ -230,23 +231,35 @@ export type MergeOutcome = { result: 'merged'; said: string } | { result: 'confl
 
 /**
  * What to merge: the default branch as origin has it now. With an origin, its default branch is fetched into
- * refs/remotes/origin/<base> (that one ref: no tags, no submodules, no prompt for a password) and the full ref is
+ * refs/remotes/origin/<base> (that one ref: no tags, no submodules) with the update fetch's environment (no program
+ * from the repo's config, the person's credential helpers, no prompt for a password: GIT_ENV), and the full ref is
  * merged, so a local branch named `origin/<base>` is never taken for it; finished work is merged on origin, so the
- * local default branch is often behind. Without an origin, the local default branch. `failed` when git could not
- * list the remotes or fetch: nothing is merged then, as a stale default branch is what this fetch is for.
+ * local default branch is often behind. Without an origin, the local default branch. `failed`, with what the worker
+ * does next, when origin is reached over a transport without authentication (git://, http://, ftp://), has no such
+ * branch, or git could not list the remotes or fetch: nothing is merged then, as a stale default branch is what this
+ * fetch is for.
  */
 export async function baseToMerge(cwd: string, base: string, run: Runner = realRun): Promise<{ ref: string; shown: string } | { failed: string }> {
+  const again = 'Run it again in a moment; if it keeps failing, report it.';
   const remotes = await run('git', ['remote'], { cwd, timeoutMs: GIT_TIMEOUT_MS });
-  if (remotes.code !== 0) return { failed: `git remote failed: ${said(remotes)}` };
+  if (remotes.code !== 0) return { failed: `git remote failed: ${said(remotes)}. ${again}` };
   if (!remotes.stdout.split('\n').includes('origin')) return { ref: base, shown: base };
+  // Every URL git may fetch from, as git rewrites them (insteadOf): one without authentication is refused, as the update fetch refuses it.
+  const urls = await run('git', ['remote', 'get-url', '--all', 'origin'], { cwd, timeoutMs: GIT_TIMEOUT_MS, env: GIT_NO_PROGRAMS_ENV });
+  if (urls.code !== 0) return { failed: `git remote get-url origin failed: ${said(urls)}. ${again}` };
+  const scheme = urls.stdout.split('\n').map((u) => insecureTransport(u.trim())).find((s) => s !== null);
+  if (scheme) {
+    return { failed: `origin is reached over ${scheme}://, which has no authentication: anyone on the way could hand over another ${base}. sync-main fetches only over https, ssh or a local path; report it, running it again will not help.` };
+  }
+  // The update fetch's environment (src/updates.ts): no program from the repo's config, the person's credential helpers, and no prompt.
+  const env = { ...(await safeGitEnv(run, cwd, GIT_TIMEOUT_MS, { credentials: true })), ...GIT_ENV };
   const tracking = `refs/remotes/origin/${base}`;
-  const fetch = await run('git', ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', 'origin', `+refs/heads/${base}:${tracking}`], {
-    cwd,
-    timeoutMs: GIT_TIMEOUT_MS,
-    env: { GIT_TERMINAL_PROMPT: '0' },
-  });
-  if (fetch.code !== 0) return { failed: `git fetch origin ${base} failed: ${said(fetch)}` };
-  return { ref: tracking, shown: `origin/${base}` };
+  const fetch = await run('git', ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', 'origin', `+refs/heads/${base}:${tracking}`], { cwd, timeoutMs: GIT_TIMEOUT_MS, env });
+  if (fetch.code === 0) return { ref: tracking, shown: `origin/${base}` };
+  // Exit 2 of ls-remote --exit-code: origin answered, and has no such branch. Running it again would not help.
+  const missing = await run('git', ['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${base}`], { cwd, timeoutMs: GIT_TIMEOUT_MS, env });
+  if (missing.code === 2) return { failed: `origin has no branch ${base}, the default branch here, so there is nothing of origin's to merge; report it, running it again will not help.` };
+  return { failed: `git fetch origin ${base} failed: ${said(fetch)}. ${again}` };
 }
 
 /**
@@ -331,7 +344,7 @@ export async function syncMainCli(words: string[], io: SyncIo = {}): Promise<num
   }
   const base = await baseToMerge(cwd, decision.base, run);
   if ('failed' in base) {
-    note(`sync-main: nothing was merged: ${base.failed}. Run it again in a moment; if it keeps failing, report it.`);
+    note(`sync-main: nothing was merged: ${base.failed}`);
     return SYNC_EXIT.stopped;
   }
   const outcome = await mergeBase(cwd, base.ref, run);

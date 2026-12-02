@@ -197,8 +197,13 @@ describe('bulbboard sync-main', () => {
     git(r.clone, 'branch', 'origin/main', 'main');
     git(r.origin, 'tag', 'v9.9.9');
     const ran: string[] = [];
-    const merged = await cli(r, r.wt, { run: (command, args, options) => (ran.push(command), run(command, args, options)) });
+    let fetchEnv: Record<string, string> = {};
+    const merged = await cli(r, r.wt, { run: (command, args, options) => (ran.push(command), args[0] === 'fetch' && (fetchEnv = options.env ?? {}), run(command, args, options)) });
     assert.equal(merged.code, SYNC_EXIT.merged, merged.note);
+    // The fetch runs as the update fetch does: git and Git Credential Manager never prompt, no program of the repo's config runs.
+    assert.deepEqual([fetchEnv.GIT_TERMINAL_PROMPT, fetchEnv.GCM_INTERACTIVE], ['0', 'never'], 'no prompt');
+    const keys = Object.entries(fetchEnv).filter(([k]) => k.startsWith('GIT_CONFIG_KEY_')).map(([, v]) => v);
+    assert.ok(keys.includes('core.hooksPath') && keys.includes('core.sshCommand'), `the safe git config: ${keys.join(', ')}`);
     assert.deepEqual(ran.filter((c) => c.endsWith('ps')), [['/bin/ps', '/usr/bin/ps'].find((p) => existsSync(p))], 'the system’s ps, by its path');
     assert.match(merged.out, /^sync-main: merged origin\/main into work: /);
     assert.equal(isAncestor(r.wt, git(r.origin, 'rev-parse', 'main')), true, "origin's main as it is now is in the branch");
@@ -274,14 +279,24 @@ describe('bulbboard sync-main', () => {
     assert.match(stopped.note, /^sync-main: git merge origin\/main failed: it did not finish in 30 minutes and was stopped, so the worktree may be in the middle of the merge .*check git status before you go on$/);
     assert.equal(mergeLimit, 30 * 60_000, 'the merge gets 30 minutes, not the 2 a read gets');
 
-    // An origin it cannot fetch from: nothing is merged, not even the local main, which may be behind.
-    const gone = setup(t);
-    git(gone.clone, 'remote', 'set-url', 'origin', path.join(gone.base, 'no-such-origin'));
-    commit(gone.clone, 'local.txt', 'from the local main\n');
-    const head = git(gone.wt, 'rev-parse', 'HEAD');
-    const unfetched = await cli(gone, gone.wt);
-    assert.equal(unfetched.code, SYNC_EXIT.stopped);
-    assert.match(unfetched.note, /^sync-main: nothing was merged: git fetch origin main failed: .*\. Run it again in a moment; if it keeps failing, report it\.$/);
-    assert.equal(git(gone.wt, 'rev-parse', 'HEAD'), head, 'nothing merged');
+    // An origin it cannot or may not fetch from: nothing is merged, not even the local main, which may be behind;
+    // the worker is told to run it again only when that may help.
+    const unfetched: Array<[string, (r: ReturnType<typeof setup>) => void, RegExp]> = [
+      ['an origin that is not there', (r) => git(r.clone, 'remote', 'set-url', 'origin', path.join(r.base, 'no-such-origin')), /^git fetch origin main failed: .*\. Run it again in a moment; if it keeps failing, report it\.$/],
+      ['an origin over http', (r) => git(r.clone, 'remote', 'set-url', 'origin', 'http://127.0.0.1:9/origin.git'), /^origin is reached over http:\/\/, which has no authentication: .*report it, running it again will not help\.$/],
+      ['an origin rewritten to git:// by insteadOf', (r) => git(r.clone, 'config', 'url.git://127.0.0.1:9/.insteadOf', `${r.base}/`), /^origin is reached over git:\/\/, which has no authentication/],
+      ["an origin without the default branch's name", (r) => git(r.origin, 'branch', '-m', 'main', 'trunk'), /^origin has no branch main, the default branch here, so there is nothing of origin's to merge; report it, running it again will not help\.$/],
+    ];
+    for (const [name, arrange, why] of unfetched) {
+      const gone = setup(t);
+      arrange(gone);
+      commit(gone.clone, 'local.txt', 'from the local main\n');
+      const head = git(gone.wt, 'rev-parse', 'HEAD');
+      const answer = await cli(gone, gone.wt);
+      assert.equal(answer.code, SYNC_EXIT.stopped, name);
+      assert.match(answer.note.replace(/^sync-main: nothing was merged: /, ''), why, name);
+      assert.match(answer.note, /^sync-main: nothing was merged: /, name);
+      assert.equal(git(gone.wt, 'rev-parse', 'HEAD'), head, `${name}: nothing merged`);
+    }
   });
 });

@@ -15,7 +15,7 @@ import { updateCommand } from './updateCommand.ts';
 import { compareVersions, inRange, nodeRange, packageVersion, parseVersion, tagVersion, versionText } from './versions.ts';
 import { isRecord } from './parsers/errors.ts';
 import { type Manifest, REGISTRY_HOST, REGISTRY_URL, type RegistryFetch, type Security, fetchRegistry, judgeManifest, manifestFrom, parseManifest } from './registry.ts';
-import { GIT_NO_PROGRAMS_ENV } from './gitSafe.ts';
+import { GIT_ENV, GIT_NO_PROGRAMS_ENV, insecureTransport } from './gitSafe.ts';
 import { type Runner, type RunResult, describeFailure } from './run.ts';
 import { platformFor } from './platform/index.ts';
 import type { StartAtLogin } from './platform/types.ts';
@@ -345,11 +345,6 @@ export const ORIGIN_TAGS = `refs/${CLI}/origin-tags`;
 /** origin's main and its release tags only, each forced and pruned to what origin has now. */
 export const FETCH_ORIGIN = ['fetch', '--quiet', '--prune', '--force', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main', `+refs/tags/v*:${ORIGIN_TAGS}/v*`];
 
-/** Transports without authentication: anyone on the network path could hand over another main and other tags. */
-export function insecureTransport(url: string): string | null {
-  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)?.[1]?.toLowerCase();
-  return scheme === 'git' || scheme === 'http' || scheme === 'ftp' ? scheme : null;
-}
 
 /** `running`: a Homebrew or npm update runs in its terminal tab. */
 export type UpdatePhase = 'saving-tabs' | 'switching' | 'installing' | 'running' | 'restarting' | 'restart-needed' | 'failed';
@@ -511,12 +506,6 @@ export interface UpdaterOptions {
 }
 
 const HOUR = 3_600_000;
-/**
- * git does not prompt in a terminal for a user name or password, and Git Credential Manager does not
- * open its window. An ssh key with a passphrase and no agent can still fail only at the timeout.
- */
-/** git never prompts for credentials: a fetch without access fails instead of waiting for an answer. */
-export const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
 const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 /** What cache/updates.json keeps: when the last fetch was tried and worked, and what the registry said (four fields). */

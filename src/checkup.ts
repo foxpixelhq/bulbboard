@@ -139,10 +139,10 @@ async function anchorChecks({ settings, script, time, outward }: AnchorInputs): 
     ok: checked !== null && checked < HOOK_DEADLINE_MS,
     detail:
       checked === null
-        ? 'The check of a worker’s shell commands failed on git status: every shell command of a worker would ask you.'
+        ? 'The check of a worker’s shell commands failed on git status: every shell command of a worker would be refused back to it, unchecked.'
         : checked < HOOK_DEADLINE_MS
-          ? `Answered in ${checked} ms; it runs before every shell command of a worker (past ${limit} it asks you).`
-          : `Answered in ${checked} ms, over ${limit}: every shell command of a worker would ask you.`,
+          ? `Answered in ${checked} ms; it runs before every shell command of a worker (past ${limit} the command is refused back to the worker).`
+          : `Answered in ${checked} ms, over ${limit}: every shell command of a worker would be refused back to it, unchecked.`,
   };
   return [hook, speed, out];
 }

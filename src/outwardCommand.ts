@@ -780,11 +780,14 @@ const GH_KNOWN = new Set(
 /**
  * gh commands that make or change a release, or start a workflow (the one that publishes runs on a release tag):
  * always the person's, whatever the worker push setting says (push-branch pushes one branch, never a tag).
- * `gh release create` makes the tag on GitHub when it is not there yet.
+ * `gh release create` makes the tag on GitHub when it is not there yet; `gh run rerun` runs a workflow again with the
+ * GITHUB_SHA and GITHUB_REF of its first event (GitHub's docs on re-running workflows), so a re-run of a tag's run
+ * starts its release job again.
  */
-const GH_RELEASE_ACTIONS: Record<'release' | 'workflow', string[]> = {
+const GH_RELEASE_ACTIONS: Record<'release' | 'workflow' | 'run', string[]> = {
   release: ['create', 'edit', 'delete', 'delete-asset', 'upload'],
   workflow: ['run', 'enable', 'disable'],
+  run: ['rerun'],
 };
 
 /**
@@ -1623,7 +1626,7 @@ class Follower {
     if (!group) return null;
     if (group.dynamic || action?.dynamic) return this.unsure('a gh command only known when it runs');
     if (group.text === 'pr' && ['create', 'new', 'merge'].includes(action?.text ?? '')) return `gh pr ${action!.text}`;
-    if ((group.text === 'release' || group.text === 'workflow') && GH_RELEASE_ACTIONS[group.text].includes(action?.text ?? '')) return `gh ${group.text} ${action!.text}`;
+    if (Object.hasOwn(GH_RELEASE_ACTIONS, group.text) && GH_RELEASE_ACTIONS[group.text as keyof typeof GH_RELEASE_ACTIONS].includes(action?.text ?? '')) return `gh ${group.text} ${action!.text}`;
     // gh repo create --push pushes the local commits; gh repo sync updates a branch from another repo, on GitHub or here.
     if (group.text === 'repo' && action?.text === 'sync') return 'gh repo sync';
     if (group.text === 'repo' && action?.text === 'create') {
