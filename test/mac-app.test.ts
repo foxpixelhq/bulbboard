@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { updateActions } from '../src/actions/updates.ts';
 import { BUNDLE_ID } from '../src/brand.ts';
 import type { ActionContext } from '../src/actions/context.ts';
-import { APP_SOURCE_KEY, AppWatch, appBundle, appState, buildApp, removeApp, sourceHash } from '../src/macApp.ts';
+import { APP_SOURCE_KEY, AppWatch, NO_TOOLS, SWIFTC_STAND_IN, appBundle, appState, buildApp, removeApp, sourceHash, toolsProblem } from '../src/macApp.ts';
 import type { Runner } from '../src/run.ts';
 import { Updater } from '../src/updates.ts';
 import { result, scratch } from './helpers.ts';
@@ -85,10 +85,12 @@ describe('appStale in the update view', () => {
     const updater = bareUpdater(w.root, appOf(watch));
     await watch.start();
     assert.equal(updater.view().appStale, false, 'no app: nothing to rebuild');
+    assert.deepEqual(watch.macAppView(), { installed: false, problem: null }, 'state.macApp: no app yet, and this Mac can build it');
 
     w.stamp((await sourceHash(w.root))!);
     await watch.refresh();
     assert.equal(updater.view().appStale, false, 'built from this very source');
+    assert.deepEqual(watch.macAppView(), { installed: true, problem: null }, 'state.macApp: installed');
 
     w.stamp('f'.repeat(64));
     await watch.refresh();
@@ -166,6 +168,37 @@ describe('Rebuild the app: the build the page asks for', () => {
   });
 });
 
+describe('toolsProblem: whether this Mac can build the app, never by running the stand-in swiftc', () => {
+  it('trusts a swiftc of its own, asks xcode-select -p about /usr/bin/swiftc, and says NO_TOOLS without a compiler', async () => {
+    const OWN = '/opt/swift/usr/bin';
+    const CLT = '/Library/Developer/CommandLineTools';
+    const XCODE = '/Applications/Xcode.app/Contents/Developer';
+    const rows: Array<[string, string, { code: number; stdout: string } | null, string[], string | null]> = [
+      // what, PATH, what xcode-select -p answers (null: never asked), files that exist, the problem
+      ['no swiftc on PATH at all', '/nonexistent', null, [], NO_TOOLS],
+      ['a toolchain of its own first on PATH', `${OWN}:/usr/bin`, null, [`${OWN}/swiftc`, SWIFTC_STAND_IN], null],
+      ['the stand-in, no developer folder chosen (no tools)', '/usr/bin', { code: 2, stdout: '' }, [SWIFTC_STAND_IN], NO_TOOLS],
+      ['the stand-in with the command line tools', '/usr/bin', { code: 0, stdout: `${CLT}\n` }, [SWIFTC_STAND_IN, `${CLT}/usr/bin/swiftc`], null],
+      ['the stand-in with Xcode', '/usr/bin', { code: 0, stdout: `${XCODE}\n` }, [SWIFTC_STAND_IN, `${XCODE}/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc`], null],
+      ['the stand-in, the tools deleted since they were chosen', '/usr/bin', { code: 0, stdout: `${CLT}\n` }, [SWIFTC_STAND_IN], NO_TOOLS],
+      ['the stand-in, a relative answer', '/usr/bin', { code: 0, stdout: 'usr\n' }, [SWIFTC_STAND_IN, 'usr/usr/bin/swiftc'], NO_TOOLS],
+    ];
+    for (const [what, PATH, answer, files, problem] of rows) {
+      const ran: string[] = [];
+      const run: Runner = async (command, args) => {
+        ran.push([command, ...args].join(' '));
+        return result(answer ?? { code: 1 });
+      };
+      // findSwiftc looks at PATH through the real file system: the fake's files stand in only where it can be told.
+      const exists = (file: string) => files.includes(file);
+      const env = { PATH };
+      const found = await toolsProblem(env, run, exists, (name) => files.find((f) => path.basename(f) === name && PATH.split(':').includes(path.dirname(f))) ?? null);
+      assert.equal(found, problem, what);
+      assert.deepEqual(ran, answer ? ['/usr/bin/xcode-select -p'] : [], `${what}: only xcode-select -p is asked, and the stand-in is never run`);
+    }
+  });
+});
+
 describe('buildApp and removeApp', () => {
   it('stop before a script runs: not macOS, no swiftc, no script', async () => {
     const w = world(false);
@@ -173,7 +206,7 @@ describe('buildApp and removeApp', () => {
     assert.deepEqual(await buildApp({ ...base, os: 'linux' }), { ok: false, message: 'The Bulbboard app is for macOS.' });
     const noSwiftc = await buildApp({ ...base, os: 'darwin' });
     assert.equal(noSwiftc.ok, false);
-    assert.match(noSwiftc.message, /swiftc is not on your PATH\. Install the command line tools \(xcode-select --install\)/);
+    assert.match(noSwiftc.message, /^The Xcode Command Line Tools are not installed, so the Bulbboard app cannot be built\. Install the command line tools \(xcode-select --install\), then run `bulbboard` again\.$/);
     const w2 = world();
     const noScript = await buildApp({ home: w2.home, root: path.join(w2.root, 'missing'), env: w2.env, run: w2.run, os: 'darwin' });
     assert.match(noScript.message, /build-app\.sh is missing/);

@@ -72,6 +72,7 @@ const fromLib = existsSync(path.join(root, 'lib', 'main.js')) && !existsSync(pat
  *   launch: typeof import('../src/launch.ts'),
  *   lawProof: typeof import('../src/lawProof.ts'),
  *   macApp: typeof import('../src/macApp.ts'),
+ *   openApp: typeof import('../src/openApp.ts'),
  *   main: typeof import('../src/main.ts'),
  *   outcome: typeof import('../src/outcome.ts'),
  *   paths: typeof import('../src/paths.ts'),
@@ -149,7 +150,7 @@ function chooseAppDir(env, home, exists) {
  */
 /** @typedef {Omit<Extract<ActionResult, { ok: true }>, 'data'> & Record<string, unknown>} ActionAnswer An action's answer once it worked. */
 
-const USAGE = `Usage: bulbboard <command>
+const USAGE = `Usage: bulbboard [<command>]   (alone, in a terminal: open Bulbboard, as open does)
 
   sessions                         every session: name, id, activity, repo, context, new tokens
   start <repo> [options] [--] <task>
@@ -328,9 +329,10 @@ const USAGE = `Usage: bulbboard <command>
                                    pull request without a permission prompt, when Settings allows it
                                    (Push and open pull requests without asking): never the default
                                    branch, never forced, never a merge; no server needed
-  setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--agent claude]
-                                   show every change setup would make, then make them with your yes (or --yes);
-                                   --remove takes them away again (npm run setup is the same)
+  setup                            open Bulbboard and its setup guide, as bulbboard alone does; asks nothing
+  setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails] [--no-app] [--adopt-findings] [--agent claude]
+                                   for scripts: make every change the guide offers (or only show them)
+  setup --remove [--yes]           the uninstall: take back what setup added, after a y/N (--yes in a script)
   app [--remove]                   macOS: build the Bulbboard app into ~/Applications (swiftc, about 20 s, no
                                    network), or remove it; setup does the same as one of its steps
   selftest                         check this install without a server: Node, the page's files, xterm and
@@ -343,7 +345,10 @@ const USAGE = `Usage: bulbboard <command>
   serve [--open]                   run the server in this terminal (npm start; the login item and the Mac app
                                    run it too); --open opens the page
   url                              print the page link
-  open                             open the page
+  open                             open Bulbboard (also bulbboard alone, in a terminal): on a Mac the app, built
+                                   first when missing or out of date (about 20 s); without the Xcode Command
+                                   Line Tools, from npx or on Linux the server starts in the background and
+                                   the page opens in your browser
   token rotate                     a new token: links printed before stop working, the server switches
                                    without a restart, open pages need the new link (bulbboard open);
                                    Settings › Help › Rotate the token does the same; one rotation per 5 minutes
@@ -1998,6 +2003,10 @@ const commands = {
     console.log('The CLI and the Mac app read the file and keep working. A page that is open needs the new link: bulbboard open.');
   },
 
+  /**
+   * bulbboard open with BULBBOARD_URL set: the page of the server at that address, in the browser, as
+   * before the app; nothing is built or started (without it, src/openApp.ts, below).
+   */
   async open() {
     const { openPage } = await code('launch');
     // The page hands the token to whatever serves it, so only to a listener of yours, as npm start checks.
@@ -2010,7 +2019,18 @@ const commands = {
 };
 
 const [command, ...rest] = process.argv.slice(2);
-if (!command || command === 'help' || command === '--help' || command === '-h') {
+// Alone, from a person's terminal, it opens Bulbboard as `open` does; a script or a session's tool gets the usage.
+// `bulbboard` alone and `bulbboard open` take one route (src/openApp.ts openRoute): the app, BULBBOARD_URL's page, or the usage.
+const route =
+  !command || command === 'open'
+    ? (await code('openApp')).openRoute({
+        command,
+        urlSet: envSource(process.env, 'URL') !== null,
+        stdinTerminal: Boolean(process.stdin.isTTY),
+        stdoutTerminal: Boolean(process.stdout.isTTY),
+      })
+    : null;
+if (route === 'usage' || command === 'help' || command === '--help' || command === '-h') {
   console.log(USAGE);
   process.exit(command ? 0 : 2);
 }
@@ -2110,6 +2130,10 @@ if (command === 'serve') {
   // Without a server: a worker pushes its own branch and opens or updates its pull request (src/pushBranch.ts).
   const { pushBranchCli } = await code('pushBranch');
   process.exitCode = await pushBranchCli(rest);
+} else if (route === 'app') {
+  // Without a server: the Mac app, built when missing or out of date, or the page in the browser (src/openApp.ts).
+  const { openCli } = await code('openApp');
+  process.exitCode = await openCli(rest, root);
 } else if (command === 'app') {
   const { appCli } = await code('macApp');
   process.exitCode = await appCli(rest, root);
@@ -2117,9 +2141,11 @@ if (command === 'serve') {
   const { runSetup } = await code('setupCli');
   process.exitCode = await runSetup(rest, root);
 } else {
-  const handler = Object.hasOwn(commands, command) ? commands[command] : /^[a-z][a-z0-9-]{0,39}$/.test(command) ? (/** @type {string[]} */ args) => moduleCommand(command, args) : undefined;
+  // BULBBOARD_URL's page (route 'url') is the command open of the map, also for `bulbboard` alone.
+  const name = route === 'url' ? 'open' : /** @type {string} */ (command);
+  const handler = Object.hasOwn(commands, name) ? commands[name] : /^[a-z][a-z0-9-]{0,39}$/.test(name) ? (/** @type {string[]} */ args) => moduleCommand(name, args) : undefined;
   if (!handler) {
-    console.error(`Unknown command "${command}".\n\n${USAGE}`);
+    console.error(`Unknown command "${name}".\n\n${USAGE}`);
     process.exit(2);
   }
   try {

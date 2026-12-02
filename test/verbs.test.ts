@@ -149,16 +149,20 @@ describe('bulbboard setup', () => {
     assert.equal(verb.stdout, old.stdout);
   });
 
-  it('an unknown option, and a setup no terminal can answer, are refused with exit 2 and nothing written; --help and -h answer 0, for app too', () => {
+  it('an unknown option, and a setup no terminal can answer, are refused with exit 2 and nothing written; --help and -h answer 0, for app and open too', () => {
     const root = install();
     const cases: Array<[string[], number, RegExp]> = [
       [['setup', '--bogus'], 2, /Unknown option --bogus\.[^]*Usage: bulbboard setup/],
-      [['setup'], 2, /there is no terminal here to answer, so nothing was changed\. Rerun it with --yes/],
-      [['setup', '--remove'], 2, /there is no terminal here to answer/],
-      [['setup', '--help'], 0, /^Usage: bulbboard setup \[--dry-run\] \[--yes\][^]*--yes {13}make them without asking/],
-      [['setup', '-h'], 0, /^Usage: bulbboard setup /],
+      [['setup'], 2, /^bulbboard setup alone opens the setup guide for a person at a terminal, and there is none here, so nothing was changed\. Rerun it with --yes/],
+      [['setup', '--remove'], 2, /there is none here, so nothing was changed/],
+      [['setup', '--help'], 0, /^Usage: bulbboard setup\n[^]*--yes {13}make every change at once, for scripts/],
+      [['setup', '-h'], 0, /^Usage: bulbboard setup/],
       [['app', '--help'], 0, /^Usage: bulbboard app \[--remove\]/],
       [['app', '-h'], 0, /^Usage: bulbboard app /],
+      // Without a terminal and with no command, the usage, as before: a script or a session's tool never opens the app.
+      [[], 2, /^Usage: bulbboard \[<command>\]/],
+      [['open', '--bogus'], 2, /^Unknown option --bogus\.[^]*Usage: bulbboard \[open\]/],
+      [['open', '--help'], 0, /^Usage: bulbboard \[open\]/],
     ];
     for (const [args, status, said] of cases) {
       const home = scratch(null, 'verbs-home');

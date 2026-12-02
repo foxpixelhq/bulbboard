@@ -2,7 +2,7 @@
 // `bulbboard open` does, for a person at a terminal only; `bulbboard open` is printed every time.
 import { describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -146,15 +146,13 @@ describe('bulbboard setup at its end', () => {
 });
 
 describe('bulbboard setup and a findings folder another tool filled', () => {
-  it('asks in a terminal, takes its own folder with --yes and says so, and adopts with --adopt-findings or an a', async (t) => {
-    const rows: Array<[string, string[], string | null, 'adopt' | 'own' | 'kept']> = [
-      ['--yes: its own folder, said in the output', ['--yes', '--no-app'], null, 'own'],
-      ['--yes --adopt-findings', ['--yes', '--no-app', '--adopt-findings'], null, 'adopt'],
-      ['asked, a', ['--no-app'], 'a', 'adopt'],
-      ['asked, enter', ['--no-app'], '', 'own'],
-      ['settings exist already: the folder was settled then, nothing is asked', ['--no-app'], null, 'kept'],
+  it('never asks: its own folder with --yes, said in the output, and adopts only with --adopt-findings', async (t) => {
+    const rows: Array<[string, string[], 'adopt' | 'own' | 'kept']> = [
+      ['--yes: its own folder, said in the output', ['--yes', '--no-app'], 'own'],
+      ['--yes --adopt-findings', ['--yes', '--no-app', '--adopt-findings'], 'adopt'],
+      ['settings exist already: the folder was settled then', ['--yes', '--no-app'], 'kept'],
     ];
-    for (const [what, argv, answer, expected] of rows) {
+    for (const [what, argv, expected] of rows) {
       const home = scratch(null, 'setup-findings');
       mkdirSync(path.join(home, '.claude', 'findings'), { recursive: true });
       for (const name of ['a.json', 'b.json']) writeFileSync(path.join(home, '.claude', 'findings', name), '{}');
@@ -183,7 +181,7 @@ describe('bulbboard setup and a findings folder another tool filled', () => {
         run: async () => ({ code: 0, stdout: '/Users/ada/.local/bin/claude\n', stderr: '', timedOut: false, spawnError: null, durationMs: 1, truncated: false }),
         ask: async (question) => {
           questions.push(question);
-          return question.startsWith('Make these') ? 'y' : (answer ?? '');
+          return '';
         },
         opener: fakeOpener(1).opener,
         openWait: noWait(),
@@ -191,7 +189,7 @@ describe('bulbboard setup and a findings folder another tool filled', () => {
       t.mock.restoreAll();
       const out = lines.join('\n');
       assert.equal(code, 0, `${what}: ${out}`);
-      assert.equal(questions.filter((q) => /holds 2 files/.test(q)).length, answer === null ? 0 : 1, `${what}: asked`);
+      assert.deepEqual(questions, [], `${what}: nothing asked`);
       const saved = JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), 'utf8')) as Record<string, unknown>;
       assert.equal(saved.findingsDir, expected === 'own' ? '~/.config/bulbboard/findings' : undefined, what);
       if (expected === 'kept') {
@@ -200,6 +198,51 @@ describe('bulbboard setup and a findings folder another tool filled', () => {
       }
       assert.match(out, /~\/\.claude\/findings holds 2 files that Bulbboard did not create/, what);
       assert.match(out, expected === 'own' ? /uses its own folder/ : /adopts it/, what);
+    }
+  });
+});
+
+describe('bulbboard setup alone', () => {
+  it('asks nothing and opens Bulbboard as bulbboard does; an install option alone or no terminal changes nothing', async (t) => {
+    const rows: Array<[string, string[], boolean, number, boolean, RegExp | null]> = [
+      // what, argv, a terminal, exit code, opened as `bulbboard`, what stderr says
+      ['alone, in a terminal', [], true, 0, true, null],
+      ['alone with --agent claude', ['--agent', 'claude'], true, 0, true, null],
+      ['an install option without --yes', ['--no-login'], true, 2, false, /^--no-login goes with --yes or --dry-run\. bulbboard setup alone asks nothing/],
+      ['alone, without a terminal (a script, a session)', [], false, 2, false, /^bulbboard setup alone opens the setup guide for a person at a terminal/],
+    ];
+    for (const [what, argv, terminal, code, opens, said] of rows) {
+      const home = scratch(t, 'setup-alone');
+      const env = { BULBBOARD_HOME: path.join(home, '.config', 'bulbboard'), PATH: '/usr/bin:/bin' };
+      const questions: string[] = [];
+      const errors: string[] = [];
+      let opened = 0;
+      t.mock.method(console, 'log', () => {});
+      t.mock.method(console, 'error', (...a: unknown[]) => errors.push(a.join(' ')));
+      const exit = await runSetup(argv, projectRoot, {
+        terminal,
+        stdoutTerminal: terminal,
+        context: async () => ({
+          home, projectRoot, env, gitName: null, uid: 501, node: '/Users/ada/.nvm/versions/node/v24.3.0/bin/node', os: 'darwin',
+          exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+          portBusy: async () => false,
+        }),
+        ask: async (question) => {
+          questions.push(question);
+          return 'y';
+        },
+        openBulbboard: async () => {
+          opened++;
+          return 0;
+        },
+      });
+      t.mock.restoreAll();
+      assert.equal(exit, code, `${what}: ${errors.join(' ')}`);
+      assert.equal(opened, opens ? 1 : 0, `${what}: opened as bulbboard`);
+      assert.deepEqual(questions, [], `${what}: nothing asked`);
+      if (said) assert.match(errors.join('\n'), said, what);
+      // Nothing written by setup itself: the guide makes each change.
+      for (const place of ['.config', '.claude', 'Library']) assert.equal(existsSync(path.join(home, place)), false, `${what}: ${place} untouched`);
     }
   });
 });

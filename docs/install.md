@@ -1,8 +1,8 @@
 # Install and set up
 
 Bulbboard comes three ways: from Homebrew, from npm, and as a clone of this
-repository for contributors. Each ends with `bulbboard setup`, which makes the same changes whichever way
-you installed it.
+repository for contributors. Each ends with `bulbboard`, which opens Bulbboard and its setup guide
+whichever way you installed it ([what `bulbboard` does](#what-bulbboard-does)).
 
 Version 1.0.0 is a source release: **Homebrew and npm come with 1.0.1**. Until it is published,
 `brew install foxpixelhq/tap/bulbboard` and `npm install -g bulbboard` find nothing to install; use
@@ -15,7 +15,8 @@ Version 1.0.0 is a source release: **Homebrew and npm come with 1.0.1**. Until i
   (`bulbboard checkup`, Calls for you).
 - **Node 24.3 or newer** for npm and a clone. Homebrew installs its own `node`.
 - **On a Mac: the Xcode Command Line Tools** (`xcode-select --install`) for git and for the Swift compiler
-  that builds the Mac app on your machine. Without them setup skips the app and says so.
+  that builds the Mac app on your machine. Without them Bulbboard opens in your browser and the setup
+  guide says how to get the app.
 
 Keep your repos in a folder of their own, such as `~/Developer` or `~/code`, not in Documents, Desktop,
 Downloads or iCloud Drive: [macOS and your repo folders](macos-folders.md) says why.
@@ -24,8 +25,7 @@ Downloads or iCloud Drive: [macOS and your repo folders](macos-folders.md) says 
 
 ```sh
 brew install foxpixelhq/tap/bulbboard
-bulbboard setup --dry-run      # every change it would make; changes nothing
-bulbboard setup                # asks once, then makes them
+bulbboard
 ```
 
 The formula is for macOS and installs Bulbboard with Homebrew's `node`. Everything setup writes outside
@@ -36,12 +36,11 @@ Homebrew's stable `opt` paths, not at a versioned folder, so a `brew upgrade` do
 
 ```sh
 npm install -g bulbboard
-bulbboard setup --dry-run
-bulbboard setup
+bulbboard
 ```
 
 With a version manager (nvm, fnm, Volta, asdf), switch to Node 24.3 or newer before `npm install -g`
-and `bulbboard setup`: the global install needs it, while your default Node may stay older. Setup records
+and `bulbboard`: the global install needs it, while your default Node may stay older. Setup records
 the `node` it ran with, and the login item and the status line use that one
 ([Node from nvm or fnm](#node-from-nvm-or-fnm-or-a-moved-clone)).
 
@@ -62,17 +61,39 @@ For contributors, or to run the newest `main`:
 ```sh
 git clone https://github.com/foxpixelhq/bulbboard.git && cd bulbboard
 npm install                  # node-pty's helper is made executable by setup and at every start
-npm run setup -- --dry-run   # shows every change it would make
-npm run setup                # asks once, then makes them
+npm run setup                # opens Bulbboard and its setup guide, as `bulbboard` does
 ```
 
 `npm run setup` is `bulbboard setup` run from the clone. In a clone the `allowScripts` entry for node-pty
 in `package.json` applies, so npm 10, 11 and 12 all install it the same way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rest.
 
+## What `bulbboard` does
+
+`bulbboard` (the same as `bulbboard open`, and as `bulbboard setup` without options) asks nothing and prints
+a few lines:
+
+- **On a Mac with the Xcode Command Line Tools** it builds the Bulbboard app into `~/Applications` when it
+  is not there, or was built from another `mac/Bulbboard.swift` (after `brew upgrade`), printing
+  "Building the Bulbboard app, about 20 s…" (or "Updating…") first, and opens it. When the app is current
+  it only brings it to the front. It records the install, its `node` and your terminal's `PATH` in
+  `~/.config/bulbboard/runtime.json` for the app, and changes nothing in `~/.claude` or
+  `~/Library/LaunchAgents`. The app starts the server as its own child: quitting the app stops it, until
+  you turn on Start at login in the setup guide. Whether the tools are there is told by
+  `xcode-select -p` and the files it names, never by running macOS's `/usr/bin/swiftc`, which would open
+  the system's install dialog.
+- **Without the tools, from `npx`, or on Linux** it starts the server in the background (its log is
+  `~/.config/bulbboard/background-server.log`) and opens the page in your browser. That server runs until
+  you log out, or until you turn on Start at login (from the next login the login item runs it). To stop it
+  sooner: `pkill -f 'bulbboard.mjs serve'` (this stops any Bulbboard server of yours).
+
+On a first start the app or the page shows the setup guide. For scripts, `bulbboard setup --yes` makes
+every change at once (`--dry-run` only shows them; each `--no-…` option below leaves one out), and
+`bulbboard setup --remove` takes them back ([Uninstall](#uninstall)).
+
 ## The setup guide and signing in
 
-Setup on the command line is optional. Run `bulbboard serve` (`npm start` in a clone); a first start opens
-your browser on a **setup guide**: your agent, sign-in, your name and repo folders (it counts the repos in
+`bulbboard serve` (`npm start` in a clone) also runs the server; a first start opens your browser on the
+**setup guide**: your agent, sign-in, your name and repo folders (it counts the repos in
 each), the same changes `bulbboard setup` makes (each with its own button, the exact change shown first,
 and an undo), the orchestrator's folder trust, and how it works. Settings has "Run the setup guide" to see
 it again.
@@ -103,7 +124,7 @@ http://127.0.0.1:4749, with no Claude Code needed.
 
 ## What setup changes
 
-`bulbboard setup` can:
+The setup guide's buttons, and `bulbboard setup --yes`, can:
 
 | Change | Why | Skip with |
 | --- | --- | --- |
@@ -137,7 +158,7 @@ check, and Health says when the running server cannot find `claude`. Run setup i
 The login item and the Mac app start the server in a login shell, which does not read `.zshrc`, where nvm
 and fnm put `node` on the `PATH`. So setup writes the full path of the node it ran with, and so does the
 `bulbboard` command in `~/.local/bin`: an older default `node` first on your `PATH` does not run it. After an nvm or
-fnm upgrade (the old path is gone), or after you move a clone, run `bulbboard setup` again: it updates the
+fnm upgrade (the old path is gone), or after you move a clone, run `bulbboard setup --yes` again: it updates the
 LaunchAgent, `statusLine`, the guardrail line in `CLAUDE.md`, the `bulbboard` link and
 `runtime.json`, and only the lines Bulbboard wrote (a copy of `CLAUDE.md` and `settings.json` is kept the
 first time). Until then the server log (`~/.config/bulbboard/server.log`) and the Mac app say which `node`
@@ -147,7 +168,7 @@ is missing and what to run.
 
 Without the login item, `bulbboard serve` (`npm start` in a clone) runs the server in the foreground. On a
 first start (the setup guide never ran yet) it opens the page in your browser; after that, `bulbboard open` does.
-Setup ends by naming `bulbboard open` and, run in a terminal, opens the page itself the same way once the
+`bulbboard setup --yes` ends by naming `bulbboard open` and, run in a terminal, opens the page itself the same way once the
 server the login item started answers (it waits up to 30 seconds; not with `--dry-run`, `--no-login` or
 without a terminal, as in a script or Homebrew's test). On the first visit the page shows the setup guide,
 whatever view the link names, and the guided tour after it; so does an install from an earlier release
@@ -185,9 +206,9 @@ for you; [updates.md](updates.md) says exactly what it runs and how to go back. 
 
 Setup does not need to run again after an update, with one exception: the skills it copied into
 `~/.claude/skills`. When a release changes one, Health says so (**Skills out of date**) and
-`bulbboard setup` replaces it (`npm run setup` in a clone). Setup replaces only a copy it made and nobody edited since: a skill of that name it did not write, or a copy you edited, stays as it is, and setup says so. The other paths it
+`bulbboard setup` replaces it: the setup guide it opens offers the new copy (`bulbboard setup --yes` in a script). Setup replaces only a copy it made and nobody edited since: a skill of that name it did not write, or a copy you edited, stays as it is, and setup says so. The other paths it
 wrote stay the same. When a release changes the Mac app, the page shows **Rebuild the app**
-(`bulbboard app` does the same). `bulbboard --version` says which version runs and how it was installed.
+(`bulbboard` and `bulbboard app` do the same). `bulbboard --version` says which version runs and how it was installed.
 Turning off **Check for updates** in Settings stops the checks that run on their own; **Check now** still works.
 
 ## Uninstall
