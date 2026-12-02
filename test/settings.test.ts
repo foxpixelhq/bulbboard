@@ -128,9 +128,9 @@ describe('SettingsStore', () => {
     }
   });
 
-  it('"Merge main without asking" and "Push and open pull requests without asking" are off by default and for a file without them, take only on or off, and apply now', async () => {
-    // Each is read by its command when it runs (sync-main, push-branch), so running workers follow a change at once.
-    for (const key of ['syncMain', 'pushBranch'] as const) {
+  it('"Merge main without asking", "Push and open pull requests without asking" and "Hold worker starts after a change" are off by default and for a file without them, take only on or off, and apply now', async () => {
+    // Each is read when it is used (sync-main, push-branch, a worker's start or resume), so a change applies at once.
+    for (const key of ['syncMain', 'pushBranch', 'configHold'] as const) {
       assert.equal(SETTINGS[key].group, 'sessions', key);
       assert.equal(SETTINGS[key].apply, 'now', key);
       assert.equal((await SettingsStore.load(settingsFile(), {})).get(key), 'off', `${key}: off without a file`);

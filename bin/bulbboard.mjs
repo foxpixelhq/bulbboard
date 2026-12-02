@@ -188,10 +188,16 @@ const USAGE = `Usage: bulbboard <command>
   hold --clear                     the same as waiting-on --clear
   handoff --ready <summary>        the orchestrator only, as its last step after writing its state: a fresh
                                    orchestrator starts and takes over, then this session is stopped
-  guardrail <mistake> --rule <rule> [--repo R] [--global]
+  guardrail <mistake> --rule <rule> [--repo R] [--global] [--quote <their words>]
                                    record a guardrail; with --repo only that repo's workers start with it
                                    (a name no scanned repo has is refused, with the closest ones),
-                                   --global proposes it for every session (you make it global, on the page)
+                                   --global proposes it for every session (you make it global, on the page);
+                                   the orchestrator's --quote, your whole typed sentences, makes it active
+                                   at once, global too, checked as a decision's quote
+  config ack --quote <their words>
+                                   the orchestrator only, while Hold worker starts is on: your words in the
+                                   chat acknowledge a change of Claude Code's configuration, as I have seen it
+                                   on Health does (checked as a decision's quote)
   guardrails [retire|demote <id>]
                                    active guardrails with their tier, or retire one, or take a global repo
                                    guardrail back to its repo (demote); orchestrator and you only
@@ -1595,9 +1601,16 @@ const commands = {
   },
 
   async guardrail(args) {
-    const { words, options } = parseArgs(args, ['rule', 'repo'], ['global']);
-    if (words.length === 0 || !options.rule) throw new CliError('Usage: bulbboard guardrail "<what went wrong>" --rule "<what you do now>" [--repo R] [--global]', 2);
-    console.log((await action('guardrails.add', { mistake: words.join(' '), rule: options.rule, repo: options.repo, global: options.global === true ? true : undefined })).message);
+    const { words, options } = parseArgs(args, ['rule', 'repo', 'quote'], ['global']);
+    if (words.length === 0 || !options.rule) throw new CliError('Usage: bulbboard guardrail "<what went wrong>" --rule "<what you do now>" [--repo R] [--global] [--quote "<their words>"]', 2);
+    console.log((await action('guardrails.add', { mistake: words.join(' '), rule: options.rule, repo: options.repo, global: options.global === true ? true : undefined, quote: options.quote })).message);
+  },
+
+  /** `config ack --quote "<their words>"`: the person's yes in the chat to a change of Claude Code's configuration. */
+  async config(args) {
+    const { words, options } = parseArgs(args, ['quote']);
+    if (words.length !== 1 || words[0] !== 'ack' || !options.quote) throw new CliError('Usage: bulbboard config ack --quote "<their words, whole sentences as typed>"', 2);
+    console.log((await action('config.acknowledge', { quote: options.quote })).message);
   },
 
   async guardrails([verb, id]) {

@@ -40,10 +40,15 @@ export function orchestratorTranscripts(ctx: Pick<ActionContext, 'briefing' | 'h
   return [...ids].filter((id) => SESSION_ID.test(id)).map((id) => path.join(folder, `${id}.jsonl`));
 }
 
-export function decisionActions(ctx: ActionContext): Record<string, Action> {
-  const { decisions, settings, briefing, typedLedger } = ctx;
-  const { taskAuthor, notYet } = helpers(ctx);
-
+/**
+ * The check of the person's words that the orchestrator relays from the chat, one for every record that rests on them
+ * (a decision, a guardrail, a change of Claude Code's configuration acknowledged): `quoteProof` finds whole sentences of
+ * a message the person typed into the orchestrator in the last 24 hours (src/quoteCheck.ts, findQuote), `replyProof`
+ * the person's reply right after the orchestrator's message that showed it (findShownReply), neither in text a worker
+ * or a reviewer wrote; `whyNot` says why one did not confirm.
+ */
+export function personWords(ctx: ActionContext) {
+  const { settings, briefing, typedLedger } = ctx;
   const transcripts = () => orchestratorTranscripts(ctx);
   /**
    * What workers and reviewers wrote that Bulbboard can read: their reports on the board, the title and
@@ -70,12 +75,6 @@ export function decisionActions(ctx: ActionContext): Record<string, Action> {
   /** The person's reply right after the orchestrator's message that showed the decision (findShownReply). */
   const replyProof = (reply: string, shown: string) => shownReplyInTranscripts(reply, shown, transcripts(), { ...ledger(), workerText });
 
-  const unmarked = `Bulbboard cannot tell a paste Claude Code left unmarked from typing; it checked the workers' reports and task notes, the review reports and the latest replies of every session.`;
-  /** What the orchestrator is told about a decision confirmed from the conversation. */
-  const confirmedNote = (d: Decision): string =>
-    d.confirmedBy === 'reply'
-      ? ` Confirmed: "${d.quote}" is the first message ${you()} typed to you, at ${clock(d.quoteAt!)}, after your message that showed it. What is in force is the words ${you()} saw, as you showed them (--shown)${d.note === null ? '' : '; your own text is kept only as a note beside them'}.`
-      : ` Confirmed: the quote is whole sentences of what ${you()} typed to you at ${clock(d.quoteAt!)}. ${d.note === null ? `Your text says the same words, so it is in force as you wrote it.` : `What is in force is ${you()}'s quoted words; your own text is kept only as a note beside them.`} ${unmarked}`;
   /** Why a quote or a reply did not confirm. */
   const whyNot = (why: Unproved, byReply: boolean): string => {
     const until = typedLedger.untrustedUntil();
@@ -100,6 +99,20 @@ export function decisionActions(ctx: ActionContext): Record<string, Action> {
     };
     return reasons[why];
   };
+  return { quoteProof, replyProof, whyNot, clock, you };
+}
+
+export function decisionActions(ctx: ActionContext): Record<string, Action> {
+  const { decisions, settings } = ctx;
+  const { taskAuthor, notYet } = helpers(ctx);
+  const { quoteProof, replyProof, whyNot, clock, you } = personWords(ctx);
+
+  const unmarked = `Bulbboard cannot tell a paste Claude Code left unmarked from typing; it checked the workers' reports and task notes, the review reports and the latest replies of every session.`;
+  /** What the orchestrator is told about a decision confirmed from the conversation. */
+  const confirmedNote = (d: Decision): string =>
+    d.confirmedBy === 'reply'
+      ? ` Confirmed: "${d.quote}" is the first message ${you()} typed to you, at ${clock(d.quoteAt!)}, after your message that showed it. What is in force is the words ${you()} saw, as you showed them (--shown)${d.note === null ? '' : '; your own text is kept only as a note beside them'}.`
+      : ` Confirmed: the quote is whole sentences of what ${you()} typed to you at ${clock(d.quoteAt!)}. ${d.note === null ? `Your text says the same words, so it is in force as you wrote it.` : `What is in force is ${you()}'s quoted words; your own text is kept only as a note beside them.`} ${unmarked}`;
   /** What happens to one that is not confirmed: it is a question for the person, under Open questions. */
   const waitsNote = (id: string): string =>
     `It waits under Open questions as a question for ${you()}: ${you()} confirms it on the page, or you put it to ${you()} in your own words and, after their yes, run ${'`'}decisions confirm ${id} --reply "<their reply, whole>" --shown "<the words of your message that showed it>"${'`'}. Until then the anchor says it is not confirmed.`;

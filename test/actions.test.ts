@@ -25,7 +25,6 @@ const PAGE_ONLY = [
   'agents.turnOn',
   'agents.unhide',
   'cleanup.confirm',
-  'config.acknowledge',
   'decisions.clear',
   'decisions.confirm',
   'decisions.confirmAll',
@@ -83,6 +82,8 @@ const FOR_SESSIONS = [
   'agents.matrix',
   'anchor.get',
   'checkup.run',
+  // The orchestrator with the person's words from the chat; a worker and the CLI outside any session are refused.
+  'config.acknowledge',
   'decisions.add',
   'decisions.confirmReply',
   'decisions.retire',

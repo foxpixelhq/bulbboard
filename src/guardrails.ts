@@ -41,6 +41,13 @@ export interface Guardrail {
   autoActive?: boolean;
   /** When the orchestrator's guardrail went active without the person's approval; kept after an approval or Undo, for the cap. */
   autoActivatedAt?: number | null;
+  /**
+   * The person's own words in the chat that approved it, relayed by the orchestrator and found by Bulbboard in what the
+   * person typed into it (src/actions/decisions.ts personWords), and when they typed them; null for any other guardrail.
+   * Such a guardrail is `approved`, global ones too: what the person says in the chat holds as a tap on the page.
+   */
+  quote?: string | null;
+  quoteAt?: number | null;
 }
 
 /** In force: approved by the person, or active on the orchestrator's word (autoActive), and not retired. */
@@ -182,9 +189,21 @@ export class GuardrailStore {
   /**
    * `approved` is true only for guardrails written on the page; a session's guardrail waits for approval. One
    * `fromOrchestrator` (the server proved the caller is the orchestrator) for a repo is active at once, within
-   * MAX_AUTO_PER_DAY for that repo; a global one, and one past the cap, waits for approval as a worker's does.
+   * MAX_AUTO_PER_DAY for that repo; a global one, and one past the cap, waits for approval as a worker's does. One
+   * with `chat`, the person's own words the orchestrator relayed (checked before), is approved at once, global ones too,
+   * and a repo one with `global` is made global: the person said so. A similar one already there that waits is approved
+   * by them the same way.
    */
-  async add(input: { mistake: unknown; rule: unknown; repo: unknown; by: string | null; approved: boolean; global?: boolean; fromOrchestrator?: boolean }): Promise<Guardrail | { similar: Guardrail } | { error: string }> {
+  async add(input: {
+    mistake: unknown;
+    rule: unknown;
+    repo: unknown;
+    by: string | null;
+    approved: boolean;
+    global?: boolean;
+    fromOrchestrator?: boolean;
+    chat?: { quote: string; at: number };
+  }): Promise<Guardrail | { similar: Guardrail } | { error: string }> {
     const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]+/g, ' ').trim() : '');
     // A secret goes before the length checks, so they apply to what is stored, and before anything is written.
     const a = scrub(clean(input.mistake));
@@ -195,6 +214,7 @@ export class GuardrailStore {
     for (const [kind, n] of Object.entries(b.hits)) hits[kind] = (hits[kind] ?? 0) + n;
     this.#onScrub?.('a guardrail', hits);
     const repo = clean(input.repo) || null;
+    const chat = input.chat ? { quote: scrub(clean(input.chat.quote)).text, at: input.chat.at } : null;
     if (!rule) return { error: 'Write the rule you follow now, for example "Run the tests before saying they pass."' };
     if (!mistake) return { error: 'Say what went wrong, in one sentence.' };
     if (rule.length > MAX_GUARDRAIL_TEXT || mistake.length > MAX_GUARDRAIL_TEXT) return { error: `Keep each part under ${MAX_GUARDRAIL_TEXT} characters.` };
@@ -206,16 +226,29 @@ export class GuardrailStore {
     if (known) {
       known.recurred += 1;
       if (input.global === true && repo !== null && !known.promoted) known.proposedGlobal = true;
+      // The person's words in the chat approve the one that is there, as Approve (and Make global) on the page would.
+      if (chat && (!known.approved || (known.proposedGlobal && !known.promoted))) {
+        const tier = input.global === true && repo !== null && !known.promoted;
+        if ((isGlobal(known) || tier) && !(known.approved && isGlobal(known))) {
+          const full = this.#capProblem();
+          if (full) return { error: full };
+        }
+        Object.assign(known, { approved: true, autoActive: false, retiredAt: null, quote: chat.quote, quoteAt: chat.at });
+        if (tier) Object.assign(known, { promoted: true, promotedBy: input.by, proposedGlobal: false });
+      }
       await this.#save();
       return { similar: known };
     }
-    if (input.approved && repo === null) {
+    const approved = input.approved || chat !== null;
+    // Global by the person's words in the chat: a repo one they asked to be in every session.
+    const promoted = chat !== null && input.global === true && repo !== null;
+    if (approved && (repo === null || promoted)) {
       const full = this.#capProblem();
       if (full) return { error: full };
     }
     const now = Date.now();
-    const auto = !input.approved && input.fromOrchestrator === true && repo !== null && this.autoActivatedToday(repo, now) < MAX_AUTO_PER_DAY;
-    if (!input.approved && !auto && this.proposed().length >= MAX_PROPOSED) {
+    const auto = !approved && input.fromOrchestrator === true && repo !== null && this.autoActivatedToday(repo, now) < MAX_AUTO_PER_DAY;
+    if (!approved && !auto && this.proposed().length >= MAX_PROPOSED) {
       return { error: `${MAX_PROPOSED} guardrails already wait for approval on the Bulbboard page.` };
     }
     const guardrail: Guardrail = {
@@ -225,14 +258,17 @@ export class GuardrailStore {
       repo,
       by: input.by,
       createdAt: now,
-      approved: input.approved,
+      approved,
       autoActive: auto,
       autoActivatedAt: auto ? now : null,
       retiredAt: null,
       recurred: 0,
-      promoted: false,
-      // A session may ask for a repo guardrail to be global; only promote makes it so.
-      proposedGlobal: input.global === true && repo !== null,
+      promoted,
+      ...(promoted ? { promotedBy: input.by } : {}),
+      // A session may ask for a repo guardrail to be global; only promote, or the person's words, make it so.
+      proposedGlobal: input.global === true && repo !== null && !promoted,
+      quote: chat?.quote ?? null,
+      quoteAt: chat?.at ?? null,
     };
     this.#guardrails.push(guardrail);
     await this.#save();
@@ -321,7 +357,7 @@ export class GuardrailStore {
 
 function toGuardrail(raw: unknown): Guardrail | null {
   if (!isRecord(raw)) return null;
-  const { id, mistake, rule, repo, by, createdAt, approved, retiredAt, recurred, promoted, promotedBy, proposedGlobal, autoActive, autoActivatedAt } = raw;
+  const { id, mistake, rule, repo, by, createdAt, approved, retiredAt, recurred, promoted, promotedBy, proposedGlobal, autoActive, autoActivatedAt, quote, quoteAt } = raw;
   if (typeof id !== 'string' || !ID.test(id) || typeof mistake !== 'string' || typeof rule !== 'string') return null;
   if (typeof createdAt !== 'number') return null;
   // One line each: a hand-edited store must not add lines to the imported file or close a worker block's fence.
@@ -341,6 +377,8 @@ function toGuardrail(raw: unknown): Guardrail | null {
     proposedGlobal: proposedGlobal === true && typeof repo === 'string',
     autoActive: autoActive === true && typeof repo === 'string' && promoted !== true,
     autoActivatedAt: typeof autoActivatedAt === 'number' ? autoActivatedAt : null,
+    quote: typeof quote === 'string' ? oneLine(quote) : null,
+    quoteAt: typeof quoteAt === 'number' ? quoteAt : null,
   };
 }
 

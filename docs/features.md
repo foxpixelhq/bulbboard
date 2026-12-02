@@ -354,6 +354,20 @@ default), the command refuses and the push waits for your yes.
 
 - **Where:** Settings › Push and open pull requests without asking; `bulbboard push-branch` ([cli](cli.md#push-a-workers-branch-and-open-its-pull-request)).
 
+### A change to Claude Code's configuration
+
+At every start and resume of a worker Bulbboard compares what Claude Code would load (settings, hooks,
+permissions, plugins, marketplaces, mods, `CLAUDE.md`, skills) with what was there before. By default a change
+holds no worker: Health lists the last 10 on a quiet tile (Changes to Claude Code's configuration: no count,
+no lamp, no button), each with its time, the worker whose start found it and what changed in each file, and
+`server.log` keeps every one. With Hold worker starts on, a change holds every worker's start, wake and resume
+until you press I have seen it on Health, or tell the orchestrator in the chat that you saw it: it relays your
+words (`bulbboard config ack --quote`), checked as a decision's quote is. Workers never write Claude Code's
+configuration themselves; their hooks refuse it either way.
+
+- **Where:** `#/health`; `bulbboard config ack` ([cli](cli.md)); Settings › Hold worker starts after a change to Claude Code's configuration until I look (off by default).
+- **Why no hold by default:** [the security model](security-model.md#branches-and-claude-codes-configuration).
+
 ### Delivery flow
 
 How a finished branch ships: a pull request that you merge (the default), or a local merge in a throwaway
@@ -379,7 +393,7 @@ another language for one review.
 
 ### Guardrails
 
-A mistake a session made and the rule since. Guardrails you approve go to every new session, or only to the workers of one repo: `--repo` on the command line and the Repo field of the form in Agent notes take a repo Bulbboard has scanned, and a name it does not know is refused with the closest ones.
+A mistake a session made and the rule since. Guardrails you approve go to every new session, or only to the workers of one repo: `--repo` on the command line and the Repo field of the form in Agent notes take a repo Bulbboard has scanned, and a name it does not know is refused with the closest ones. One you agree on in the chat needs no Approve: the orchestrator records it with your words (`--quote`), checked as a decision's quote is, and it is active at once, a global one too; Agent notes shows your words beside it.
 
 - **Where:** `#/notes` (Guardrails); `bulbboard guardrail`, `bulbboard guardrails`.
 - **Stored in:** `guardrails.json` in the data folder, and `guardrails.md`, which `~/.claude/CLAUDE.md` imports.

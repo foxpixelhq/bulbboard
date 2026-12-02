@@ -3,8 +3,12 @@
 // boundary. So the server compares what Claude Code loads with what the person last saw, at every start and resume
 // of a worker: the mods it can load (src/mods.ts, the worker's worktree included) and a hash of Claude Code's
 // configuration files (settings, CLAUDE.md, installed plugins, the skills and dev-mods folders, and in each tree the
-// .claude settings). A change shows on Health, and no worker is started or resumed until the person acknowledges it
-// there: a start is held too, before anything of the worker runs, and the refusal goes back to whoever started it.
+// .claude settings). A change shows on Health, with what changed in each file. By default it holds nothing: what is
+// there now becomes what the person saw, server.log says what it was, and Health lists the newest such changes, only
+// to inform. With the setting "Hold worker starts after a change to Claude Code's configuration" on (`hold`), no worker
+// is started or resumed until the person acknowledges it on Health, or the orchestrator does with the person's own
+// words from the chat: a start is held too, before anything of the worker runs, and the refusal goes back to whoever
+// started it.
 //
 // Each place has its own readings: the main checkout's files under its path, a linked worktree's under the worktree's
 // own, since that is what Claude Code loads there, and one key never takes two readings (a gitignored settings.local.json
@@ -23,6 +27,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { lstat, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { CLI } from './brand.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
 import { type Copy, type Entries, MAX_COPY, capped, copyDiff, copyOf, entriesDiff, gitCopy, ownFileChange, ownFolderChange } from './configCopy.ts';
 import { gitTreeAt } from './gitTree.ts';
@@ -78,6 +83,21 @@ export interface ConfigPass {
 
 /** How many passes Health lists, newest first; server.log keeps all of them. */
 export const MAX_PASSES = 10;
+
+/**
+ * How a change became what the person saw: it held nothing (the hold is off), the person acknowledged it on Health, or
+ * the orchestrator did with the person's own words from the chat (`quote`, typed at `quoteAt`).
+ */
+export type ConfigSeenBy = { how: 'not-held' } | { how: 'page' } | { how: 'chat'; quote: string; quoteAt: number };
+
+/** A change that is seen now, as Health lists it, with how it became seen and when. */
+export interface ConfigSeen extends ConfigChange {
+  seen: ConfigSeenBy;
+  seenAt: number;
+}
+
+/** How many seen changes Health lists, newest first; server.log keeps all of them. */
+export const MAX_SEEN = 10;
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
 
@@ -518,14 +538,32 @@ export class ConfigWatch {
   /** Why the record of what the person saw is not to be trusted (missing after earlier runs, or not in its shape); null when it is. */
   #lost: string | null = null;
   #earlierRuns: () => boolean;
+  #hold: () => boolean;
+  /** The changes that became what the person saw, newest first; kept in memory only (server.log has every one). */
+  #seenChanges: ConfigSeen[] = [];
 
-  /** `earlierRuns`: whether Bulbboard ran workers before, so a missing record was lost, not never made. */
-  constructor(file: string, inputs: WatchInputs, o: { write?: Write; now?: () => number; earlierRuns?: () => boolean } = {}) {
+  /**
+   * `earlierRuns`: whether Bulbboard ran workers before, so a missing record was lost, not never made. `hold`: whether a
+   * change holds workers until it is acknowledged (the setting configHold, off by default, which the server passes);
+   * left out, it holds, so a watch nothing tells otherwise fails closed.
+   */
+  constructor(file: string, inputs: WatchInputs, o: { write?: Write; now?: () => number; earlierRuns?: () => boolean; hold?: () => boolean } = {}) {
     this.#file = file;
     this.#inputs = inputs;
     this.#write = o.write ?? writeAtomically;
     this.#now = o.now ?? Date.now;
     this.#earlierRuns = o.earlierRuns ?? (() => false);
+    this.#hold = o.hold ?? (() => true);
+  }
+
+  /** Whether a change holds workers until it is acknowledged, as the setting says now. */
+  holds(): boolean {
+    return this.#hold();
+  }
+
+  /** The last MAX_SEEN changes that became what the person saw, held or not, newest first. */
+  seenChanges(): readonly ConfigSeen[] {
+    return this.#seenChanges;
   }
 
   /**
@@ -582,7 +620,8 @@ export class ConfigWatch {
 
   /**
    * Compares what a worker in `trees` would load with what the person saw. New files and repos are taken as seen
-   * as their main checkout holds them. The changes, also kept for Health; empty when nothing changed.
+   * as their main checkout holds them. The changes, also kept for Health; empty when nothing changed. While the hold
+   * is off they become what the person saw at once (one line in server.log, and Health lists them): they hold nothing.
    */
   async check(who: string, trees: readonly string[]): Promise<string[]> {
     const now = await configPrint(this.#inputs, trees);
@@ -677,16 +716,31 @@ export class ConfigWatch {
         for (const file of Object.keys(now.files)) take(merged, now, file);
         this.#shown = merged;
       } else this.#shown = now;
+      if (!this.#hold()) {
+        this.#inputs.problem?.(`${who}: not held (the hold is off), Claude Code's configuration changed: ${this.#pending.lines.join('; ')}`);
+        await this.acknowledge({ how: 'not-held' });
+      }
     }
     return lines;
   }
 
   /**
-   * The person saw it: the readings Health showed become what they saw, never a reading made after (a change made
-   * between the two shows at the next check). The lines acknowledged.
+   * The setting was turned off: a change that waits holds nothing any more, so it becomes what the person saw, listed
+   * as one that was not held. Nothing when none waits.
    */
-  async acknowledge(): Promise<number> {
+  async release(): Promise<void> {
+    if (this.#pending) await this.acknowledge({ how: 'not-held' });
+  }
+
+  /**
+   * The person saw it (on Health, `page`; or in the chat, their words relayed by the orchestrator, `chat`), or it held
+   * nothing (`not-held`): the readings Health showed become what they saw, never a reading made after (a change made
+   * between the two shows at the next check), and the change goes first on Health's list of seen ones. The lines
+   * acknowledged.
+   */
+  async acknowledge(by: ConfigSeenBy = { how: 'page' }): Promise<number> {
     const shown = this.#pending?.lines.length ?? 0;
+    if (this.#pending) this.#seenChanges = [{ ...this.#pending, seen: by, seenAt: this.#now() }, ...this.#seenChanges].slice(0, MAX_SEEN);
     const seen = this.#seen;
     if (this.#shown) {
       // The mods only a worktree holds that the person has seen stay seen, with the worktrees that hold them: one a reading
@@ -775,9 +829,38 @@ export function configPassedTile(passes: readonly ConfigPass[]): HealthTile | nu
   };
 }
 
+/** How a seen change became seen, as Health's folded lines say it. */
+function seenWords(s: ConfigSeen): string {
+  if (s.seen.how === 'not-held') return 'not held: the hold is off';
+  if (s.seen.how === 'page') return `acknowledged on Health ${stamp(s.seenAt)}`;
+  return `acknowledged ${stamp(s.seenAt)} by the orchestrator on your words in the chat, typed ${stamp(s.seen.quoteAt)}: "${s.seen.quote}"`;
+}
+
 /**
- * Health's tile for a change waiting for the person, with the button that acknowledges it and what changed in each file
- * (`details`: the file, then its lines indented); null when none waits.
+ * Health's quiet tile for the changes that became what the person saw (held nothing, or acknowledged on Health or in
+ * the chat): only informs (no count, no lamp, no button), with the last ones, newest first, each with its time, who
+ * found it, how it became seen, and what changed in each file, folded. Null when there is none since the server started.
+ */
+export function configSeenTile(changes: readonly ConfigSeen[]): HealthTile | null {
+  if (changes.length === 0) return null;
+  return {
+    tone: 'warn',
+    informational: true,
+    title: "Changes to Claude Code's configuration",
+    word: 'changed',
+    cause: `${changes.length === 1 ? 'One change' : `The last ${changes.length} changes`} to what sessions load, which hold no worker now.`,
+    fix: "A worker's hooks refuse its own writes there, but a program they do not follow can still make one: if you did not expect one, look at What changed. Settings, Sessions Bulbboard starts: Hold worker starts after a change makes workers wait until you look.",
+    details: changes.flatMap((c) => [
+      `${stamp(c.at)}  found when ${c.who} started or resumed; ${seenWords(c)}`,
+      ...c.lines.filter((l) => !Object.keys(c.details ?? {}).some((file) => l.startsWith(`${file} `))).map((l) => `  ${l}`),
+      ...Object.entries(c.details ?? {}).flatMap(([file, lines]) => [`  ${file}`, ...lines.map((l) => `    ${l}`)]),
+    ]),
+  };
+}
+
+/**
+ * Health's tile for a change waiting for the person while the hold is on, with the button that acknowledges it and what
+ * changed in each file (`details`: the file, then its lines indented); null when none waits.
  */
 export function configTile(change: ConfigChange | null): HealthTile | null {
   if (!change) return null;
@@ -794,34 +877,40 @@ export function configTile(change: ConfigChange | null): HealthTile | null {
 }
 
 /**
- * A resume's answer for SessionControl (resumeArgs): a worker Bulbboard started (worker or read-only) is held while
- * Claude Code's configuration differs from what the person last saw; any other session, or no change, null. A check
- * that cannot run holds it too.
+ * A resume's answer for SessionControl (resumeArgs): while the hold is on, a worker Bulbboard started (worker or
+ * read-only) is held while Claude Code's configuration differs from what the person last saw; any other session, no
+ * change, or the hold off, null. A check that cannot run holds it too while the hold is on.
  */
 export async function resumeHold(
-  watch: Pick<ConfigWatch, 'check'>,
+  watch: Pick<ConfigWatch, 'check' | 'holds'>,
   kindNow: (s: { id: string | null; sessionId: string }) => string | null,
   s: { id: string | null; sessionId: string; name?: string | null; cwd: string },
 ): Promise<{ refused: string } | null> {
   const kind = kindNow({ id: s.id, sessionId: s.sessionId });
   if (kind !== 'worker' && kind !== 'read-only') return null;
   const name = s.name ?? s.id ?? s.sessionId;
-  const lines = await watch.check(name, [s.cwd]).catch((err: unknown) => [`the check could not run (${err instanceof Error ? err.message : String(err)})`]);
-  return lines.length > 0 ? { refused: held(name, lines, 'resumed', 'resume') } : null;
+  const lines = await checked(watch, name, s.cwd);
+  return lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'resumed', 'resume') } : null;
 }
 
 /**
  * Whether a worker's start (named `name`, in `cwd`) waits: the same comparison as a resume, awaited before anything of
- * the worker runs, so a change made outside every hook reaches no new worker either until the person saw it.
+ * the worker runs, so while the hold is on a change made outside every hook reaches no new worker either until the
+ * person saw it. With the hold off the comparison still runs, for Health, and the start goes on.
  */
-export async function startHold(watch: Pick<ConfigWatch, 'check'>, name: string, cwd: string): Promise<{ refused: string } | null> {
-  const lines = await watch.check(name, [cwd]).catch((err: unknown) => [`the check could not run (${err instanceof Error ? err.message : String(err)})`]);
-  return lines.length > 0 ? { refused: held(name, lines, 'started', 'start') } : null;
+export async function startHold(watch: Pick<ConfigWatch, 'check' | 'holds'>, name: string, cwd: string): Promise<{ refused: string } | null> {
+  const lines = await checked(watch, name, cwd);
+  return lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') } : null;
+}
+
+/** The changes a check finds, or why it could not run. */
+function checked(watch: Pick<ConfigWatch, 'check'>, name: string, cwd: string): Promise<string[]> {
+  return watch.check(name, [cwd]).catch((err: unknown) => [`the check could not run (${err instanceof Error ? err.message : String(err)})`]);
 }
 
 /** Why a worker is not started or resumed while a change waits on Health. */
 function held(name: string, lines: readonly string[], done: string, again: string): string {
   const shown = lines.slice(0, 3).join('; ');
   const more = lines.length > 3 ? `, and ${lines.length - 3} more` : '';
-  return `${name} was not ${done}: Claude Code's configuration changed since you last saw it (${shown}${more}). Look at it on Health and acknowledge it there; then ${again} ${name} again.`;
+  return `${name} was not ${done}: Claude Code's configuration changed since you last saw it (${shown}${more}). Look at it on Health and acknowledge it there; then ${again} ${name} again. The orchestrator, once the person has said in the chat that they saw it: ${CLI} config ack --quote "<their words>".`;
 }

@@ -4,10 +4,12 @@ import { type ActionContext, helpers } from './context.ts';
 import path from 'node:path';
 import { MAX_AUTO_PER_DAY, closestNames } from '../guardrails.ts';
 import { refuse, respond } from './respond.ts';
+import { personWords } from './decisions.ts';
 
 export function guardrailActions(ctx: ActionContext): Record<string, Action> {
   const { settings, guardrails, repos } = ctx;
   const { callerName, taskAuthor, Operator } = helpers(ctx);
+  const { quoteProof, whyNot, clock } = personWords(ctx);
   // The orchestrator by its proved session's folder (taskAuthor), never by a name: a session's name is its own to choose.
   const isTheOrchestrator = (caller: Parameters<typeof callerName>[0]) => taskAuthor(caller)?.kind === 'orchestrator';
   /** The answer to a promotion or a demotion that the store refused. */
@@ -15,15 +17,22 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
 
   return {
     /**
-     * From the page a guardrail is active at once; so is a repo guardrail from the orchestrator, within
-     * MAX_AUTO_PER_DAY for its repo, shown with who and when and with Undo on the page. From any other session,
-     * and a global one from the orchestrator, it waits for approval on the page. Who is the orchestrator is the
-     * server's proof of the calling process (src/sessionProof.ts), never the id the request names.
+     * From the page a guardrail is active at once; so is one the orchestrator records with the person's own words from
+     * the chat (`--quote`, checked as a decision's quote is: personWords), global ones too, and `--global` makes a repo
+     * one global: what the person agreed in the chat waits on no click. Without such words a repo guardrail from the
+     * orchestrator is active at once within MAX_AUTO_PER_DAY for its repo, shown with who and when and with Undo on the
+     * page; from any other session, and a global one from the orchestrator, it waits for approval on the page. Who is
+     * the orchestrator is the server's proof of the calling process (src/sessionProof.ts), never the id the request
+     * names; a worker's --quote is refused, since only the orchestrator relays the person's words.
      */
     'guardrails.add': {
       run: async (body, caller) => {
         const by = caller.fromPage ? settings.operator() : callerName(caller);
         const fromOrchestrator = isTheOrchestrator(caller);
+        const quote = typeof body.quote === 'string' ? body.quote.trim() : '';
+        if (quote !== '' && !fromOrchestrator) {
+          return refuse('forbidden', caller.fromPage ? `The page writes the guardrail itself: ${settings.operator()}'s words from the chat (--quote) are relayed by the orchestrator only.` : `Only the orchestrator relays ${settings.operator()}'s words from the chat (--quote). Record it without --quote: it waits for ${settings.operator()}'s approval on the page.`);
+        }
         // A repo guardrail reaches the workers of the scanned repo it names (by name or folder name); a name no repo has reaches nobody.
         let repo: unknown = body.repo;
         const typed = typeof repo === 'string' ? repo.trim() : '';
@@ -40,8 +49,17 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
           }
           repo = found.name;
         }
-        const added = await guardrails.add({ mistake: body.mistake, rule: body.rule, repo, by, approved: caller.fromPage, global: body.global === true, fromOrchestrator });
+        // The person's words, found by Bulbboard in what they typed into the orchestrator; else why not, for the answer.
+        const found = quote === '' ? null : await quoteProof(quote);
+        const chat = found?.found ? { quote, at: found.at } : undefined;
+        const unproved = found && !found.found ? ` Not active on ${settings.operator()}'s words: ${whyNot(found.why, false)}.` : '';
+        const added = await guardrails.add({ mistake: body.mistake, rule: body.rule, repo, by, approved: caller.fromPage, global: body.global === true, fromOrchestrator, chat });
         if ('error' in added) return refuse('invalid', added.error);
+        const said = (g: { quoteAt?: number | null }) => `on ${settings.operator()}'s words typed at ${clock(g.quoteAt ?? 0)}; the page shows them beside it`;
+        if ('similar' in added && chat && added.similar.quoteAt === chat.at) {
+          const g = added.similar;
+          return respond({ ok: true, message: `A guardrail like it is already ${g.id}: it is approved now ${said(g)}. ${g.repo === null || g.promoted ? 'Every new session' : `New workers in ${g.repo}`} start with it.`, id: g.id });
+        }
         if ('similar' in added) {
           const n = added.similar.recurred;
           return respond({
@@ -50,7 +68,8 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
             id: added.similar.id,
           });
         }
-        const where = added.repo === null ? 'New sessions' : `New workers in ${added.repo}`;
+        const where = added.repo === null || added.promoted ? 'New sessions' : `New workers in ${added.repo}`;
+        if (chat) return respond({ ok: true, message: `Guardrail ${added.id} is active now ${said(added)}. ${where} start with it.`, id: added.id });
         if (added.autoActive) {
           const used = guardrails.autoActivatedToday(added.repo!);
           console.log(`Guardrail ${added.id} is active in ${added.repo} on the orchestrator's word, without approval (${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours).`);
@@ -59,7 +78,7 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
             message:
               `Guardrail ${added.id} is active in ${added.repo} now: new workers there start with it. ` +
               `${Operator()} sees it on the Bulbboard page with who added it and when, and can undo it. ` +
-              `${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours.${added.proposedGlobal ? ` Global is ${settings.operator()}'s to make, on the Bulbboard page: it is proposed there.` : ''}`,
+              `${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours.${added.proposedGlobal ? ` Global is ${settings.operator()}'s to make, on the Bulbboard page: it is proposed there.` : ''}${unproved}`,
             id: added.id,
           });
         }
@@ -71,7 +90,7 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
             : `Guardrail ${added.id} proposed.`;
         return respond({
           ok: true,
-          message: added.approved ? `Guardrail ${added.id} saved. ${where} start with it.` : `${head} ${where} get it once ${settings.operator()} approves it on the Bulbboard page.`,
+          message: added.approved ? `Guardrail ${added.id} saved. ${where} start with it.` : `${head} ${where} get it once ${settings.operator()} approves it on the Bulbboard page.${unproved}`,
           id: added.id,
         });
       },

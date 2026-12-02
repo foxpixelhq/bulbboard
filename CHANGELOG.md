@@ -23,6 +23,14 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
   a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
   changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
+- A change of Claude Code's configuration no longer holds worker starts, wakes or resumes: there is no I have
+  seen it to press. Health lists the last 10 changes on a quiet tile, each with what changed in each file, and
+  `server.log` keeps every one. Settings › Hold worker starts after a change to Claude Code's configuration until
+  I look (off by default) brings the hold and I have seen it back. With it on, the orchestrator can acknowledge a
+  change with your own words from the chat (`bulbboard config ack --quote`), checked as a decision's quote is.
+- A guardrail the orchestrator records with your own words from the chat (`bulbboard guardrail ... --quote`) is
+  active at once, a global one too, and `--global` with them makes a repo one global: nothing waits for Approve on
+  the page. The page shows your words beside it. Words that are not yours are checked and refused as for a decision.
 
 ### Security
 

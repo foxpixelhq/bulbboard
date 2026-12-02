@@ -160,6 +160,22 @@ ownServerTest.describe('guardrails on the real server: one the orchestrator made
   });
 });
 
+ownServerTest.describe('guardrails on the real server: one approved by your words in the chat', () => {
+  // The orchestrator relayed the person's words: approved, global at once, nothing on the page to click for it.
+  const at = Date.now() - 2 * HOUR;
+  ownServerTest.use({ homeFiles: storeWith([guardrail('a0000003', { by: 'the orchestrator', approved: true, quote: 'Never push on a Friday.', quoteAt: at, createdAt: at })]) });
+
+  ownServerTest('shows the words and when they were typed, and asks for no approval', async ({ app }) => {
+    const inbox = notesActions(app);
+    await inbox.open();
+    await inbox.assertGuardrailsWaiting(0);
+    await inbox.openGuardrail('Rule a0000003');
+    await inbox.assertDetailKicker(/^Active in every session/);
+    await inbox.assertDetailSays('Approved by your words in the chat, typed 2 h ago: “Never push on a Friday.”');
+    await inbox.assertDetailButtons(['Retire']);
+  });
+});
+
 ownServerTest.describe('guardrails on the real server: the cap', () => {
   // Twenty global guardrails (the cap), the oldest first, and one for a repo.
   const globals = Array.from({ length: 20 }, (_, i) => guardrail(`b${String(i).padStart(7, '0')}`, { createdAt: Date.now() - (30 - i) * HOUR }));

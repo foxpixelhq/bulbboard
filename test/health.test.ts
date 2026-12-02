@@ -12,7 +12,7 @@ import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
 import { demoState } from '../src/demo.ts';
 import { lawSandboxTile } from '../src/healthTile.ts';
-import { configPassedTile, configTile } from '../src/configWatch.ts';
+import { MAX_SEEN, configPassedTile, configSeenTile, configTile } from '../src/configWatch.ts';
 import { GH_INSTALL, GH_LOGIN, ghTile } from '../src/ghReady.ts';
 import { PersonGate } from '../src/personOnly.ts';
 
@@ -105,6 +105,7 @@ describe('Health says one short sentence per item', () => {
       ...sentences({ ...troubled(), personOnly: await refusedTile(1) }),
       ...sentences({ ...troubled(), personOnly: await refusedTile(1234) }),
       ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
+      ...[1, MAX_SEEN].flatMap((n) => sentences({ ...troubled(), configSeen: configSeenTile(Array.from({ length: n }, () => ({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], seen: { how: 'not-held' as const }, seenAt: 1 }))) })),
       ...sentences({ ...troubled(), ghReady: ghTile(`The GitHub CLI (gh) is not installed or not on Bulbboard's PATH. ${GH_INSTALL}`) }),
       ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
       ...sentences(offPath(troubled())),
@@ -170,6 +171,10 @@ describe('the lamps of Health', () => {
     const pass = { who: 'w1', at: 1, file: '/Users/ada/.claude/settings.json', lines: ['+ model = "b"'] };
     const passed = healthTiles({ ...state, configPassed: configPassedTile([pass]) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.title === 'Claude Code changed its own configuration') as Any;
     assert.deepEqual([passed?.informational, passed?.action, passed?.details?.slice(1), healthCount([passed]).n], [true, undefined, ['  + model = "b"'], 0]);
+    // Any other change that holds no worker now (the hold off, or acknowledged): the same quiet tile, with no button.
+    const change = { who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], details: { '/Users/ada/.claude/settings.json': ['+ hooks.Stop = []'] }, seen: { how: 'not-held' as const }, seenAt: 1 };
+    const seen = healthTiles({ ...state, configSeen: configSeenTile([change]) }, { tilde, setup: [], untrusted: [] }).find((t: Any) => t.title === "Changes to Claude Code's configuration") as Any;
+    assert.deepEqual([seen?.informational, seen?.action, seen?.details?.slice(1), healthCount([seen]).n], [true, undefined, ['  /Users/ada/.claude/settings.json', '    + hooks.Stop = []'], 0]);
     for (const t of [...tiles, changed, gh]) {
       assert.ok(['warn', 'bad'].includes(t.tone), t.title);
       assert.ok(!(t.action && t.docs), `${t.title}: one action`);

@@ -5,6 +5,7 @@ import { FOLDER_ADVICE, NO_FULL_DISK_ACCESS, folderKind, folderRisk, riskNote } 
 import type { Action } from '../server.ts';
 import { type ActionContext, helpers } from './context.ts';
 import { refuse, respond } from './respond.ts';
+import { personWords } from './decisions.ts';
 import { wslLines } from '../wsl.ts';
 import { modsLines } from '../mods.ts';
 
@@ -18,19 +19,35 @@ export const ISOLATION_HINT =
 
 export function healthActions(ctx: ActionContext): Record<string, Action> {
   const { control, folderAccess, sessions, pollers, home, nameOf } = ctx;
-  const { Operator } = helpers(ctx);
+  const { Operator, taskAuthor, notYet } = helpers(ctx);
   const tilde = (p: string) => (p.startsWith(`${home}/`) ? `~/${p.slice(home.length + 1)}` : p);
   return {
     /**
-     * Health's I have seen it: what Claude Code loads now becomes what the person saw (src/configWatch.ts), and held
-     * workers may be resumed again. The page only: a session must not acknowledge a change for the person.
+     * Health's I have seen it, or the person's yes in the chat: what Claude Code loads now becomes what the person saw
+     * (src/configWatch.ts), and held workers may be resumed again. From the page; or from the orchestrator with the
+     * person's own words (`bulbboard config-ack --quote`), checked as a decision's quote is (personWords): Bulbboard
+     * finds them in what the person typed into it, never in what a worker wrote. A worker, or the CLI outside any
+     * session, never acknowledges a change for the person.
      */
     'config.acknowledge': {
-      pageOnly: "acknowledge a change of Claude Code's configuration",
-      run: async () => {
+      run: async (body, caller) => {
         if (!ctx.configWatch) return refuse('invalid', "Bulbboard does not watch Claude Code's configuration here.");
-        const lines = await ctx.configWatch.acknowledge();
-        return respond({ ok: true, message: lines > 0 ? `Seen: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.` : 'Nothing was waiting; what is there now counts as seen.' });
+        const seen = (lines: number, how: string) =>
+          respond({ ok: true, message: lines > 0 ? `Seen${how}: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.` : 'Nothing was waiting; what is there now counts as seen.' });
+        if (caller.fromPage) return seen(await ctx.configWatch.acknowledge({ how: 'page' }), '');
+        const by = taskAuthor(caller);
+        if (!by) return notYet(caller);
+        const { quoteProof, whyNot, you } = personWords(ctx);
+        if (by.kind !== 'orchestrator') {
+          return refuse('forbidden', `Only ${you()} acknowledges a change of Claude Code's configuration: on Health, or by their words in the chat, which the orchestrator relays. A worker never does.`);
+        }
+        const quote = typeof body.quote === 'string' ? body.quote.trim() : '';
+        const found = quote === '' ? ({ found: false, why: 'no-quote' } as const) : await quoteProof(quote);
+        if (!found.found) {
+          const why = found.why === 'no-quote' ? `give ${you()}'s own words with --quote, whole sentences as they typed them` : whyNot(found.why, false);
+          return refuse('invalid', `Not acknowledged: ${why}. Nothing changed: workers still wait until ${you()} acknowledges it on Health or says so in the chat.`);
+        }
+        return seen(await ctx.configWatch.acknowledge({ how: 'chat', quote, quoteAt: found.at }), ` on ${you()}'s words typed at ${new Date(found.at).toISOString().slice(11, 16)} UTC (Health lists it with them)`);
       },
     },
     /** Opens System Settings at Files and Folders, the one fixed pane; never at Full Disk Access (NO_FULL_DISK_ACCESS). */

@@ -30,7 +30,7 @@ import { anchorHookSettings, sessionSettingsFor } from './anchorHook.ts';
 import { briefIn, resumeSettings, transcriptBrief, transcriptOf, workerSettings } from './workerSettings.ts';
 import { type WorkerKind, WorkerKinds } from './workerKinds.ts';
 import { KNOWN_REPOS_FILE } from './refGuard.ts';
-import { ConfigWatch, configPassedTile, configTile, resumeHold, startHold } from './configWatch.ts';
+import { ConfigWatch, configPassedTile, configSeenTile, configTile, resumeHold, startHold } from './configWatch.ts';
 import { type BriefingDeps, anchorFor, writeHandoffNote } from './briefing.ts';
 import { DecisionStore, AGED_SHOWN_MS, MAX_ACTIVE as MAX_DECISIONS, MAX_PINNED, RECENT_KEPT, WAITING_KEPT } from './decisions.ts';
 import { TypedLedger } from './quoteCheck.ts';
@@ -789,13 +789,14 @@ async function resumedBrief(sessionId: string, cwd: string) {
 const workerKinds = await WorkerKinds.load(path.join(paths.dir, 'worker-kinds.json'), { problem: (line) => console.error(`${new Date().toISOString()} [workers] ${line}`) });
 /**
  * What Claude Code loads, as the person last saw it (src/configWatch.ts): compared at each worker's start and resume, a
- * change shows on Health, and no worker is started or resumed until the person acknowledges it there.
+ * change shows on Health; with the setting Hold worker starts on, no worker is started or resumed until the person
+ * acknowledges it there or in the chat.
  */
 const configWatch = new ConfigWatch(
   path.join(paths.dir, 'config-seen.json'),
   { home, env: process.env, managedDir: agentView.managedDir, repos: () => repos().map((r) => r.path), problem: (line) => console.error(`${new Date().toISOString()} [config] ${line}`) },
   // Workers ran before: a missing record was lost, not never made, and everything counts as new until the person looks.
-  { earlierRuns: () => existsSync(path.join(paths.dir, 'worker-kinds.json')) },
+  { earlierRuns: () => existsSync(path.join(paths.dir, 'worker-kinds.json')), hold: () => settings.get('configHold') === 'on' },
 );
 await configWatch.load();
 const configHold = (s: { id: string | null; sessionId: string; name?: string | null; cwd: string }) => resumeHold(configWatch, (x) => workerKinds.kindNow(x), s);
@@ -849,7 +850,7 @@ const control = new SessionControl({
     return resumed;
   },
   // The kind a session was started as, so its resumes keep its settings whatever its transcript says.
-  // A worker's start waits while a change of Claude Code's configuration waits on Health, and keeps the branches its
+  // A worker's start waits while a change of Claude Code's configuration waits on Health (with the hold on), and keeps the branches its
   // repo has before anything of it runs: none of them becomes its own (src/workerKinds.ts).
   beforeStart: async (input) => {
     if (input.cwd === paths.orchestrator || startKind(input) === 'none') return null;
@@ -893,8 +894,8 @@ const control = new SessionControl({
     return kinds ? leftRunningWords(kinds) : null;
   },
   limitResetsAt: (s) => s.limit?.resetsAt ?? null,
-  // A review session resumes only inside its sandbox, whoever wakes it or switches its model; a worker only while
-  // Claude Code's configuration is as the person last saw it.
+  // A review session resumes only inside its sandbox, whoever wakes it or switches its model; a worker, with the hold
+  // on, only while Claude Code's configuration is as the person last saw it.
   resumeArgs: async (s) => (await resumeInSandbox(s, paths.reviews)) ?? (await configHold(s)),
   confirmStart: (id) => folderAccess.waitForStart(id),
   // Calls for you then names the folder and offers Trust (src/trust.ts).
@@ -1244,8 +1245,9 @@ async function dashboardState(): Promise<DashboardState> {
     updates: updater.view(),
     lawResearch: lawSandboxTile(lawSandbox.view()),
     personOnly: personGate.tile(),
-    configChange: configTile(configWatch.pending()),
+    configChange: configWatch.holds() ? configTile(configWatch.pending()) : null,
     configPassed: configPassedTile(configWatch.passes()),
+    configSeen: configSeenTile(configWatch.seenChanges()),
     appNotifications: appNotifications ? appNotificationsTile(appNotificationsPoller!.snapshot.data?.state ?? 'none', appNotifications.denied) : null,
     // Only while the setting is on: turned off, the last check no longer counts.
     ghReady: settings.get('pushBranch') === 'on' ? ghTile(ghPoller.snapshot.data ?? null) : null,
