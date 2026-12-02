@@ -94,6 +94,23 @@ async function keptCredentialHelpers(run: Runner, timeoutMs: number): Promise<Ar
   return helpers;
 }
 
+/**
+ * git never prompts for credentials: a fetch without access fails instead of waiting for an answer. git does not
+ * prompt in a terminal for a user name or password, and Git Credential Manager does not open its window. An ssh key
+ * with a passphrase and no agent can still fail only at the timeout. The update fetch (src/updates.ts) and sync-main's
+ * fetch (src/syncMain.ts) run with it.
+ */
+export const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+
+/**
+ * Transports without authentication (git://, http://, ftp://), or null: anyone on the network path could hand over
+ * another branch or other tags. The update fetch and sync-main's fetch refuse them.
+ */
+export function insecureTransport(url: string): string | null {
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)?.[1]?.toLowerCase();
+  return scheme === 'git' || scheme === 'http' || scheme === 'ftp' ? scheme : null;
+}
+
 /** The environment that switches off the fixed keys only: for git commands that read no file through a driver (`config --get`, `rev-parse`). */
 export const GIT_NO_PROGRAMS_ENV: Readonly<Record<string, string>> = gitConfigEnv(GIT_NO_PROGRAMS);
 

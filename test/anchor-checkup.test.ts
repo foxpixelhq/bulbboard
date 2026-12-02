@@ -29,7 +29,7 @@ describe('checkup: the orchestrator’s anchor hook', () => {
       assert.equal(speed?.ok, true);
       assert.match(speed!.detail, /^Built in 120 ms/);
       assert.equal(outward?.ok, true);
-      assert.match(outward!.detail, /^Answered in 95 ms/);
+      assert.match(outward!.detail, /^Answered in 95 ms; .*past 4\.5 s the command is refused back to the worker\)\.$/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -71,13 +71,13 @@ describe('checkup: the orchestrator’s anchor hook', () => {
       assert.match(check.detail, /could not be built/);
       const outward = broken.checks.find((c) => c.surface === OUTWARD_TIME)!;
       assert.equal(outward.ok, false);
-      assert.match(outward.detail, /failed on git status: every shell command of a worker would ask you/);
+      assert.match(outward.detail, /failed on git status: every shell command of a worker would be refused back to it, unchecked/);
     }
-    // The outward check of every worker's shell command: as slow as the CLI's own limit, it asks for all of them.
+    // The outward check of every worker's shell command: as slow as the CLI's own limit, it refuses all of them back to the worker.
     const late = await runCheckup({ ...base, anchor: { settings, script: '/x', time: async () => 5, outward: async () => HOOK_DEADLINE_MS } });
     const outward = late.checks.find((c) => c.surface === OUTWARD_TIME)!;
     assert.equal(outward.ok, false);
-    assert.match(outward.detail, /over 4\.5 s: every shell command of a worker would ask you/);
+    assert.match(outward.detail, /over 4\.5 s: every shell command of a worker would be refused back to it, unchecked/);
     const unchecked = await runCheckup({ ...base, anchor: { settings, script: '/x', time: async () => 5 } });
     assert.equal(unchecked.checks.some((c) => c.surface === OUTWARD_TIME), false, 'not passed, not checked');
   });

@@ -45,11 +45,20 @@ export function readableCommands(cli?: string): string {
   );
 }
 
-/** The line on commands the outward hook can read: what it cannot read comes back refused, and nobody is asked. */
+/**
+ * What a worker does with a command the outward hook could not check (it could not run, or not finish in time): the
+ * briefs and the hook's refusal say the same. It goes back to the worker, never to the person: a question nobody can
+ * answer would hold the worker until someone is at the machine. The hook keeps no count, so the worker does.
+ * The words carry no single quote: the hook's command line prints them inside one when Bulbboard cannot run.
+ */
+export const UNCHECKED_RETRY = 'Run it again in a moment, as it is; after 3 such refusals in a row, stop and report it instead of trying another way.';
+
+/** The line on commands the outward hook can read: what it cannot read or check comes back refused, and nobody is asked. */
 function readableLine(operator: string, cli: string | undefined, readOnly: boolean): string {
   const asks = readOnly ? '' : ` Only a push, a merge or a pull request asks ${operator}.`;
   return `- Write each shell command so Bulbboard can read it: ${readableCommands(cli)}. A command it cannot read is
-  refused back to you with the reason, and nobody is asked: rewrite it that way.${asks}`;
+  refused back to you with the reason, and nobody is asked: rewrite it that way. A command it could not check (it
+  could not run, or not finish in time) is refused too, and nobody is asked. ${UNCHECKED_RETRY}${asks}`;
 }
 
 /** The subagents line, only when the setting names a number. Words only: Claude Code has no hard cap on subagents. */

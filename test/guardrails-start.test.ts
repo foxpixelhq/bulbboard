@@ -160,7 +160,8 @@ else if (args[0] === 'agents') console.log('[]');
     assert.deepEqual(settings?.hooks?.PreToolUse?.map((h: { matcher: string }) => h.matcher), ['Edit|Write|MultiEdit|NotebookEdit', 'Bash|Monitor']);
     assert.match(settings?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command, / anchor --protect --findings '[^']+' \|\| \{.*exit 2; \}$/);
     const outward = settings?.hooks?.PreToolUse?.[1]?.hooks?.[0];
-    assert.match(outward?.command, / anchor --outward ask --findings '[^']+' \|\| echo '\{.*"permissionDecision":"ask".*\}'$/);
+    // A hook that cannot run refuses the command back to the worker: nobody is asked about a command nobody checked.
+    assert.match(outward?.command, / anchor --outward ask --findings '[^']+' \|\| echo '\{.*"permissionDecision":"deny".*\}'$/);
     assert.equal(outward?.onFailure, 'block');
     // Before it ran, the start kept the branches its repo had, none of which becomes its own (src/workerKinds.ts); the
     // server keeps the repos it knows, whose branches the worker's hook holds (src/refGuard.ts).

@@ -7,6 +7,28 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Changed
+
+- A worker's shell command that Bulbboard could not check (it could not run, or not finish in 4 s) no longer
+  asks you: it goes back to the worker, which runs it again in a moment and stops and reports after 3 refusals
+  in a row. The worker brief says the same.
+- `bulbboard sync-main` fetches the default branch from origin and merges it as origin has it now, not the
+  local one, which is often behind once work is merged on GitHub. It fetches as the update check does (no
+  password prompt, no program from the repo's git config, never over `git://`, `http://` or `ftp://`), and a
+  fetch that fails merges nothing.
+
+### Fixed
+
+- A git config key such as `push.followTags` named in a `perl` or `python3` argument no longer counts as a
+  `git push` and asks you; `perl -e 'system("git push")'` still asks.
+
+### Security
+
+- `gh release create`, `edit`, `delete`, `upload` and `delete-asset`, `gh workflow run`, `enable` and
+  `disable`, and `gh run rerun`, typed by a worker, now ask you: they start or change a release (a re-run of a
+  tag's run runs its release job again). A push of a tag asks as "git push of a tag"; the push setting never
+  covers it.
+
 ## [1.0.4] - 2026-12-02
 
 A change of Claude Code's configuration no longer holds workers unless you turn that on, and the orchestrator's
