@@ -140,7 +140,11 @@ export interface ActionContext {
    * What Claude Code loads as the person last saw it (src/configWatch.ts): Health's I have seen it, or the person's words
    * in the chat (typed after the change was found), acknowledge a change; turning the hold off releases one that waits.
    */
-  configWatch?: { acknowledge(by: ConfigSeenBy): Promise<number>; acknowledgeChat(quote: string, quoteAt: number): Promise<number | { before: number }>; release(): Promise<void> };
+  configWatch?: {
+    acknowledge(by: ConfigSeenBy): Promise<number>;
+    acknowledgeChat(quote: string, quoteAt: number, shown: string): Promise<number | { before: number } | { missing: string[] }>;
+    release(): Promise<void>;
+  };
   /** Whether law research may run on the installed Claude Code (src/lawProof.ts SandboxProof.peek), for a review's notes. */
   lawSandbox?: () => Promise<SandboxGate>;
   /** Check again on Health: the law-research sandbox check now, whatever the day limit says (src/lawProof.ts recheck). */

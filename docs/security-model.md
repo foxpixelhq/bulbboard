@@ -371,8 +371,10 @@ active is a tier of its own (`src/actions/guardrails.ts`, `src/guardrails.ts`):
   relays (`bulbboard guardrail ... --quote`, with `--global` for a repo one). Those words are checked as a
   decision's quote is: whole sentences of a message you typed into the orchestrator in the last 24 hours, not a
   question, not text Bulbboard typed in, and not standing in a worker's or a reviewer's text. Your words become the
-  rule (the orchestrator's `--rule` is dropped), so its own text never rides on your quote; the page shows them
-  beside the guardrail. Without them a session, the orchestrator included, only asks for global with `--global`,
+  rule and its mistake reads "agreed with the person in the chat": the orchestrator's `--rule` and mistake are
+  dropped, so none of its own text reaches a session on your quote. When your words match a guardrail already there
+  (one a worker proposed, say), they replace its rule and mistake the same way before it goes active. The page shows
+  your words beside the guardrail, after the fact: what you agreed in the chat holds without a look on the page. Without them a session, the orchestrator included, only asks for global with `--global`,
   and a global guardrail the orchestrator adds waits for you too; a worker's `--quote` is refused. The orchestrator may retire a guardrail, never bring
   one back: a restore from outside the page is refused, for every tier.
 - **A repo's, from the orchestrator**: active at once, in the fenced block every new worker of that repo gets
@@ -943,14 +945,19 @@ back to the worker with the reason; you are not asked.
   each one's time, the worker whose start or resume found it, how it became seen and What changed folded. **The
   accepted risk of that default:** a program a worker runs that its hooks do not follow (a script, a test, a git
   hook) can change what later sessions load, and the next workers start with it; you see it on Health afterwards,
-  not before. The worker's own tools still cannot write there (the hooks above), and every change still shows. With
+  not before. The worker's own tools still cannot write there (the hooks above), and every change still shows. A
+  check that could not run never passes silently: `server.log` names it in a `[config]` line and, with the hold
+  off, Health lists it on the same tile (with the hold on the start is refused with it). With
   the hold on, a change shows on Health, with the changes in its
   tooltip and, folded under What changed, each file's lines gone and new (secrets hidden as above) or a folder's
   files added, removed and changed, and no worker is started or resumed until you press I have seen it there, or the
-  orchestrator relays your own words from the chat (`bulbboard config ack --quote`), which Bulbboard finds in what
-  you typed into it as for a decision's quote, and only words you typed after the change was found (a worker, the CLI
-  outside any session, words that are not yours and words from before the change are refused, and nothing changes).
-  What it cannot tell is which change your words are about; the orchestrator is told to show you what changed first.
+  orchestrator relays your yes from the chat (`bulbboard config ack --reply ... --shown ...`), checked as a decision's
+  reply is: `--shown` names every line of the change word for word and is whole sentences of the orchestrator's last
+  message before your reply, your reply is a plain yes and your first message after it, typed after the change was
+  found, and Bulbboard finds both in the orchestrator's transcript itself. A worker, the CLI outside any session, a
+  reply that is not yours or not to a message that named the change, and one from before the change are refused, and
+  nothing changes. Every acknowledgement, on Health or in the chat (with your words, scrubbed of anything like a
+  secret, and when you typed them), and every change that was not held, is one `[config]` line in `server.log`.
   Turning the setting off releases a change that waits. The start
   or resume is refused with the reason, to whoever asked for it. What you acknowledge is what Health showed, and a
   change made after that shows at the next check. Only workers are held: the orchestrator, reviews and your own

@@ -29,6 +29,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { CLI } from './brand.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
+import { scrub } from './scrub.ts';
 import { type Copy, type Entries, MAX_COPY, capped, copyDiff, copyOf, entriesDiff, gitCopy, ownFileChange, ownFolderChange } from './configCopy.ts';
 import { gitTreeAt } from './gitTree.ts';
 import { GIT_COMMAND_KEYS, GIT_UNSURE_KEYS } from './outwardCommand.ts';
@@ -539,7 +540,7 @@ export class ConfigWatch {
   #lost: string | null = null;
   #earlierRuns: () => boolean;
   #hold: () => boolean;
-  /** The changes that became what the person saw, newest first; kept in memory only (server.log has every one). */
+  /** The changes that became what the person saw, newest first; kept in memory only (acknowledge logs every one to server.log). */
   #seenChanges: ConfigSeen[] = [];
 
   /**
@@ -716,22 +717,35 @@ export class ConfigWatch {
         for (const file of Object.keys(now.files)) take(merged, now, file);
         this.#shown = merged;
       } else this.#shown = now;
-      if (!this.#hold()) {
-        this.#inputs.problem?.(`${who}: not held (the hold is off), Claude Code's configuration changed: ${this.#pending.lines.join('; ')}`);
-        await this.acknowledge({ how: 'not-held' });
-      }
+      if (!this.#hold()) await this.acknowledge({ how: 'not-held' });
     }
     return lines;
   }
 
   /**
-   * The person's words from the chat, relayed by the orchestrator and found in what they typed (`quoteAt`), acknowledge
-   * the change that waits only when typed after it was found: words from before say nothing about it, so they are
-   * refused with the time it was found (`before`) and the change still waits. Else as acknowledge.
+   * A check that could not run (`line` says why), for the worker `who`: a `[config]` line in server.log, and while the
+   * hold is off, where the start goes on regardless, one on Health's list too, so the failure is never silent. With the
+   * hold on the start or resume is refused with it instead.
    */
-  async acknowledgeChat(quote: string, quoteAt: number): Promise<number | { before: number }> {
+  checkFailed(who: string, line: string): void {
+    this.#inputs.problem?.(`${who}: ${line}`);
+    if (this.#hold()) return;
+    const at = this.#now();
+    this.#seenChanges = [{ who, at, lines: [line], seen: { how: 'not-held' } as const, seenAt: at }, ...this.#seenChanges].slice(0, MAX_SEEN);
+  }
+
+  /**
+   * The person's yes from the chat, relayed by the orchestrator and found in what they typed (`quoteAt`), acknowledges
+   * the change that waits only when typed after it was found: a yes from before says nothing about it, so it is refused
+   * with the time it was found (`before`) and the change still waits. So does a yes to a message (`shown`) that did not
+   * name every line of the change word for word (`missing`): it may be about something else. Else as acknowledge, with
+   * the words scrubbed of anything like a secret before they are kept or shown.
+   */
+  async acknowledgeChat(quote: string, quoteAt: number, shown: string): Promise<number | { before: number } | { missing: string[] }> {
     if (this.#pending && quoteAt < this.#pending.at) return { before: this.#pending.at };
-    return this.acknowledge({ how: 'chat', quote, quoteAt });
+    const missing = (this.#pending?.lines ?? []).filter((l) => !shown.includes(l));
+    if (missing.length > 0) return { missing };
+    return this.acknowledge({ how: 'chat', quote: scrub(quote).text, quoteAt });
   }
 
   /**
@@ -745,12 +759,18 @@ export class ConfigWatch {
   /**
    * The person saw it (on Health, `page`; or in the chat, their words relayed by the orchestrator, `chat`), or it held
    * nothing (`not-held`): the readings Health showed become what they saw, never a reading made after (a change made
-   * between the two shows at the next check), and the change goes first on Health's list of seen ones. The lines
-   * acknowledged.
+   * between the two shows at the next check), the change goes first on Health's list of seen ones, and server.log gets
+   * one `[config]` line: how it became seen (for the chat, the person's words and when they typed them) and what changed.
+   * The lines acknowledged.
    */
   async acknowledge(by: ConfigSeenBy = { how: 'page' }): Promise<number> {
     const shown = this.#pending?.lines.length ?? 0;
-    if (this.#pending) this.#seenChanges = [{ ...this.#pending, seen: by, seenAt: this.#now() }, ...this.#seenChanges].slice(0, MAX_SEEN);
+    if (this.#pending) {
+      this.#seenChanges = [{ ...this.#pending, seen: by, seenAt: this.#now() }, ...this.#seenChanges].slice(0, MAX_SEEN);
+      const how =
+        by.how === 'not-held' ? 'not held (the hold is off)' : by.how === 'page' ? 'acknowledged on Health' : `acknowledged in the chat on the person's words "${by.quote}" typed ${new Date(by.quoteAt).toISOString()}`;
+      this.#inputs.problem?.(`${this.#pending.who}: ${how}, Claude Code's configuration changed: ${this.#pending.lines.join('; ')}`);
+    }
     const seen = this.#seen;
     if (this.#shown) {
       // The mods only a worktree holds that the person has seen stay seen, with the worktrees that hold them: one a reading
@@ -892,7 +912,7 @@ export function configTile(change: ConfigChange | null): HealthTile | null {
  * change, or the hold off, null. A check that cannot run holds it too while the hold is on.
  */
 export async function resumeHold(
-  watch: Pick<ConfigWatch, 'check' | 'holds'>,
+  watch: Pick<ConfigWatch, 'check' | 'holds' | 'checkFailed'>,
   kindNow: (s: { id: string | null; sessionId: string }) => string | null,
   s: { id: string | null; sessionId: string; name?: string | null; cwd: string },
 ): Promise<{ refused: string } | null> {
@@ -908,19 +928,23 @@ export async function resumeHold(
  * the worker runs, so while the hold is on a change made outside every hook reaches no new worker either until the
  * person saw it. With the hold off the comparison still runs, for Health, and the start goes on.
  */
-export async function startHold(watch: Pick<ConfigWatch, 'check' | 'holds'>, name: string, cwd: string): Promise<{ refused: string } | null> {
+export async function startHold(watch: Pick<ConfigWatch, 'check' | 'holds' | 'checkFailed'>, name: string, cwd: string): Promise<{ refused: string } | null> {
   const lines = await checked(watch, name, cwd);
   return lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') } : null;
 }
 
-/** The changes a check finds, or why it could not run. */
-function checked(watch: Pick<ConfigWatch, 'check'>, name: string, cwd: string): Promise<string[]> {
-  return watch.check(name, [cwd]).catch((err: unknown) => [`the check could not run (${err instanceof Error ? err.message : String(err)})`]);
+/** The changes a check finds, or why it could not run, which is logged and, with the hold off, listed on Health (checkFailed). */
+function checked(watch: Pick<ConfigWatch, 'check' | 'checkFailed'>, name: string, cwd: string): Promise<string[]> {
+  return watch.check(name, [cwd]).catch((err: unknown) => {
+    const line = `the check could not run (${err instanceof Error ? err.message : String(err)})`;
+    watch.checkFailed(name, line);
+    return [line];
+  });
 }
 
 /** Why a worker is not started or resumed while a change waits on Health. */
 function held(name: string, lines: readonly string[], done: string, again: string): string {
   const shown = lines.slice(0, 3).join('; ');
   const more = lines.length > 3 ? `, and ${lines.length - 3} more` : '';
-  return `${name} was not ${done}: Claude Code's configuration changed since you last saw it (${shown}${more}). Look at it on Health and acknowledge it there; then ${again} ${name} again. The orchestrator, once the person has said in the chat that they saw it: ${CLI} config ack --quote "<their words>".`;
+  return `${name} was not ${done}: Claude Code's configuration changed since you last saw it (${shown}${more}). Look at it on Health and acknowledge it there; then ${again} ${name} again. The orchestrator: show the person each line of the change, and after their yes run ${CLI} config ack --reply "<their yes>" --shown "<your message>".`;
 }

@@ -194,10 +194,10 @@ const USAGE = `Usage: bulbboard <command>
                                    --global proposes it for every session (you make it global, on the page);
                                    the orchestrator's --quote, your whole typed sentences, makes it active
                                    at once, global too, checked as a decision's quote
-  config ack --quote <their words>
-                                   the orchestrator only, while Hold worker starts is on: your words in the
-                                   chat acknowledge a change of Claude Code's configuration, as I have seen it
-                                   on Health does (checked as a decision's quote)
+  config ack --reply <their yes> --shown <its words>
+                                   the orchestrator only, while Hold worker starts is on: your yes in the chat
+                                   to its message that named each line of a change of Claude Code's
+                                   configuration acknowledges it, as I have seen it on Health does
   guardrails [retire|demote <id>]
                                    active guardrails with their tier, or retire one, or take a global repo
                                    guardrail back to its repo (demote); orchestrator and you only
@@ -1606,11 +1606,13 @@ const commands = {
     console.log((await action('guardrails.add', { mistake: words.join(' '), rule: options.rule, repo: options.repo, global: options.global === true ? true : undefined, quote: options.quote })).message);
   },
 
-  /** `config ack --quote "<their words>"`: the person's yes in the chat to a change of Claude Code's configuration. */
+  /** `config ack --reply "<their yes>" --shown "<your words>"`: the person's yes in the chat to a change of Claude Code's configuration. */
   async config(args) {
-    const { words, options } = parseArgs(args, ['quote']);
-    if (words.length !== 1 || words[0] !== 'ack' || !options.quote) throw new CliError('Usage: bulbboard config ack --quote "<their words, whole sentences as typed>"', 2);
-    console.log((await action('config.acknowledge', { quote: options.quote })).message);
+    const { words, options } = parseArgs(args, ['reply', 'shown']);
+    if (words.length !== 1 || words[0] !== 'ack' || !options.reply || !options.shown) {
+      throw new CliError('Usage: bulbboard config ack --reply "<their yes, whole>" --shown "<your message that named each line of the change>"', 2);
+    }
+    console.log((await action('config.acknowledge', { reply: options.reply, shown: options.shown })).message);
   },
 
   async guardrails([verb, id]) {

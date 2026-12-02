@@ -25,10 +25,11 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
     /**
      * Health's I have seen it, or the person's yes in the chat: what Claude Code loads now becomes what the person saw
      * (src/configWatch.ts), and held workers may be resumed again. From the page; or from the orchestrator with the
-     * person's own words (`bulbboard config ack --quote`), checked as a decision's quote is (personWords): Bulbboard
-     * finds them in what the person typed into it, never in what a worker wrote, and only words typed after the change
-     * was found count (ConfigWatch.acknowledgeChat). A worker, or the CLI outside any session, never acknowledges a
-     * change for the person.
+     * person's yes to its message that showed the change (`bulbboard config ack --reply ... --shown ...`), checked as a
+     * decision's reply is (personWords, replyProof): `--shown` holds every line of the change that waits, word for word,
+     * and is whole sentences of the orchestrator's last message before the person's reply, which is a plain yes and their
+     * first message after it, typed after the change was found (ConfigWatch.acknowledgeChat). So the yes is about this
+     * change. A worker, or the CLI outside any session, never acknowledges a change for the person.
      */
     'config.acknowledge': {
       run: async (body, caller) => {
@@ -38,22 +39,29 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
         if (caller.fromPage) return seen(await ctx.configWatch.acknowledge({ how: 'page' }), '');
         const by = taskAuthor(caller);
         if (!by) return notYet(caller);
-        const { quoteProof, whyNot, you } = personWords(ctx);
+        const { replyProof, whyNot, you } = personWords(ctx);
         if (by.kind !== 'orchestrator') {
-          return refuse('forbidden', `Only ${you()} acknowledges a change of Claude Code's configuration: on Health, or by their words in the chat, which the orchestrator relays. A worker never does.`);
+          return refuse('forbidden', `Only ${you()} acknowledges a change of Claude Code's configuration: on Health, or by their yes in the chat, which the orchestrator relays. A worker never does.`);
         }
-        const quote = typeof body.quote === 'string' ? body.quote.trim() : '';
-        const found = quote === '' ? ({ found: false, why: 'no-quote' } as const) : await quoteProof(quote);
-        if (!found.found) {
-          const why = found.why === 'no-quote' ? `give ${you()}'s own words with --quote, whole sentences as they typed them` : whyNot(found.why, false);
-          return refuse('invalid', `Not acknowledged: ${why}. Nothing changed: workers still wait until ${you()} acknowledges it on Health or says so in the chat.`);
+        const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+        const [reply, shown] = [text(body.reply), text(body.shown)];
+        const wait = `Nothing changed: workers still wait until ${you()} acknowledges it on Health or says yes in the chat.`;
+        if (reply === '' || shown === '') {
+          return refuse('invalid', `Not acknowledged: show ${you()} each line of the change, then give their reply with --reply and your message that showed it with --shown. ${wait}`);
         }
+        const found = await replyProof(reply, shown);
+        if (!found.found) return refuse('invalid', `Not acknowledged: ${whyNot(found.why, true)}. ${wait}`);
         const utc = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
-        const acked = await ctx.configWatch.acknowledgeChat(quote, found.at);
+        // The yes is about this change only when typed after it was found, to a message that named every line of it.
+        const acked = await ctx.configWatch.acknowledgeChat(reply, found.at, shown);
         if (typeof acked !== 'number') {
-          return refuse('invalid', `Not acknowledged: ${you()} typed those words at ${utc(found.at)}, before the change was found at ${utc(acked.before)}, so they are not about it. Show ${you()} what changed and relay what they say to that. Nothing changed: workers still wait.`);
+          const why =
+            'before' in acked
+              ? `${you()} replied at ${utc(found.at)}, before the change was found at ${utc(acked.before)}, so it is not about it`
+              : `--shown does not name ${acked.missing.length === 1 ? 'this line' : 'these lines'} of the change, so the yes may be about something else: ${acked.missing.join('; ')}`;
+          return refuse('invalid', `Not acknowledged: ${why}. ${wait}`);
         }
-        return seen(acked, ` on ${you()}'s words typed at ${utc(found.at)} (Health lists it with them)`);
+        return seen(acked, ` on ${you()}'s yes typed at ${utc(found.at)} (Health lists it with it)`);
       },
     },
     /** Opens System Settings at Files and Folders, the one fixed pane; never at Full Disk Access (NO_FULL_DISK_ACCESS). */

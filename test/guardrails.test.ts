@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { GuardrailStore, GuardrailStoreError, type Guardrail, MAX_AUTO_PER_DAY, MAX_GLOBAL, closestNames, isActive, renderGuardrails, repoGuardrailsBlock } from '../src/guardrails.ts';
+import { AGREED_IN_CHAT, GuardrailStore, GuardrailStoreError, type Guardrail, MAX_AUTO_PER_DAY, MAX_GLOBAL, closestNames, isActive, renderGuardrails, repoGuardrailsBlock } from '../src/guardrails.ts';
 import type { Write } from '../src/store.ts';
 import { scratch, startRefused } from './helpers.ts';
 
@@ -239,6 +239,12 @@ describe('a guardrail from the orchestrator', () => {
       const stored = (JSON.parse(files.get(FILE)!) as Guardrail[]).find((l) => l.id === added.id)!;
       assert.deepEqual([stored.approved, stored.autoActive, stored.autoActivatedAt, stored.by], [approved, c.auto, c.auto ? 5_000 : null, c.input.by], 'the stored file, with who and when');
       assert.deepEqual([stored.quote, stored.quoteAt], c.input.chat ? [chat.quote, chat.at] : [null, null], 'the person’s words, kept beside it for the page');
+      if (c.input.chat) {
+        // None of the orchestrator's own text reaches a session on the person's words: the rule is theirs, the mistake fixed.
+        assert.deepEqual([stored.rule, stored.mistake], [chat.quote, AGREED_IN_CHAT]);
+        assert.ok(!files.get(MD)!.includes('Went wrong'), 'not in the file every session imports');
+        assert.ok(!(repoGuardrailsBlock(guardrails.list(), 'payments-api', 'Ada') ?? '').includes('Went wrong'), 'not in the block its workers get');
+      }
       const block = repoGuardrailsBlock(guardrails.list(), 'payments-api', 'Ada');
       assert.equal(block?.includes('Money helpers') ?? false, c.inBlock);
       if (c.auto) {
@@ -365,11 +371,14 @@ describe('a similar guardrail counts a recurrence instead of a duplicate', () =>
     assert.equal(again.list()[0]!.recurred, 1);
     assert.equal(again.list()[0]!.proposedGlobal, true);
     // The person's words from the chat on one that waits approve it there, as Approve and Make global would: no click.
-    const proposal = (await again.add(repoGuardrail(rule, { repo: 'storefront', approved: false }))) as Guardrail;
-    const said = await again.add({ ...repoGuardrail(rule, { repo: 'storefront', by: 'the orchestrator', approved: false, fromOrchestrator: true }), global: true, chat: { quote: 'Tests first, always.', at: 7 } });
+    // A worker's proposal: her words like it take its place, so the worker's own rule and mistake reach no session.
+    const proposal = (await again.add(repoGuardrail(rule, { repo: 'storefront', by: 'worker', approved: false, mistake: 'A worker wrote this' }))) as Guardrail;
+    const words = 'Read the output and run the tests before you say they pass!';
+    const said = await again.add({ ...repoGuardrail('Anything the orchestrator writes', { repo: 'storefront', by: 'the orchestrator', approved: false, fromOrchestrator: true }), global: true, chat: { quote: words, at: 7 } });
     assert.ok('similar' in said && said.similar.id === proposal.id);
     const kept = (await GuardrailStore.load(file, path.join(dir, 'guardrails.md'))).list().find((l) => l.id === proposal.id)!;
-    assert.deepEqual([kept.approved, kept.promoted, kept.proposedGlobal, kept.quote, kept.quoteAt, isActive(kept)], [true, true, false, 'Tests first, always.', 7, true]);
+    assert.deepEqual([kept.rule, kept.mistake, kept.approved, kept.promoted, kept.proposedGlobal, kept.quote, kept.quoteAt, isActive(kept)], [words, AGREED_IN_CHAT, true, true, false, words, 7, true]);
+    assert.doesNotMatch(readFileSync(path.join(dir, 'guardrails.md'), 'utf8'), /A worker wrote this|Run the tests and read the output/);
   });
 });
 

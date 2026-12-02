@@ -25,13 +25,15 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
 - A change of Claude Code's configuration no longer holds worker starts, wakes or resumes: there is no I have
   seen it to press. Health lists the last 10 changes on a quiet tile, each with what changed in each file, and
-  `server.log` keeps every one. Settings › Hold worker starts after a change to Claude Code's configuration until
-  I look (off by default) brings the hold and I have seen it back. With it on, the orchestrator can acknowledge a
-  change with your own words from the chat (`bulbboard config ack --quote`), checked as a decision's quote is and
-  typed after the change was found.
+  `server.log` keeps every one, each acknowledgement too; a check that could not run shows there and on Health.
+  Settings › Hold worker starts after a change to Claude Code's configuration until I look (off by default) brings
+  the hold and I have seen it back. With it on, the orchestrator can acknowledge a change with your yes in the chat
+  to its message that named each line of it (`bulbboard config ack --reply --shown`), checked as a decision's reply
+  is and typed after the change was found.
 - A guardrail the orchestrator records with your own words from the chat (`bulbboard guardrail ... --quote`) is
   active at once, a global one too, and `--global` with them makes a repo one global: nothing waits for Approve on
-  the page. Your words become its rule, and the page shows them beside it. Words that are not yours are checked and
+  the page. Your words become its rule and none of the orchestrator's own text is kept, also when they approve a
+  guardrail a session proposed before; the page shows them beside it. Words that are not yours are checked and
   refused as for a decision. A worker's block of its repo's guardrails says where you approved them: on the page,
   in the chat, or both.
 

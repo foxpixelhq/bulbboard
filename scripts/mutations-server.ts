@@ -87,6 +87,8 @@ export const SERVER: Mutation[] = [
     ['auto-undo-any', 'Undo also takes a guardrail the person approved', 'l.id === id && l.autoActive === true && l.retiredAt === null', 'l.id === id && (l.autoActive === true || l.approved) && l.retiredAt === null'],
     ['auto-undo-twice', 'Undo works again on a guardrail undone already', 'l.id === id && l.autoActive === true && l.retiredAt === null', 'l.id === id'],
     ['auto-stored-approved', 'the orchestrator’s guardrail is stored as approved, so an older build takes it for the person’s', '      approved,\n      autoActive: auto,\n', '      approved: approved || auto,\n      autoActive: auto,\n'],
+    ['chat-keeps-mistake', 'the orchestrator’s own mistake text reaches every session on the person’s words', 'const mistake = chat ? AGREED_IN_CHAT : a.text;', 'const mistake = a.text;'],
+    ['chat-similar-keeps-rule', 'a similar proposal approved by the person’s words keeps its own rule', 'Object.assign(known, { rule: chat.quote, mistake: AGREED_IN_CHAT, approved: true,', 'Object.assign(known, { approved: true,'],
     ['active-without-auto', 'a guardrail the orchestrator made active is in no session', 'l.retiredAt === null && (l.approved || l.autoActive === true);', 'l.retiredAt === null && l.approved;'],
     ['proposed-with-auto', 'a guardrail the orchestrator made active counts as a proposal', 'l.retiredAt === null && !l.approved && l.autoActive !== true;', 'l.retiredAt === null && !l.approved;'],
     ['auto-block-unmarked', 'the worker block does not say which rules the orchestrator added', "${l.autoActive ? ' [added by the orchestrator]' : ''}", ''],

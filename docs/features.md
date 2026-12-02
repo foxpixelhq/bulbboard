@@ -360,9 +360,10 @@ At every start and resume of a worker Bulbboard compares what Claude Code would 
 permissions, plugins, marketplaces, mods, `CLAUDE.md`, skills) with what was there before. By default a change
 holds no worker: Health lists the last 10 on a quiet tile (Changes to Claude Code's configuration: no count,
 no lamp, no button), each with its time, the worker whose start found it and what changed in each file, and
-`server.log` keeps every one. With Hold worker starts on, a change holds every worker's start, wake and resume
-until you press I have seen it on Health, or tell the orchestrator in the chat that you saw it: it relays your
-words (`bulbboard config ack --quote`), checked as a decision's quote is. Workers never write Claude Code's
+`server.log` keeps every one, also each acknowledgement and a check that could not run (which Health lists too).
+With Hold worker starts on, a change holds every worker's start, wake and resume until you press I have seen it
+on Health, or say yes in the chat to the orchestrator's message that named each line of it: it relays your yes
+(`bulbboard config ack --reply --shown`), checked as a decision's reply is. Workers never write Claude Code's
 configuration themselves; their hooks refuse it either way.
 
 - **Where:** `#/health`; `bulbboard config ack` ([cli](cli.md)); Settings › Hold worker starts after a change to Claude Code's configuration until I look (off by default).

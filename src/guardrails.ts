@@ -60,6 +60,9 @@ export const isProposed = (l: Guardrail): boolean => l.retiredAt === null && !l.
 export const isGlobal = (l: Guardrail): boolean => l.repo === null || l.promoted;
 
 export const MAX_GUARDRAIL_TEXT = 300;
+
+/** The mistake of a guardrail approved by the person's words in the chat: fixed, so none of the caller's text reaches a session. */
+export const AGREED_IN_CHAT = 'agreed with the person in the chat';
 /**
  * Every active global guardrail is in every session's context, so that list stays short: models keep to about
  * 150 to 200 instructions, and the rest of a session's context needs room. A repo's guardrails are not counted;
@@ -191,8 +194,9 @@ export class GuardrailStore {
    * `fromOrchestrator` (the server proved the caller is the orchestrator) for a repo is active at once, within
    * MAX_AUTO_PER_DAY for that repo; a global one, and one past the cap, waits for approval as a worker's does. One
    * with `chat`, the person's own words the orchestrator relayed (checked before), is approved at once, global ones too,
-   * and a repo one with `global` is made global: the person said so. A similar one already there that waits is approved
-   * by them the same way.
+   * and a repo one with `global` is made global: the person said so. Its rule is then their words and its mistake
+   * AGREED_IN_CHAT, never the caller's text. A similar one already there that waits is approved by them the same way,
+   * its rule and mistake replaced likewise.
    */
   async add(input: {
     mistake: unknown;
@@ -208,13 +212,15 @@ export class GuardrailStore {
     // A secret goes before the length checks, so they apply to what is stored, and before anything is written.
     const a = scrub(clean(input.mistake));
     const b = scrub(clean(input.rule));
-    const mistake = a.text;
-    const rule = b.text;
     const hits: Hits = { ...a.hits };
     for (const [kind, n] of Object.entries(b.hits)) hits[kind] = (hits[kind] ?? 0) + n;
     this.#onScrub?.('a guardrail', hits);
     const repo = clean(input.repo) || null;
     const chat = input.chat ? { quote: scrub(clean(input.chat.quote)).text, at: input.chat.at } : null;
+    // On the person's words nothing of the caller's own text reaches a session: the rule is their words, as a decision's
+    // text is, and the mistake a fixed line, since the person approved neither of the caller's.
+    const mistake = chat ? AGREED_IN_CHAT : a.text;
+    const rule = chat ? chat.quote : b.text;
     if (!rule) return { error: 'Write the rule you follow now, for example "Run the tests before saying they pass."' };
     if (!mistake) return { error: 'Say what went wrong, in one sentence.' };
     if (rule.length > MAX_GUARDRAIL_TEXT || mistake.length > MAX_GUARDRAIL_TEXT) return { error: `Keep each part under ${MAX_GUARDRAIL_TEXT} characters.` };
@@ -233,7 +239,8 @@ export class GuardrailStore {
           const full = this.#capProblem();
           if (full) return { error: full };
         }
-        Object.assign(known, { approved: true, autoActive: false, retiredAt: null, quote: chat.quote, quoteAt: chat.at });
+        // What it says becomes the person's words too: the rule another session proposed is not what they approved.
+        Object.assign(known, { rule: chat.quote, mistake: AGREED_IN_CHAT, approved: true, autoActive: false, retiredAt: null, quote: chat.quote, quoteAt: chat.at });
         if (tier) Object.assign(known, { promoted: true, promotedBy: input.by, proposedGlobal: false });
       }
       await this.#save();

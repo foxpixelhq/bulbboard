@@ -418,6 +418,13 @@ export const MORE: Mutation[] = [
     ['gone-enoent', 'a file that is not there reads as one that could not be read', "['ENOENT', 'ENOTDIR'].includes", "['ENOTDIR'].includes"],
     ['gone-enotdir', 'a file below a plain file reads as one that could not be read', "['ENOENT', 'ENOTDIR'].includes", "['ENOENT'].includes"],
     ['gone-any', 'a file that could not be read reads as one that is not there', "    return nothingThere(err) ? { hash: '-' } : { err };\n  }\n}\n\n/**\n * A file's content", "    return { hash: '-' };\n  }\n}\n\n/**\n * A file's content"],
+    // The setting Hold worker starts: off, a change holds no start or resume; on, it holds both.
+    ['start-ignores-hold', "a worker's start is held with the hold off", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') }", "lines.length > 0 ? { refused: held(name, lines, 'started', 'start') }"],
+    ['resume-ignores-hold', "a worker's resume is held with the hold off", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'resumed', 'resume') }", "lines.length > 0 ? { refused: held(name, lines, 'resumed', 'resume') }"],
+    ['start-never-held', "a worker's start is never held with the hold on", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') }", "false ? { refused: held(name, lines, 'started', 'start') }"],
+    ['chat-any-time', 'a yes typed before the change was found acknowledges it', '    if (this.#pending && quoteAt < this.#pending.at) return { before: this.#pending.at };\n', ''],
+    ['chat-any-message', 'a yes to a message that did not name the change acknowledges it', '    if (missing.length > 0) return { missing };\n', ''],
+    ['failure-silent', 'a check that could not run with the hold off leaves no trace', '    this.#inputs.problem?.(`${who}: ${line}`);\n    if (this.#hold()) return;\n', '    return;\n'],
   ]),
   // What passes the config guard without the person (src/configCopy.ts): each rule that keeps anything else held.
   ...forModule('src/configCopy.ts', ['test/config-copy.test.ts', 'test/config-watch.test.ts'], [
