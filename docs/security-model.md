@@ -742,14 +742,19 @@ look at that moment. Who may merge is decided in code, each time, never by the o
 - **The files**: none it changes, or renames away from, is under `.github/` (workflows, CODEOWNERS, the files that
   build and publish) or `scripts/` (the release scripts), or is a `package.json`, `package-lock.json`,
   `tsconfig*.json` or `CODEOWNERS`, by GitHub's own list, which must be complete.
-- **The gate**: the milestone gate of its task reviewed exactly the pull request's head commit, and no review of
-  the task at that commit has a MUST or rejects the work. The head is read again right after auto-merge goes on,
-  and a moved head turns it off again. `bulbboard push-branch` turns it off before it pushes new commits.
+- **The gate**: the milestone gate of its task reviewed exactly the pull request's head commit, against a commit of
+  the base branch (GitHub's compare), so a review of the last commits alone does not count; and no review of the
+  task at that commit has a MUST or rejects the work. The head is read again right after auto-merge goes on, and a
+  moved head turns it off again. Run again later, the command accepts only the head it wrote down or GitHub's
+  merge of the base into it (first parent that head, second a commit of the base); anything else turns it off.
+  `bulbboard push-branch` turns it off before it pushes new commits.
 
-What it does not hold: a pull request's head can still move after that last read by a push that is not
-push-branch's (your own, or one you allowed), and auto-merge stays on, since GitHub keeps it on for a push by
-someone with write access. GitHub merges the base into a pull request that is behind (`gh pr update-branch`); that
-merge commit is GitHub's, and no gate reviews it. The required checks are the repo's ruleset: Bulbboard does not read
+What it does not hold: a pull request's head can still move between two runs of the command by a push that is not
+push-branch's (your own, or one you allowed), and auto-merge stays on until the next run, since GitHub keeps it on
+for a push by someone with write access. A merge commit of the shape `update-branch` makes is taken as GitHub's
+without reading its changes, so such a commit pushed by hand, with more in it than the merge, would pass. Who
+started a gate review is not checked; its result counts only when its own review session wrote it
+(src/reviewAuthor.ts). The required checks are the repo's ruleset: Bulbboard does not read
 or change it. Every step is a line of `auto-merge.jsonl` and `server.log`; turning the setting off turns auto-merge
 off on every pull request Bulbboard turned it on for.
 

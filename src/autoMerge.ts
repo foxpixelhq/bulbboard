@@ -28,6 +28,8 @@ import type { Runner } from './run.ts';
 const GH_TIMEOUT_MS = 120_000;
 /** The most of gh's own words a refusal repeats. */
 const MAX_SAID = 400;
+/** A full commit id, the only form put into a GitHub API path. */
+const SHA = /^[0-9a-f]{40}$/;
 
 /** Who wrote a line of the log: the command (the orchestrator, or the person on the page), the setting turned off, a server start, or push-branch before a new push. */
 export type LogBy = 'orchestrator' | 'page' | 'setting' | 'start' | 'push-branch';
@@ -258,9 +260,40 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     return ` It was behind ${pr.baseRefName}: GitHub merged ${pr.baseRefName} into it, and the checks run again.`;
   };
 
-  // Already turned on by Bulbboard and still on at GitHub: only keep it from waiting behind its base branch.
-  const ours = stillEnabled(await readLog(deps.logFile)).some((l) => l.repo.toLowerCase() === input.repo.toLowerCase() && l.pr === pr.number);
-  if (ours && pr.autoMergeRequest) {
+  /** Whether `sha` is a commit of the base branch: the base branch's tip is it or comes after it (GitHub's compare). */
+  const onBase = async (sha: string): Promise<boolean> => {
+    if (!SHA.test(sha)) return false;
+    const r = await gh(['api', `repos/${input.repo}/compare/${sha}...${pr.baseRefName}`, '--jq', '.status']);
+    return r.code === 0 && (r.stdout.trim() === 'ahead' || r.stdout.trim() === 'identical');
+  };
+  /** Whether `sha` is a merge of the base branch into `before`, as gh pr update-branch makes: first parent `before`, second a commit of the base. */
+  const baseMergeOf = async (sha: string, before: string): Promise<boolean> => {
+    if (!SHA.test(sha)) return false;
+    const r = await gh(['api', `repos/${input.repo}/commits/${sha}`, '--jq', '[.parents[].sha] | @json']);
+    if (r.code !== 0) return false;
+    try {
+      const parents = JSON.parse(r.stdout) as unknown;
+      return Array.isArray(parents) && parents.length === 2 && parents[0] === before && typeof parents[1] === 'string' && (await onBase(parents[1]));
+    } catch {
+      return false;
+    }
+  };
+
+  // Already turned on by Bulbboard and still on at GitHub: only keep it from waiting behind its base branch. Its head must be
+  // the commit Bulbboard last wrote down, or GitHub's merge of the base into that one; anything else is a push no gate saw.
+  const mine = (await readLog(deps.logFile)).filter((l) => l.repo.toLowerCase() === input.repo.toLowerCase() && l.pr === pr.number).at(-1);
+  if (mine && mine.event !== 'disabled' && pr.autoMergeRequest) {
+    const known = mine.sha ?? '';
+    if (pr.headRefOid !== known) {
+      if (!(await baseMergeOf(pr.headRefOid, known))) {
+        const why = `its head ${pr.headRefOid.slice(0, 12)} is neither the commit Bulbboard turned it on at (${known.slice(0, 12)}) nor GitHub's merge of ${pr.baseRefName} into it`;
+        const off = await gh(['pr', 'merge', String(pr.number), repoArg, '--disable-auto']);
+        if (off.code === 0) await appendLog(deps.logFile, line('disabled', pr.headRefOid, { why }));
+        say(`auto-merge: ${name}: ${why}; ${off.code === 0 ? 'turned off' : `turning it off failed: ${said(off)}`}`);
+        return off.code === 0 ? refused(`${why}, so it was turned off: the new commits need a gate.`) : failedWith(`${why}, and gh pr merge --disable-auto failed: ${said(off)}. Turn auto-merge off on ${pr.url} by hand.`);
+      }
+      await appendLog(deps.logFile, line('updated', pr.headRefOid, { why: `GitHub merged ${pr.baseRefName} into ${known.slice(0, 12)}` }));
+    }
     const behind = await update(pr.mergeStateStatus, pr.headRefOid);
     return { ok: true, message: `Auto-merge is already on for ${name}: ${pr.url}.${behind || ` It is not behind ${pr.baseRefName}.`}` };
   }
@@ -293,8 +326,16 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
   if (hits.length > 0) return refused(`${name} changes ${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ` and ${hits.length - 5} more` : ''}: a change there is the person's to merge.`);
 
   // The milestone gate looked at exactly this commit.
-  const gate = gateOf(await deps.reviews(), { task: input.task, repoPath: input.repoPath, sha: pr.headRefOid });
+  const reviewed = await deps.reviews();
+  const gate = gateOf(reviewed, { task: input.task, repoPath: input.repoPath, sha: pr.headRefOid });
   if (!gate.ok) return refused(gate.why);
+  // ...and saw all of it: what each review compared the head against is a commit of the base branch, so no review of
+  // the last commit alone (`--base HEAD~1`) stands for the pull request.
+  for (const g of gate.reviews) {
+    const target = reviewed.find((f) => f.record.id === g.review)!.record.target;
+    const base = target.kind === 'ref' ? target.base : '';
+    if (!(await onBase(base))) return refused(`review ${g.review} compared the pull request's head with ${base.slice(0, 12) || 'nothing'}, which is not a commit of ${pr.baseRefName}, so it did not see the whole pull request: run the gate against ${pr.baseRefName}.`);
+  }
 
   const on = await gh(['pr', 'merge', String(pr.number), repoArg, '--auto', '--merge']);
   if (on.code !== 0) return failedWith(`gh pr merge --auto of ${name} failed: ${said(on)}. If it says auto-merge is not allowed, the repo needs Allow auto-merge in its settings on GitHub (the person's step).`);

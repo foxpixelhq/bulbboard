@@ -59,7 +59,11 @@ const view = (o: Record<string, unknown> = {}) =>
   });
 
 /** gh stood in for: `views` answers gh pr view in turn (the last one again after that), `files` the file list's lines. */
-function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult } = {}) {
+/**
+ * gh stood in for: `views` answers gh pr view in turn (the last one again after that), `files` the file list's lines,
+ * `compare` GitHub's compare status of a commit against the base (ahead: the commit is on the base), `parents` the parents of a commit.
+ */
+function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; parents?: string[] } = {}) {
   const calls: string[][] = [];
   const views = [...(o.views ?? [view()])];
   const run: Runner = async (command, args) => {
@@ -68,6 +72,8 @@ function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: R
     calls.push(args);
     if (args[0] === 'pr' && args[1] === 'view') return ok(views.length > 1 ? views.shift()! : views[0]!);
     if (args[0] === 'api' && args[1] === 'user') return ok(`${o.login ?? 'ada'}\n`);
+    if (args[0] === 'api' && args[1]!.includes('/compare/')) return ok(`${o.compare ?? 'ahead'}\n`);
+    if (args[0] === 'api' && args[1]!.includes('/commits/')) return ok(`${JSON.stringify(o.parents ?? [])}\n`);
     if (args[0] === 'api') return ok(o.files ?? '["src/a.ts",null]\n["docs/b.md",null]\n');
     if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--auto')) return o.merge ?? ok('');
     if (args[0] === 'pr' && args[1] === 'merge') return ok('');
@@ -153,6 +159,8 @@ describe('bulbboard auto-merge', () => {
       ['pr', 'view', '7', '--repo=github.com/ada/demo', `--json=${VIEW_FIELDS}`],
       ['api', 'user', '--jq', '.login'],
       ['api', '--paginate', 'repos/ada/demo/pulls/7/files', '--jq', '.[] | [.filename, .previous_filename] | @json'],
+      // The gate's review compared the head with a commit of main.
+      ['api', `repos/ada/demo/compare/${'c'.repeat(40)}...main`, '--jq', '.status'],
       ['pr', 'merge', '7', '--repo=github.com/ada/demo', '--auto', '--merge'],
       ['pr', 'view', '7', '--repo=github.com/ada/demo', `--json=${VIEW_FIELDS}`],
     ]);
@@ -176,16 +184,34 @@ describe('bulbboard auto-merge', () => {
     assert.deepEqual(behind.calls.at(-1), ['pr', 'update-branch', '7', '--repo=github.com/ada/demo']);
     assert.deepEqual((await readLog(d1.logFile)).map((l) => l.event), ['enabled', 'updated']);
 
-    // Run again later on the same pull request, behind again: only the update, no checks, no second enable.
-    const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })] });
+    // Run again later, its head now GitHub's merge of main into the commit it was turned on at, behind again: that head
+    // is written down, then only the update; no second enable.
+    const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })], parents: [SHA, 'd'.repeat(40)] });
     const a2 = await enableAutoMerge(INPUT, { ...d1, run: again.run });
     assert.match(a2.message, /^Auto-merge is already on for ada\/demo#7: https:\/\/github\.com\/ada\/demo\/pull\/7\. It was behind main/);
-    assert.deepEqual(again.calls.map((a) => a[1]), ['view', 'update-branch']);
-    assert.deepEqual((await readLog(d1.logFile)).map((l) => l.event), ['enabled', 'updated', 'updated']);
-    // Up to date: nothing to do.
-    const clean = fakeGh({ views: [view({ autoMergeRequest: { enabledAt: 'x' } })] });
+    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${'d'.repeat(40)}...main`], ['pr', 'update-branch']]);
+    assert.deepEqual((await readLog(d1.logFile)).map((l) => [l.event, l.sha]), [['enabled', SHA], ['updated', SHA], ['updated', OTHER], ['updated', OTHER]]);
+    // Up to date at the head written down: nothing to do.
+    const clean = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })] });
     assert.match((await enableAutoMerge(INPUT, { ...d1, run: clean.run })).message, /It is not behind main\.$/);
     assert.deepEqual(clean.calls.map((a) => a[1]), ['view']);
+    // A head that is neither, however it got there (a push that was not push-branch's, a merge commit of anything else): off, and refused.
+    const other = 'e'.repeat(40);
+    const pushes: Array<[string, string[], string]> = [
+      ['a plain commit', [OTHER], 'ahead'],
+      ['a merge whose first parent is another commit', ['f'.repeat(40), 'd'.repeat(40)], 'ahead'],
+      ['a merge of a commit that is not on main', [OTHER, 'd'.repeat(40)], 'diverged'],
+    ];
+    for (const [name, parents, compare] of pushes) {
+      const pushed = fakeGh({ views: [view({ headRefOid: other, autoMergeRequest: { enabledAt: 'x' } })], parents, compare });
+      const d4 = deps(t, pushed.run);
+      await appendLog(d4.logFile, { at: 1, event: 'enabled', repo: 'ada/demo', pr: 7, url: 'https://github.com/ada/demo/pull/7', sha: OTHER, task: 't5', gate: null, by: 'orchestrator', why: null });
+      const a4 = await enableAutoMerge(INPUT, d4);
+      assert.deepEqual(a4, { ok: false, code: 'forbidden', message: `Auto-merge not turned on: its head ${other.slice(0, 12)} is neither the commit Bulbboard turned it on at (${OTHER.slice(0, 12)}) nor GitHub's merge of main into it, so it was turned off: the new commits need a gate.` }, name);
+      assert.deepEqual(pushed.calls.at(-1), ['pr', 'merge', '7', '--repo=github.com/ada/demo', '--disable-auto'], name);
+      assert.ok(!pushed.calls.some((a) => a[1] === 'update-branch'), `${name}: not updated`);
+      assert.deepEqual(stillEnabled(await readLog(d4.logFile)), [], `${name}: the log holds it as off`);
+    }
 
     // Already on, but not by Bulbboard's log (the person's own): the full checks, as for any.
     const theirs = fakeGh({ views: [view({ autoMergeRequest: { enabledAt: 'x' } })] });
@@ -221,6 +247,8 @@ describe('bulbboard auto-merge', () => {
       ['a list it cannot read', { files: 'src/a.ts\n' }, {}, 'failed', /in a form Bulbboard does not read/],
       ['no gate of the head', {}, { reviews: [review('r0', { head: OTHER })] }, 'forbidden', /no milestone gate review of t5 looked at the pull request's head commit/],
       ['a MUST in the gate', {}, { reviews: [review('r1', { result: { verdict: 'changes-required', must: 1 } })] }, 'forbidden', /review r1 of t5 at a{12} says changes-required with 1 MUST/],
+      // A review of the last commits alone (--base on the branch) is no gate of the whole pull request.
+      ['a gate that compared with a commit not on main', { compare: 'diverged' }, {}, 'forbidden', /review r1 compared the pull request's head with c{12}, which is not a commit of main, so it did not see the whole pull request/],
       ['GitHub refusing auto-merge', { merge: failed('GraphQL: Auto merge is not allowed for this repository') }, {}, 'failed', /gh pr merge --auto of ada\/demo#7 failed: GraphQL: Auto merge is not allowed for this repository\. If it says auto-merge is not allowed, the repo needs Allow auto-merge/],
     ];
     for (const [name, gh, o, code, why] of rows) {

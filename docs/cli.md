@@ -349,14 +349,17 @@ or the address of a pull request of the repo's `origin` on github.com. It refuse
   `package-lock.json`, `tsconfig*.json` or `CODEOWNERS` (GitHub's own list of the files, page by page, which must
   hold as many as the pull request changes);
 - the milestone gate of the task (`bulbboard review <branch> --repo <repo> --task <id>`) reviewed exactly the pull
-  request's head commit, and every review of that task at that commit is finished with no MUST, and none says
+  request's head commit, compared with a commit of the base branch (so it saw the whole pull request, not the last
+  commits alone), and every review of that task at that commit is finished with no MUST, and none says
   changes-required or blocked.
 
 Then it reads the head commit once more: when it moved meanwhile, auto-merge goes off again. When the pull request
 is behind its base branch, it runs `gh pr update-branch` (GitHub merges the base into it), as a ruleset that wants
 branches up to date would otherwise hold it forever. Run again on a pull request it is already on for, it only does
-that update: the orchestrator runs it for each such pull request after another one merged. New commits pushed with
-`bulbboard push-branch` turn auto-merge off, and the new head needs a gate before it goes on again.
+that update: the orchestrator runs it for each such pull request after another one merged. Its head must then be the
+commit it was turned on at, or a merge whose first parent is that commit and whose second is a commit of the base
+(what `update-branch` makes); any other head turns auto-merge off and is refused. New commits pushed with
+`bulbboard push-branch` turn auto-merge off too, and the new head needs a gate before it goes on again.
 
 The repo needs Allow auto-merge in its settings on GitHub; without it, gh's refusal is passed on. Every enable,
 update and disable is a line of `~/.config/bulbboard/auto-merge.jsonl` (the pull request, its head commit, the task
