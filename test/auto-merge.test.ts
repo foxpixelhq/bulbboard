@@ -62,13 +62,15 @@ const view = (o: Record<string, unknown> = {}) =>
 /**
  * gh stood in for: `views` answers gh pr view in turn (the last one again after that), `files` the file list's lines,
  * `compare` GitHub's compare status of a commit against the base (ahead: the commit is on the base), `commit` a commit's
- * parents, signature and committer (signed by GitHub unless it says otherwise).
+ * parents and what it changes: `merged` the files of the compare from its first parent to it, `base` those the base side
+ * brought (the compare to its second parent); each a [file, status, blob]. By default a clean merge: what the base brought.
  */
 interface Commit {
   parents: string[];
-  verified?: boolean;
-  committer?: string;
+  merged?: string[][];
+  base?: string[][];
 }
+const BROUGHT = [['shared.txt', 'modified', 'b1'], ['new.txt', 'added', 'b2']];
 function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; commit?: Commit } = {}) {
   const calls: string[][] = [];
   const views = [...(o.views ?? [view()])];
@@ -78,11 +80,16 @@ function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: R
     calls.push(args);
     if (args[0] === 'pr' && args[1] === 'view') return ok(views.length > 1 ? views.shift()! : views[0]!);
     if (args[0] === 'api' && args[1] === 'user') return ok(`${o.login ?? 'ada'}\n`);
-    if (args[0] === 'api' && args[1]!.includes('/compare/')) return ok(`${o.compare ?? 'ahead'}\n`);
+    if (args[0] === 'api' && args[1]!.includes('/compare/') && args.at(-1) === '.status') return ok(`${o.compare ?? 'ahead'}\n`);
+    if (args[0] === 'api' && args[1]!.includes('/compare/')) {
+      const c = o.commit ?? { parents: [] };
+      const toBase = c.parents[1] !== undefined && args[1]!.endsWith(`...${c.parents[1]}`);
+      return ok(((toBase ? c.base : c.merged) ?? BROUGHT).map((f) => `${JSON.stringify(f)}\n`).join(''));
+    }
     if (args[0] === 'api' && args[1] === '-X') return o.update ?? ok('{"message":"Updating pull request branch."}\n');
     if (args[0] === 'api' && args[1]!.includes('/commits/')) {
       const c = o.commit ?? { parents: [] };
-      return ok(`${JSON.stringify({ parents: c.parents, verified: c.verified ?? true, committer: c.committer ?? 'noreply@github.com' })}\n`);
+      return ok(`${JSON.stringify(c.parents)}\n`);
     }
     if (args[0] === 'api') return ok(o.files ?? '["src/a.ts",null]\n["docs/b.md",null]\n');
     if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--auto')) return o.merge ?? ok('');
@@ -199,7 +206,7 @@ describe('bulbboard auto-merge', () => {
     const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })], commit: { parents: [SHA, 'd'.repeat(40)] } });
     const a2 = await enableAutoMerge(INPUT, { ...d1, run: again.run });
     assert.match(a2.message, /^Auto-merge is already on for ada\/demo#7: https:\/\/github\.com\/ada\/demo\/pull\/7\. It was behind main/);
-    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${'d'.repeat(40)}...main`], ['api', '-X']]);
+    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${'d'.repeat(40)}...main`], ['api', `repos/ada/demo/compare/${SHA}...${OTHER}`], ['api', `repos/ada/demo/compare/${SHA}...${'d'.repeat(40)}`], ['api', '-X']]);
     assert.deepEqual((await readLog(d1.logFile)).map((l) => [l.event, l.sha]), [['enabled', SHA], ['updated', SHA], ['updated', OTHER], ['updated', OTHER]]);
     // Up to date at the head written down: nothing to do.
     const clean = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })] });
@@ -212,9 +219,10 @@ describe('bulbboard auto-merge', () => {
       ['a plain commit', { parents: [OTHER] }, 'ahead'],
       ['a merge whose first parent is another commit', { parents: ['f'.repeat(40), 'd'.repeat(40)] }, 'ahead'],
       ['a merge of a commit that is not on main', { parents: merge }, 'diverged'],
-      // The shape of GitHub's merge, pushed by hand: not GitHub's signature.
-      ['a merge pushed by hand, not signed', { parents: merge, verified: false }, 'ahead'],
-      ['a merge signed by someone else', { parents: merge, committer: 'ada@example.invalid' }, 'ahead'],
+      // The shape of GitHub's merge, with content the base did not bring: by content, not by who signed it.
+      ['a merge with one more change of its own', { parents: merge, merged: [...BROUGHT, ['src/a.ts', 'modified', 'b9']] }, 'ahead'],
+      ['a merge that changed a file the base brought otherwise', { parents: merge, merged: [['shared.txt', 'modified', 'b9']] }, 'ahead'],
+      ['a merge that removed a file the base kept', { parents: merge, merged: [['shared.txt', 'removed', 'b1']] }, 'ahead'],
     ];
     for (const [name, commit, compare] of pushes) {
       const pushed = fakeGh({ views: [view({ headRefOid: other, autoMergeRequest: { enabledAt: 'x' } })], commit, compare });

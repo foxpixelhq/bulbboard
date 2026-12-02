@@ -746,16 +746,16 @@ look at that moment. Who may merge is decided in code, each time, never by the o
   the base branch (GitHub's compare), so a review of the last commits alone does not count; and no review of the
   task at that commit has a MUST or rejects the work. The head is read again right after auto-merge goes on, and a
   moved head turns it off again. Run again later, the command accepts only the head it wrote down or GitHub's
-  merge of the base into it (first parent that head, second a commit of the base, signed by GitHub); anything else
-  turns it off. The update itself names the head it read (`expected_head_sha`), so a head that moved is not updated.
+  merge of the base into it that brings nothing of its own (first parent that head, second a commit of the base, and
+  every file it changes holds exactly the blob the base brought, by GitHub's compare); anything else turns it off. The update itself names the head it read (`expected_head_sha`), so a head that moved is not updated.
   `bulbboard push-branch` turns it off before it pushes new commits.
 
 What it does not hold: a pull request's head can still move between two runs of the command by a push that is not
 push-branch's (your own, or one you allowed), and auto-merge stays on until the next run, since GitHub keeps it on
-for a push by someone with write access. A merge of the base is taken as GitHub's own only when GitHub committed
-and signed it (verified, committer `noreply@github.com`), which a commit pushed by hand cannot be; that GitHub signs
-the merges of its update-branch is read from how it signs what it commits, not from a document that says so, and
-were it not so, the next run turns auto-merge off and you merge, the safe side. Who
+for a push by someone with write access. A merge of the base is judged by its content, not by who
+signed it (GitHub signs commits made through its API too): a merge with anything the base did not bring fails, and so
+does a merge where both sides changed one file, which turns auto-merge off and leaves the merge to you. GitHub's
+compare lists at most 300 files, so a base that brought more cannot be checked and fails the same way. Who
 started a gate review is not checked; its result counts only when its own review session wrote it
 (src/reviewAuthor.ts). The required checks are the repo's ruleset: Bulbboard does not read
 or change it. Every step is a line of `auto-merge.jsonl` and `server.log`; turning the setting off turns auto-merge

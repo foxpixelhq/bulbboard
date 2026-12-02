@@ -267,23 +267,45 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     const r = await gh(['api', `repos/${input.repo}/compare/${sha}...${pr.baseRefName}`, '--jq', '.status']);
     return r.code === 0 && (r.stdout.trim() === 'ahead' || r.stdout.trim() === 'identical');
   };
+  /** The files GitHub's compare `from...to` lists (from the merge base of the two to `to`): path → its blob there, or `removed`; null when it cannot be read. */
+  const changed = async (from: string, to: string): Promise<Map<string, string> | null> => {
+    const r = await gh(['api', `repos/${input.repo}/compare/${from}...${to}`, '--jq', '.files[] | [.filename, .status, .sha] | @json']);
+    if (r.code !== 0) return null;
+    const out = new Map<string, string>();
+    try {
+      for (const text of r.stdout.split('\n')) {
+        if (text.trim() === '') continue;
+        const [file, status, blob] = JSON.parse(text) as [unknown, unknown, unknown];
+        if (typeof file !== 'string') return null;
+        out.set(file, status === 'removed' ? 'removed' : String(blob));
+      }
+    } catch {
+      return null;
+    }
+    return out;
+  };
   /**
-   * Whether `sha` is GitHub's own merge of the base branch into `before`, as its update-branch makes: first parent
-   * `before`, second a commit of the base, committed and signed by GitHub (a verified signature, committer
-   * noreply@github.com), which a commit pushed by hand cannot be. Anything else counts as a push no gate saw.
+   * Whether `sha` is a merge of the base branch into `before` that brings nothing of its own, as update-branch makes:
+   * first parent `before`, second a commit of the base, and every file it changes from `before` holds exactly what the
+   * base brought (the same blob, or removed as there). Proved by the content, not by who signed it: a merge pushed by
+   * hand with one more change, or a file both sides changed, fails, and counts as a push no gate saw.
    */
   const baseMergeOf = async (sha: string, before: string): Promise<boolean> => {
-    if (!SHA.test(sha)) return false;
-    const r = await gh(['api', `repos/${input.repo}/commits/${sha}`, '--jq', '{parents: [.parents[].sha], verified: .commit.verification.verified, committer: .commit.committer.email} | @json']);
+    if (!SHA.test(sha) || !SHA.test(before)) return false;
+    const r = await gh(['api', `repos/${input.repo}/commits/${sha}`, '--jq', '[.parents[].sha] | @json']);
     if (r.code !== 0) return false;
+    let parents: unknown;
     try {
-      const c = JSON.parse(r.stdout) as { parents?: unknown; verified?: unknown; committer?: unknown };
-      const parents = c.parents;
-      if (c.verified !== true || c.committer !== 'noreply@github.com') return false;
-      return Array.isArray(parents) && parents.length === 2 && parents[0] === before && typeof parents[1] === 'string' && (await onBase(parents[1]));
+      parents = JSON.parse(r.stdout);
     } catch {
       return false;
     }
+    if (!Array.isArray(parents) || parents.length !== 2 || parents[0] !== before || typeof parents[1] !== 'string' || !SHA.test(parents[1])) return false;
+    if (!(await onBase(parents[1]))) return false;
+    const merged = await changed(before, sha);
+    const brought = await changed(before, parents[1]);
+    if (merged === null || brought === null) return false;
+    return [...merged].every(([file, blob]) => brought.get(file) === blob);
   };
 
   // Already turned on by Bulbboard and still on at GitHub: only keep it from waiting behind its base branch. Its head must be

@@ -357,9 +357,9 @@ Then it reads the head commit once more: when it moved meanwhile, auto-merge goe
 is behind its base branch, it asks GitHub's update-branch, only for the head it read (GitHub merges the base into it), as a ruleset that wants
 branches up to date would otherwise hold it forever. Run again on a pull request it is already on for, it only does
 that update: the orchestrator runs it for each such pull request after another one merged. Its head must then be the
-commit it was turned on at, or GitHub's own merge of the base into it: first parent that commit, second a commit of
-the base, committed and signed by GitHub (a verified signature, committer `noreply@github.com`); any other head turns
-auto-merge off and is refused. New commits pushed with
+commit it was turned on at, or a merge of the base into it that brings nothing of its own: first parent that commit,
+second a commit of the base, and every file it changes holds exactly what the base brought (GitHub's compare, blob by
+blob). Any other head, a file both sides changed among them, turns auto-merge off and is refused. New commits pushed with
 `bulbboard push-branch` turn auto-merge off too, and the new head needs a gate before it goes on again.
 
 The repo needs Allow auto-merge in its settings on GitHub; without it, gh's refusal is passed on. Every enable,
