@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import path from 'node:path';
+import { parseFormula } from '../src/registry.ts';
 import { type RunResult, type Runner, run } from '../src/run.ts';
 import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokeFromCopy, smokePacked, smokePlan, writeChecksums, youngDependencies } from '../scripts/package.ts';
 import { type Artifact, type CiRun, type Exec, MIN_NPM, atLeast, checkArtifact, checkEnvironment, checkOnMain, ciVerdict, githubRelease, npmDecision, publishToNpm, releaseVersion, runCheck, waitForGreenCi } from '../scripts/publish.ts';
@@ -353,6 +354,8 @@ describe('npm run package: formula and publish steps', () => {
     assert.match(rb, /chmod 0755, pty\/"prebuilds\/darwin-#\{arch\}\/spawn-helper"/);
     assert.match(rb, /"kind":"homebrew"/);
     assert.match(rb, /selftest/);
+    // A Homebrew install reads its newest version from this formula on the tap (src/registry.ts): it can read it.
+    assert.deepEqual(parseFormula(rb), { ok: true, version: '1.2.3' });
   });
 
   it('starts its test server with BULBBOARD_PORT: there is no --port', () => {
@@ -367,6 +370,11 @@ describe('npm run package: formula and publish steps', () => {
     assert.equal(rb.match(/formula_opt_bin\("node"\)/g)?.length, 2);
     // serve opens the page on its first start when stdout is a terminal, which brew test's is: log to a file.
     assert.match(rb, /pid = spawn bin\/"bulbboard", "serve", \[:out, :err\] => \(testpath\/"serve\.log"\)\.to_s/);
+    // The tap's test block (tap commits 80cc6e8, 83d4b9a): it waits up to 30 s for the server, and a refused
+    // connection while it starts is not a failure, so a tap update is only url and sha256.
+    assert.match(rb, /30\.times do\n {6}page = shell_output\("curl -s http:\/\/127\.0\.0\.1:#\{port\}\/ \|\| true"\)\n {6}break if page\.include\?\("Bulbboard"\)/);
+    assert.match(rb, /assert_match "Bulbboard", page/);
+    assert.doesNotMatch(rb, /sleep [2-9]/, 'no fixed sleep before the server is asked');
   });
 
   it('refuses a template with a placeholder it has no value for, and a sha256 that is not one', () => {
@@ -728,25 +736,34 @@ describe('the release job (scripts/publish.ts): the GitHub Release, then npm, ea
   it('publishes to npm once: a version npm has with the same integrity is done, with another one the job fails, both without publishing', async () => {
     const e404 = { code: 1, stdout: JSON.stringify({ error: { code: 'E404', summary: 'No match found for version 1.2.3' } }), stderr: 'npm error code E404' };
     const has = (integrity: string) => ({ code: 0, stdout: JSON.stringify(integrity), stderr: '' });
-    for (const [what, views, publish, outcome, published] of [
-      ['not on npm yet: published, then the same integrity', [e404, e404, has('sha512-local')], 0, 'published', true],
-      ['a re-run, the same tarball on npm', [has('sha512-local')], 0, 'done', false],
-      ['a re-run, another tarball on npm', [has('sha512-other')], 0, /on npm with another integrity than this tarball[^]*never replaced/, false],
-      ['npm publish failing', [e404], 1, /npm publish failed/, true],
-      ['npm showing another integrity after the publish', [e404, has('sha512-other')], 0, /dist\.integrity is not this tarball's/, true],
-      ['npm never showing the version', [e404], 0, /still did not show the version after 3 tries/, true],
-      ['npm view failing otherwise', [{ code: 1, stdout: '', stderr: 'npm error code ETIMEDOUT' }], 0, /not known whether it is published: npm error code ETIMEDOUT/, false],
+    const ok = { code: 0, stdout: '+ bulbboard@1.2.3', stderr: '' };
+    // npm documents no fixed line for a staged publish: a made-up one with its words (docs.npmjs.com/staged-publishing).
+    const staged = { code: 0, stdout: '+ bulbboard@1.2.3 (staged)', stderr: 'npm notice Staged for approval. A maintainer can approve it with npm stage approve 1f2e' };
+    // views: npm view's answers in turn; asks: how many npm view calls; slept: the waits between them, in ms.
+    for (const [what, views, publish, outcome, published, asks, slept] of [
+      ['not on npm yet: published, then the same integrity', [e404, e404, has('sha512-local')], ok, 'published', true, 3, 30_000],
+      ['a re-run, the same tarball on npm', [has('sha512-local')], ok, 'done', false, 1, 0],
+      ['a re-run, another tarball on npm', [has('sha512-other')], ok, /on npm with another integrity than this tarball[^]*never replaced/, false, 1, 0],
+      ['npm publish failing', [e404], { code: 1, stdout: '', stderr: 'npm error 403' }, /npm publish failed: npm error 403/, true, 1, 0],
+      ['npm showing another integrity after the publish', [e404, has('sha512-other')], ok, /dist\.integrity is not this tarball's/, true, 2, 0],
+      // 3 asks 30 s apart: the whole wait, said in minutes, and what to do about a staged version.
+      ['npm never showing the version', [e404], ok, /still did not show the version after 1 minute \(3 asks\)[^]*Staged Packages[^]*re-run this job/, true, 4, 60_000],
+      ['npm staging the version for approval', [e404], staged, /staged bulbboard@1\.2\.3 for approval[^]*Staged Packages[^]*re-run this job/, true, 1, 0],
+      ['npm view failing otherwise', [{ code: 1, stdout: '', stderr: 'npm error code ETIMEDOUT' }], ok, /not known whether it is published: npm error code ETIMEDOUT/, false, 1, 0],
     ] as const) {
       const ran: string[][] = [];
       let view = 0;
+      let waited = 0;
       const run: Exec = async (command, args) => {
         ran.push([command, ...args]);
         if (args[0] === 'view') return views[Math.min(view++, views.length - 1)]!;
-        return { code: publish, stdout: '', stderr: publish ? 'npm error 403' : '' };
+        return publish;
       };
-      const call = publishToNpm({ version: '1.2.3', artifact: ART, run, sleep: async () => {}, tries: 3 });
+      const call = publishToNpm({ version: '1.2.3', artifact: ART, run, sleep: async (ms) => void (waited += ms), tries: 3 });
       if (typeof outcome === 'string') assert.equal(await call, outcome, what);
       else await assert.rejects(call, outcome, what);
+      assert.equal(ran.filter((args) => args[1] === 'view').length, asks, `${what}: npm view asked`);
+      assert.equal(waited, slept, `${what}: waited`);
       const publishes = ran.filter((args) => args[1] === 'publish');
       assert.equal(publishes.length, published ? 1 : 0, what);
       if (published) assert.deepEqual(publishes[0], ['npm', 'publish', '/a/bulbboard-1.2.3.tgz', '--provenance', '--access', 'public', '--ignore-scripts'], what);

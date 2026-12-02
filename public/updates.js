@@ -514,7 +514,11 @@ function openDialog() {
       { class: 'settings-head' },
       h('h2', { id: 'update-title' }, 'Bulbboard version'),
       local.view?.origin ? h('small', {}, 'Releases from ', h('code', {}, local.view.origin), ', tags on main only.') : null,
-      local.view?.source === 'registry' ? h('small', {}, 'The newest version comes from ', h('code', {}, 'registry.npmjs.org'), '.') : null,
+      local.view?.source === 'registry'
+        ? local.view.install.kind === 'homebrew'
+          ? h('small', {}, "The newest version comes from Homebrew's tap (", h('code', {}, 'foxpixelhq/homebrew-tap'), ') and ', h('code', {}, 'registry.npmjs.org'), '.')
+          : h('small', {}, 'The newest version comes from ', h('code', {}, 'registry.npmjs.org'), '.')
+        : null,
     ),
     body,
   );
@@ -1140,10 +1144,10 @@ function checkLine(v) {
   /** @type {Child[]} */
   let parts;
   if (v.problem) parts = [v.problem];
-  else if (v.checking) parts = [registry ? 'Checking the npm registry…' : 'Checking origin…'];
+  else if (v.checking) parts = [!registry ? 'Checking origin…' : v.install.kind === 'homebrew' ? "Checking Homebrew's tap…" : 'Checking the npm registry…'];
   else if (v.fetchProblem) {
     parts = [
-      `Could not reach ${registry ? 'registry.npmjs.org' : 'origin'} to check (${v.fetchProblem}). `,
+      `Could not reach ${v.asks ?? (registry ? 'registry.npmjs.org' : 'origin')} to check (${v.fetchProblem}). `,
       v.fetchedAt ? ['The last check that worked was ', time(v.fetchedAt), '.'] : 'It will try again later.',
     ];
   } else if (v.fetchedAt) parts = ['Checked ', time(v.fetchedAt), '. Bulbboard looks again every few hours.'];
@@ -1297,7 +1301,7 @@ function progressPanel(w) {
 }
 
 /** The commands the server names in its sentences (the update, the way back, sudo) as code. */
-const COMMAND = /((?:sudo )?npm i(?:nstall)? -g bulbboard@\d+\.\d+\.\d+(?: --no-fund --no-audit)?|brew upgrade foxpixelhq\/tap\/bulbboard)/;
+const COMMAND = /((?:sudo )?npm i(?:nstall)? -g bulbboard@\d+\.\d+\.\d+(?: --no-fund --no-audit)?|(?:brew update && )?brew upgrade foxpixelhq\/tap\/bulbboard)/;
 /** @param {string} text */
 function withCommands(text) {
   return text.split(COMMAND).map((part, i) => (i % 2 ? h('code', {}, part) : part));

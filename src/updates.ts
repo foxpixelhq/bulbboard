@@ -11,10 +11,10 @@ import { compareVersions as compareClaudeVersions } from './claudeVersion.ts';
 import type { ActionResult } from './control.ts';
 import type { AppBuildView, AppResult } from './macApp.ts';
 import { type InstallInfo, type InstallKind, installPrefix } from './installKind.ts';
-import { updateCommand } from './updateCommand.ts';
+import { managerSaid, updateCommand } from './updateCommand.ts';
 import { compareVersions, inRange, nodeRange, packageVersion, parseVersion, tagVersion, versionText } from './versions.ts';
 import { isRecord } from './parsers/errors.ts';
-import { type Manifest, REGISTRY_HOST, REGISTRY_URL, type RegistryFetch, type Security, fetchRegistry, judgeManifest, manifestFrom, parseManifest } from './registry.ts';
+import { type Manifest, REGISTRY_HOST, REGISTRY_URL, type RegistryFetch, type Security, TAP_FORMULA_URL, TAP_HOST, fetchRegistry, judgeManifest, manifestFrom, parseFormula, parseManifest, versionUrl } from './registry.ts';
 import { GIT_ENV, GIT_NO_PROGRAMS_ENV, insecureTransport } from './gitSafe.ts';
 import { type Runner, type RunResult, describeFailure } from './run.ts';
 import { platformFor } from './platform/index.ts';
@@ -389,6 +389,8 @@ export interface UpdateView {
   /** How this copy was installed, and so where the newest version comes from: a clone's origin, or the npm registry. */
   install: { kind: InstallKind; prefix: string | null };
   source: 'origin' | 'registry';
+  /** Whom the check asks, in words: origin, registry.npmjs.org, or Homebrew's tap and the registry. */
+  asks: string;
   /** Why the registry's latest is not offered (older, not a plain X.Y.Z, needs another Node); null when nothing is refused. */
   refusal: string | null;
   how: UpdateHow;
@@ -516,7 +518,12 @@ interface Cache {
   registry: Manifest | null;
   /** Why the last answer was not a manifest at all (not JSON, another package, no plain version). */
   refusal: string | null;
+  /** Where `registry` came from: npm's `latest` (an npm install), or Homebrew's tap and then npm (a Homebrew install). */
+  from: Source;
 }
+
+/** Where a package install learns the newest version: Homebrew's tap for a Homebrew install, npm's `latest` for the rest. */
+type Source = 'tap' | 'npm';
 
 type Refusal = Extract<ActionResult, { ok: false }>;
 /**
@@ -549,7 +556,7 @@ const clause = (text: string): string => text.replace(/[.\s]+$/, '');
 export class Updater {
   #o: UpdaterOptions &
     Required<Pick<UpdaterOptions, 'now' | 'fetchEveryMs' | 'manualEveryMs' | 'checkEveryMs' | 'firstFetchMs' | 'restartDelayMs' | 'timeouts' | 'npm' | 'nodeVersion' | 'build' | 'install' | 'openUpdateTab' | 'registry' | 'home' | 'restartBlockers' | 'pendingEveryMs' | 'checkEnabled' | 'claudeVersion' | 'writable' | 'releaseBase' | 'autoRestart' | 'quietMs' | 'autoRestartFile'>>;
-  #cache: Cache = { triedAt: null, fetchedAt: null, problem: null, registry: null, refusal: null };
+  #cache: Cache = { triedAt: null, fetchedAt: null, problem: null, registry: null, refusal: null, from: 'npm' };
   #problem: string | null = null;
   #origin: string | null = null;
   #latest: Release | null = null;
@@ -618,12 +625,18 @@ export class Updater {
       const saved: unknown = JSON.parse(await readFile(this.#o.cacheFile, 'utf8'));
       if (!isRecord(saved)) return;
       const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+      // A cache from before `from` was kept read npm's latest.
+      const from: Source = saved.from === 'tap' ? 'tap' : 'npm';
+      // What another source said is not this install's newest (a Homebrew install's cache from before it read the tap):
+      // it is forgotten, and the next check asks at once.
+      if (from !== this.#source()) return;
       this.#cache = {
         triedAt: time(saved.triedAt),
         fetchedAt: time(saved.fetchedAt),
         problem: typeof saved.problem === 'string' ? saved.problem.slice(0, 300) : null,
         registry: manifestFrom(saved.registry),
         refusal: typeof saved.refusal === 'string' ? saved.refusal.slice(0, 300) : null,
+        from,
       };
     } catch {
       // Never checked yet.
@@ -699,6 +712,7 @@ export class Updater {
       root: this.#o.root,
       install: { kind: this.#o.install.kind, prefix },
       source: this.#o.install.kind === 'clone' ? 'origin' : 'registry',
+      asks: this.#o.install.kind === 'clone' ? 'origin' : this.#source() === 'tap' ? `Homebrew's tap (${TAP_HOST}) and ${REGISTRY_HOST}` : REGISTRY_HOST,
       refusal: this.#refusal,
       how: this.#how(prefix),
       startedAt: this.#o.startedAt,
@@ -755,7 +769,7 @@ export class Updater {
     const v = this.view();
     if (v.problem) return { ok: true, message: v.problem };
     if (v.latest) return { ok: true, message: `Bulbboard ${v.latest.version} is available; this is ${v.current}.` };
-    if (v.fetchProblem) return { ok: true, message: `Could not reach ${v.source === 'registry' ? REGISTRY_HOST : 'origin'} to check: ${v.fetchProblem}` };
+    if (v.fetchProblem) return { ok: true, message: `Could not reach ${v.asks} to check: ${v.fetchProblem}` };
     if (v.refusal) return { ok: true, message: v.refusal };
     return { ok: true, message: `Bulbboard ${v.current} is the newest version.` };
   }
@@ -897,17 +911,57 @@ export class Updater {
     if (this.#o.install.kind === 'npm') this.#writable = await this.#canWrite();
   }
 
-  /** One GET: a manifest (or why it is none) when the registry answered 200; a problem when it did not. */
-  async #fetchLatest(): Promise<Pick<Cache, 'problem' | 'registry' | 'refusal'>> {
-    let answer;
+  /** Where this install learns the newest version: Homebrew's tap for a Homebrew install, npm's `latest` for the rest. */
+  #source(): Source {
+    return this.#o.install.kind === 'homebrew' ? 'tap' : 'npm';
+  }
+
+  /** One GET: the body of a 200, or a problem (the request failed, or another status). */
+  async #get(url: string, who: string): Promise<{ ok: true; body: string } | { ok: false; status: number | null; problem: string }> {
     try {
-      answer = await this.#o.registry(REGISTRY_URL);
+      const answer = await this.#o.registry(url);
+      return answer.status === 200 ? { ok: true, body: answer.body } : { ok: false, status: answer.status, problem: `${who} answered ${answer.status}` };
     } catch (err) {
-      return { problem: redact(err instanceof Error ? err.message : String(err)).slice(0, 240), registry: this.#cache.registry, refusal: this.#cache.refusal };
+      return { ok: false, status: null, problem: redact(err instanceof Error ? err.message : String(err)).slice(0, 240) };
     }
-    if (answer.status !== 200) return { problem: `the registry answered ${answer.status}`, registry: this.#cache.registry, refusal: this.#cache.refusal };
-    const parsed = parseManifest(answer.body);
-    return parsed.ok ? { problem: null, registry: parsed.manifest, refusal: null } : { problem: null, registry: null, refusal: parsed.reason };
+  }
+
+  /**
+   * npm's `latest`: one GET. Homebrew: the tap's formula, whose version is what `brew upgrade` can install, and only when
+   * that is newer than this one, the registry's manifest of that exact version (which Node it needs, the security mark).
+   * A manifest (or why there is none) when they answered; a problem, and what was read before, when they did not.
+   */
+  async #fetchLatest(): Promise<Pick<Cache, 'problem' | 'registry' | 'refusal' | 'from'>> {
+    const from = this.#source();
+    // What was read before is this source's too: load() keeps no cache of another source.
+    const kept = (problem: string) => ({ problem, registry: this.#cache.registry, refusal: this.#cache.refusal, from });
+    const read = (body: string, version: string | null) => {
+      const parsed = parseManifest(body);
+      if (!parsed.ok) return { problem: null, registry: null, refusal: parsed.reason, from };
+      if (version !== null && parsed.manifest.version !== version) {
+        return { problem: null, registry: null, refusal: `Homebrew's tap has ${version}, and the registry answered with ${parsed.manifest.version}, so Bulbboard does not offer it.`, from };
+      }
+      return { problem: null, registry: parsed.manifest, refusal: null, from };
+    };
+    if (from === 'npm') {
+      const latest = await this.#get(REGISTRY_URL, 'the registry');
+      return latest.ok ? read(latest.body, null) : kept(latest.problem);
+    }
+    const formula = await this.#get(TAP_FORMULA_URL, "Homebrew's tap");
+    if (!formula.ok) return kept(formula.problem);
+    const tap = parseFormula(formula.body);
+    if (!tap.ok) return { problem: null, registry: null, refusal: tap.reason, from };
+    const running = parseVersion(this.#o.current);
+    if (running && compareVersions(parseVersion(tap.version)!, running) <= 0) {
+      // The tap has this version or an older one: nothing to ask npm, the judgement says current (or older).
+      return { problem: null, registry: { version: tap.version, node: null, claudeCode: null, lastSecurityFix: null }, refusal: null, from };
+    }
+    const manifest = await this.#get(versionUrl(tap.version), 'the registry');
+    if (manifest.ok) return read(manifest.body, tap.version);
+    if (manifest.status === 404) {
+      return { problem: null, registry: null, refusal: `Homebrew's tap has ${tap.version}, and the npm registry has no ${tap.version}, so Bulbboard cannot check which Node it needs. Check again later.`, from };
+    }
+    return kept(manifest.problem);
   }
 
   /** The registry's manifest as an offer for this version and this Node; sets #refusal when it is none. */
@@ -915,7 +969,8 @@ export class Updater {
     this.#refusal = this.#cache.refusal;
     const manifest = this.#cache.registry;
     if (!manifest) return null;
-    const judged = judgeManifest(manifest, { current: this.#o.current, nodeVersion: this.#o.nodeVersion });
+    const newest = this.#cache.from === 'tap' ? "Homebrew's newest" : undefined;
+    const judged = judgeManifest(manifest, { current: this.#o.current, nodeVersion: this.#o.nodeVersion, newest });
     if (judged.kind === 'current') {
       this.#refusal = null;
       return null;
@@ -968,7 +1023,7 @@ export class Updater {
     this.#claimed = true;
     try {
       const release = this.#latest;
-      if (!release) return this.#release(refuse('invalid', this.#refusal ?? `Bulbboard ${this.#o.current} is the newest version the registry has. Nothing to update.`));
+      if (!release) return this.#release(refuse('invalid', this.#refusal ?? `Bulbboard ${this.#o.current} is the newest version ${this.#source() === 'tap' ? "Homebrew's tap" : 'the registry'} has. Nothing to update.`));
       if (release.version !== version) {
         return this.#release(refuse('busy', `The newest version is now ${release.version}, not ${version}. Look at what it changes, then update.`));
       }
@@ -1045,7 +1100,7 @@ export class Updater {
    * saved and Bulbboard restarts. Anything else says what happened and lets Update be tried again. Another tab,
    * or another kind, is not this.
    */
-  async updateTabEnded(info: { id: string; kind: string; exitCode: number | null }): Promise<void> {
+  async updateTabEnded(info: { id: string; kind: string; exitCode: number | null; output?: string }): Promise<void> {
     const tab = this.#tab;
     if (!tab || info.kind !== 'update' || info.id !== tab.id) return;
     this.#tab = null;
@@ -1056,15 +1111,29 @@ export class Updater {
       // The command failed after brew had already removed the folder this server runs from: a restart is still due.
       if (this.#upgradePending) await this.restartAfterUpgrade();
     };
-    const ran = manager === 'brew' ? 'brew upgrade' : 'npm install';
+    // Why, in the manager's own words: the line of its output that says it (src/updateCommand.ts, managerSaid).
+    const line = managerSaid(info.output ?? '');
+    const said = line === null ? '' : ` ${manager === 'brew' ? 'Homebrew' : 'npm'} said: "${line}".`;
+    const command = this.#how(installPrefix(this.#o.install)).command ?? (manager === 'brew' ? 'brew update && brew upgrade foxpixelhq/tap/bulbboard' : `npm install -g bulbboard@${to}`);
+    const ran = manager === 'brew' ? 'Homebrew' : 'npm install';
     if (info.exitCode !== 0) {
-      return failed(`${ran} did not finish (${info.exitCode === null ? 'it was stopped' : `exit code ${info.exitCode}`}). Bulbboard stays on ${from}; the tab has what it said.`);
+      return failed(
+        `${ran} did not finish (${info.exitCode === null ? 'it was stopped' : `exit code ${info.exitCode}`}), so Bulbboard stays on ${from}.${said} ` +
+          `Fix what it says, or run ${command} in your own terminal to see all of it; then Update again. The tab has its whole output.`,
+      );
     }
     const disk = await this.#diskVersion();
     if (disk !== to) {
+      // brew says "Warning: foxpixelhq/tap/bulbboard 1.0.3 already installed" when its tap has no newer formula.
+      if (manager === 'brew' && line !== null && /already installed/i.test(line)) {
+        return failed(
+          `Homebrew does not have ${to} yet, so Bulbboard stays on ${disk ?? from}.${said} Its tap gets a release a little after it is out: ` +
+            `press Check now in a while, and Update again once it offers ${to}.`,
+        );
+      }
       return failed(
-        `${ran} finished, but the Bulbboard on disk is still ${disk ?? 'unreadable'}, not ${to}. ` +
-          (manager === 'brew' ? 'Homebrew may not know the new release yet: run brew update in a terminal, then Update again.' : 'Run the command in your own terminal to see why.'),
+        `${ran} finished, but the Bulbboard on disk is still ${disk ?? 'unreadable'}, not ${to}.${said} ` +
+          (manager === 'brew' ? `Run ${command} in your own terminal to see why, then Update again.` : 'Run the command in your own terminal to see why.'),
       );
     }
     this.#job = this.#restartSteps(from, to, `Restarting Bulbboard on ${to}.`, this.#how(installPrefix(this.#o.install)).rollback ?? '').finally(() => {

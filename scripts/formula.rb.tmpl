@@ -48,8 +48,15 @@ class Bulbboard < Formula
     ENV["BULBBOARD_PORT"] = port.to_s
     # Not on a terminal: serve opens a browser on its first start only when stdout is one.
     pid = spawn bin/"bulbboard", "serve", [:out, :err] => (testpath/"serve.log").to_s
-    sleep 3
-    assert_match "Bulbboard", shell_output("curl -s http://127.0.0.1:#{port}/")
+    # Wait for the server itself (up to 30 s), not a fixed sleep: a busy CI runner starts it slowly.
+    page = ""
+    30.times do
+      page = shell_output("curl -s http://127.0.0.1:#{port}/ || true")
+      break if page.include?("Bulbboard")
+
+      sleep 1
+    end
+    assert_match "Bulbboard", page
   ensure
     if pid
       Process.kill("TERM", pid)

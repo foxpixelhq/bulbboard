@@ -30,15 +30,30 @@ describe('the update tab', () => {
   const brew = { kind: 'update', label: 'Update Bulbboard to 1.3.0', manager: 'brew', version: '1.3.0', bin: '/opt/homebrew/bin/brew' } as const;
   const npm = { kind: 'update', label: 'Update Bulbboard to 1.3.0', manager: 'npm', version: '1.3.0', bin: '/usr/local/bin/npm' } as const;
 
-  it('runs exactly brew upgrade foxpixelhq/tap/bulbboard, with the manager first on PATH, in the home folder', () => {
+  it('runs exactly brew update && brew upgrade foxpixelhq/tap/bulbboard, brew as an argument, with the manager first on PATH, in the home folder', () => {
     const ptys = fakePtys();
     const manager = new TerminalManager({ spawn: ptys.spawn, max: () => 3, home: '/home/dev' });
     const info = manager.open(brew);
     assert.ok(!('error' in info));
-    assert.equal(info.command, 'brew upgrade foxpixelhq/tap/bulbboard');
+    assert.equal(info.command, 'brew update && brew upgrade foxpixelhq/tap/bulbboard');
     const pty = ptys.spawned[0]!;
-    assert.deepEqual([pty.file, pty.args, pty.cwd], ['/opt/homebrew/bin/brew', ['upgrade', 'foxpixelhq/tap/bulbboard'], '/home/dev']);
+    // brew's path is $0 of a fixed script, never part of its text: update first, so brew sees the tap's new formula.
+    assert.deepEqual([pty.file, pty.args, pty.cwd], ['/bin/sh', ['-c', '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard', '/opt/homebrew/bin/brew'], '/home/dev']);
     assert.ok(pty.env?.PATH?.startsWith('/opt/homebrew/bin:'), pty.env?.PATH);
+  });
+
+  it("tells onEnd the exit code and the end of the output, so a failed update can quote the manager's line", () => {
+    const ptys = fakePtys();
+    const ended: Array<[number | null, string]> = [];
+    const manager = new TerminalManager({ spawn: ptys.spawn, max: () => 3, home: '/h', onEnd: (info, output) => void ended.push([info.exitCode, output]) });
+    manager.open(brew);
+    const pty = ptys.spawned[0]!;
+    pty.emit(`${'x'.repeat(20_000)}\r\n\x1b[33mWarning:\x1b[0m foxpixelhq/tap/bulbboard 1.0.3 already installed\r\n`);
+    pty.exit(0);
+    assert.equal(ended.length, 1);
+    assert.equal(ended[0]![0], 0);
+    assert.ok(ended[0]![1].endsWith('foxpixelhq/tap/bulbboard 1.0.3 already installed\r\n'), 'the end of the output');
+    assert.ok(ended[0]![1].length <= 8 * 1024, `only its end: ${ended[0]![1].length}`);
   });
 
   it('runs exactly npm install -g bulbboard@X.Y.Z --no-fund --no-audit', () => {
@@ -53,8 +68,8 @@ describe('the update tab', () => {
   it('takes its command from manager and version only: other fields of the spec change nothing', () => {
     const ptys = fakePtys();
     const manager = new TerminalManager({ spawn: ptys.spawn, max: () => 3, home: '/h' });
-    manager.open({ ...brew, command: 'rm -rf /', args: ['--evil'], file: '/bin/sh' } as never);
-    assert.deepEqual([ptys.spawned[0]!.file, ptys.spawned[0]!.args], ['/opt/homebrew/bin/brew', ['upgrade', 'foxpixelhq/tap/bulbboard']]);
+    manager.open({ ...brew, command: 'rm -rf /', args: ['--evil'], file: '/bin/bash', script: 'rm -rf /' } as never);
+    assert.deepEqual([ptys.spawned[0]!.file, ptys.spawned[0]!.args], ['/bin/sh', ['-c', '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard', '/opt/homebrew/bin/brew']]);
   });
 
   it('refuses a version that is not a plain X.Y.Z, a manager it does not know and a binary that is not a full path', () => {

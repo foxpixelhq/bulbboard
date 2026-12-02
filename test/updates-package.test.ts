@@ -9,7 +9,7 @@ import { terminalActions } from '../src/actions/terminals.ts';
 import { updateActions } from '../src/actions/updates.ts';
 import type { ActionContext } from '../src/actions/context.ts';
 import type { InstallInfo, InstallKind } from '../src/installKind.ts';
-import { REGISTRY_URL, type RegistryFetch } from '../src/registry.ts';
+import { REGISTRY_URL, type RegistryFetch, TAP_FORMULA_URL, versionUrl } from '../src/registry.ts';
 import type { Runner } from '../src/run.ts';
 import { TerminalManager, type TerminalInfo, type TerminalRefusal, type TerminalSpec } from '../src/terminals.ts';
 import { Updater, type UpdateView, releaseBaseOf } from '../src/updates.ts';
@@ -17,6 +17,9 @@ import { fakePtys, result, scratch } from './helpers.ts';
 
 const manifest = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ name: 'bulbboard', version: '1.3.0', engines: { node: '>=24.3' }, bulbboard: { claudeCode: '2.1.330' }, ...over });
+/** The tap's formula of a version, as scripts/formula.rb.tmpl renders it (only what parseFormula reads matters). */
+const formula = (version: string) =>
+  `class Bulbboard < Formula\n  desc "x"\n  url "https://github.com/foxpixelhq/bulbboard/releases/download/v${version}/bulbboard-${version}.tgz"\n  sha256 "${'f'.repeat(64)}"\n  livecheck do\n    url :stable\n  end\nend\n`;
 const PID = 4242;
 const HOME = '/home/dev';
 const HOUR = 3_600_000;
@@ -36,6 +39,8 @@ function fakeInstall(kind: InstallKind, { current = '1.2.0', writable = true, cl
 
   const state = {
     reply: { status: 200, body: manifest() } as { status: number; body: string } | Error,
+    /** What the tap's formula answers; null: a formula of the registry's version. */
+    formula: null as { status: number; body: string } | Error | null,
     gets: [] as string[],
     writable,
     claude,
@@ -60,6 +65,13 @@ function fakeInstall(kind: InstallKind, { current = '1.2.0', writable = true, cl
   };
   const registry: RegistryFetch = async (url) => {
     state.gets.push(url);
+    // The tap's formula: the one a test set, else one of the version the registry answers with (the tap has caught up).
+    if (url === TAP_FORMULA_URL) {
+      if (state.formula instanceof Error) throw state.formula;
+      if (state.formula) return state.formula;
+      const said = state.reply instanceof Error ? null : (JSON.parse(state.reply.body) as { version?: unknown }).version;
+      return { status: 200, body: formula(typeof said === 'string' ? said : '0.0.0') };
+    }
     if (state.reply instanceof Error) throw state.reply;
     return state.reply;
   };
@@ -124,11 +136,14 @@ const latest = (v: UpdateView) => v.latest && { version: v.latest.version, sourc
 const writeVersion = (dir: string, version: string) => writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'bulbboard', version }));
 
 describe('the check of a brew or npm install reads the registry', () => {
-  for (const kind of ['homebrew', 'npm'] as const) {
-    it(`${kind}: a higher version is an offer with the link to its GitHub Release; one GET, no git`, async () => {
+  for (const [kind, gets] of [
+    ['homebrew', [TAP_FORMULA_URL, versionUrl('1.3.0')]],
+    ['npm', [REGISTRY_URL]],
+  ] as const) {
+    it(`${kind}: a higher version is an offer with the link to its GitHub Release; ${gets.length} GET, no git`, async () => {
       const { updater, state } = fakeInstall(kind);
       await updater.check('manual');
-      assert.deepEqual(state.gets, [REGISTRY_URL]);
+      assert.deepEqual(state.gets, gets);
       assert.deepEqual(latest(updater.view()), { version: '1.3.0', source: 'registry', url: 'https://github.com/foxpixelhq/bulbboard/releases/tag/v1.3.0' });
       assert.equal(updater.view().source, 'registry');
       assert.equal(updater.view().origin, null);
@@ -137,6 +152,62 @@ describe('the check of a brew or npm install reads the registry', () => {
       assert.equal(updater.view().refusal, null);
     });
   }
+
+  it("homebrew: the newest version is the one its tap's formula has, not npm's latest, and npm is asked only for that version", async () => {
+    const offered = (v: UpdateView) => v.latest?.version ?? null;
+    // The tap, npm's answer for the version the tap names, then what the check shows and asks.
+    const rows: Array<[string, { status: number; body: string } | Error, { status: number; body: string }, { offer: string | null; gets: string[]; refusal?: RegExp; problem?: RegExp }]> = [
+      // 2026-12-02: npm had 1.0.4 at 11:44 UTC and the tap only at ~11:58; brew then said "already installed".
+      ['npm ahead of the tap: nothing to offer, and npm is not asked', { status: 200, body: formula('1.2.0') }, { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL] }],
+      ['the tap has it: npm says which Node it needs', { status: 200, body: formula('1.3.0') }, { status: 200, body: manifest() }, { offer: '1.3.0', gets: [TAP_FORMULA_URL, versionUrl('1.3.0')] }],
+      ['the tap behind the running version', { status: 200, body: formula('1.1.0') }, { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL], refusal: /^Homebrew's newest \(1\.1\.0\) is older than the 1\.2\.0 that runs/ }],
+      ['a tap without the formula', { status: 200, body: '<html>Not Found</html>' }, { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL], refusal: /not the bulbboard formula/ }],
+      ['a formula of a pre-release', { status: 200, body: formula('1.3.0-rc.1') }, { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL], refusal: /bulbboard "1\.3\.0-rc\.1", which is not a plain X\.Y\.Z/ }],
+      ['the tap answering 404', { status: 404, body: '' }, { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL], problem: /^Homebrew's tap answered 404$/ }],
+      ['the tap unreachable', new Error('getaddrinfo ENOTFOUND raw.githubusercontent.com'), { status: 200, body: manifest() }, { offer: null, gets: [TAP_FORMULA_URL], problem: /ENOTFOUND raw\.githubusercontent\.com/ }],
+      ['a version npm does not have', { status: 200, body: formula('1.3.0') }, { status: 404, body: '' }, { offer: null, gets: [TAP_FORMULA_URL, versionUrl('1.3.0')], refusal: /^Homebrew's tap has 1\.3\.0, and the npm registry has no 1\.3\.0/ }],
+      ['npm answering for another version', { status: 200, body: formula('1.3.0') }, { status: 200, body: manifest({ version: '1.4.0' }) }, { offer: null, gets: [TAP_FORMULA_URL, versionUrl('1.3.0')], refusal: /answered with 1\.4\.0, so Bulbboard does not offer it/ }],
+    ];
+    for (const [what, tap, npm, want] of rows) {
+      const { updater, state } = fakeInstall('homebrew');
+      state.formula = tap;
+      state.reply = npm;
+      await updater.check('manual');
+      const view = updater.view();
+      assert.equal(offered(view), want.offer, what);
+      assert.deepEqual(state.gets, want.gets, what);
+      if (want.refusal) assert.match(view.refusal ?? 'none', want.refusal, what);
+      else assert.equal(view.refusal, null, what);
+      if (want.problem) assert.match(view.fetchProblem ?? 'none', want.problem, what);
+      else assert.equal(view.fetchProblem, null, what);
+      if (want.offer) assert.equal(view.latest?.node?.range, '>=24.3', `${what}: the Node from npm's manifest of that version`);
+      // What the tap said is what the cache keeps, marked as the tap's.
+      assert.equal((JSON.parse(readFileSync(state.cacheFile, 'utf8')) as { from?: string }).from, 'tap', what);
+    }
+  });
+
+  it("homebrew: a cache of npm's latest from before the tap was read is forgotten, and the first check asks the tap at once", async () => {
+    const { state, make } = fakeInstall('homebrew');
+    // What a 1.0.4 server kept: npm's latest, read a minute ago.
+    writeFileSync(state.cacheFile, JSON.stringify({ triedAt: state.now - 60_000, fetchedAt: state.now - 60_000, problem: null, registry: { version: '1.4.0', node: '>=24.3', claudeCode: null, lastSecurityFix: null }, refusal: null }));
+    state.formula = { status: 200, body: formula('1.3.0') };
+    const updater = make();
+    await updater.load();
+    await updater.check('local');
+    assert.equal(updater.view().latest, null, "npm's 1.4.0 is not offered: brew cannot install it");
+    assert.deepEqual(state.gets, []);
+    await updater.check('auto');
+    assert.deepEqual(state.gets, [TAP_FORMULA_URL, versionUrl('1.3.0')], 'asked at once, not six hours after the old try');
+    assert.equal(updater.view().latest?.version, '1.3.0');
+    // An npm install keeps such a cache: it is npm's latest, its own source.
+    const npm = fakeInstall('npm');
+    writeFileSync(npm.state.cacheFile, JSON.stringify({ triedAt: npm.state.now - 60_000, fetchedAt: npm.state.now - 60_000, problem: null, registry: { version: '1.4.0', node: '>=24.3', claudeCode: null, lastSecurityFix: null }, refusal: null }));
+    const kept = npm.make();
+    await kept.load();
+    await kept.check('auto');
+    assert.deepEqual(npm.state.gets, [], 'not asked again within six hours');
+    assert.equal(kept.view().latest?.version, '1.4.0');
+  });
 
   it('says nothing for the same version, and names why for a lower one, a pre-release and a Node that does not fit', async () => {
     const { updater, state } = fakeInstall('homebrew');
@@ -214,7 +285,7 @@ describe('the check of a brew or npm install reads the registry', () => {
     await updater.check('auto');
     assert.equal(state.gets.length, 0, 'no request while it is off');
     await updater.check('manual');
-    assert.equal(state.gets.length, 1);
+    assert.deepEqual(state.gets, [TAP_FORMULA_URL, versionUrl('1.3.0')]);
     assert.equal(updater.view().latest?.version, '1.3.0');
   });
 
@@ -324,7 +395,7 @@ describe('what the Update window says for each kind (4.3)', () => {
     assert.equal(how.kind, 'homebrew');
     assert.equal(how.label, 'Installed by Homebrew');
     assert.equal(how.prefix, prefix);
-    assert.equal(how.command, 'brew upgrade foxpixelhq/tap/bulbboard');
+    assert.equal(how.command, 'brew update && brew upgrade foxpixelhq/tap/bulbboard');
     assert.equal(how.canApply, true);
     assert.equal(how.sudo, null);
     assert.match(how.rollback ?? '', /Homebrew keeps no older versions.*cannot be undone with brew.*npm i -g bulbboard@1\.2\.0/s);
@@ -487,25 +558,47 @@ describe('when the update tab ends', () => {
     assert.match(progress?.message ?? '', /bulbboard serve/);
   });
 
-  it('code 0 but the old version still on disk: nothing restarts, and brew is told to update its tap', async () => {
-    const { updater, state, id } = await started('homebrew');
-    await updater.updateTabEnded({ id, kind: 'update', exitCode: 0 });
-    await updater.settled();
-    assert.ok(!state.calls.some((c) => c.startsWith('detach')));
-    const progress = updater.view().progress;
-    assert.equal(progress?.phase, 'failed');
-    assert.match(progress?.message ?? '', /still 1\.2\.0.*brew update/s);
-  });
-
-  it('a failing command: its code, nothing restarts, and the claim is let go', async () => {
-    const { updater, state, id } = await started('npm');
-    await updater.updateTabEnded({ id, kind: 'update', exitCode: 243 });
-    const progress = updater.view().progress;
-    assert.equal(progress?.phase, 'failed');
-    assert.match(progress?.message ?? '', /243/);
-    assert.ok(!state.calls.some((c) => c.startsWith('detach')));
-    assert.equal((await updater.apply('1.3.0')).ok, true, 'Update can be tried again');
-  });
+  // A failed update says why, in the manager's own line from the tab's output, and what to do; nothing restarts, and
+  // Update can be tried again. The output is what brew and npm print, terminal colours included.
+  const BREW = 'brew update && brew upgrade foxpixelhq/tap/bulbboard';
+  for (const [what, kind, exitCode, output, message] of [
+    // 2026-12-02: the page said only that the update did not work, and brew had said this.
+    [
+      'brew with the old version still on disk: Homebrew does not have it yet',
+      'homebrew',
+      0,
+      '==> Auto-updated Homebrew!\r\n\x1b[33mWarning:\x1b[0m foxpixelhq/tap/bulbboard 1.2.0 already installed\r\n',
+      /^Homebrew does not have 1\.3\.0 yet, so Bulbboard stays on 1\.2\.0\. Homebrew said: "Warning: foxpixelhq\/tap\/bulbboard 1\.2\.0 already installed"\. [^]*Check now in a while, and Update again once it offers 1\.3\.0\.$/,
+    ],
+    [
+      'brew with the old version on disk for another reason',
+      'homebrew',
+      0,
+      '==> Upgrading 1 outdated package:\r\nfoxpixelhq/tap/bulbboard 1.2.0 -> 1.3.0\r\n',
+      new RegExp(`^Homebrew finished, but the Bulbboard on disk is still 1\\.2\\.0, not 1\\.3\\.0\\. Homebrew said: "foxpixelhq/tap/bulbboard 1\\.2\\.0 -> 1\\.3\\.0"\\. Run ${BREW.replace(/[.&]/g, '\\$&')} in your own terminal`),
+    ],
+    ['brew with nothing printed', 'homebrew', 0, '', /^Homebrew finished, but the Bulbboard on disk is still 1\.2\.0, not 1\.3\.0\. Run brew update && brew upgrade/],
+    [
+      'brew update failing',
+      'homebrew',
+      1,
+      '==> Updating Homebrew...\r\nfatal: unable to access \'https://github.com/foxpixelhq/homebrew-tap/\': Could not resolve host: github.com\r\n\x1b[31mError:\x1b[0m Fetching /opt/homebrew/Library/Taps/foxpixelhq/homebrew-tap failed!\r\n',
+      /^Homebrew did not finish \(exit code 1\), so Bulbboard stays on 1\.2\.0\. Homebrew said: "Error: Fetching \/opt\/homebrew\/Library\/Taps\/foxpixelhq\/homebrew-tap failed!"\. Fix what it says, or run brew update && brew upgrade foxpixelhq\/tap\/bulbboard in your own terminal/,
+    ],
+    ['npm failing', 'npm', 243, 'npm error code EACCES\r\nnpm error syscall rename\r\nnpm error path /usr/local/lib/node_modules/bulbboard\r\n', /^npm install did not finish \(exit code 243\), so Bulbboard stays on 1\.2\.0\. npm said: "npm error path \/usr\/local\/lib\/node_modules\/bulbboard"\. /],
+    ['npm stopped', 'npm', null, undefined, /^npm install did not finish \(it was stopped\), so Bulbboard stays on 1\.2\.0\. Fix what it says/],
+  ] as const) {
+    it(`${what}: says why and what to do; nothing restarts, and Update can be tried again`, async () => {
+      const { updater, state, id } = await started(kind);
+      await updater.updateTabEnded({ id, kind: 'update', exitCode, output });
+      await updater.settled();
+      assert.ok(!state.calls.some((c) => c.startsWith('detach')), 'nothing restarts');
+      const progress = updater.view().progress;
+      assert.equal(progress?.phase, 'failed');
+      assert.match(progress?.message ?? '', message);
+      assert.equal((await updater.apply('1.3.0')).ok, true, 'Update can be tried again');
+    });
+  }
 
   it('only the tab it opened counts', async () => {
     const { updater, state, install } = await started('homebrew');
@@ -637,7 +730,7 @@ describe('root is gone after brew removed the old Cellar (3.3)', () => {
 describe('no request can change the command', () => {
   const caller = { fromPage: true } as never;
 
-  it('updates.apply passes the version on and nothing else: brew still opens exactly brew upgrade foxpixelhq/tap/bulbboard', async () => {
+  it('updates.apply passes the version on and nothing else: brew still opens exactly brew update && brew upgrade foxpixelhq/tap/bulbboard', async () => {
     const { updater, state, prefix } = fakeInstall('homebrew');
     await updater.check('manual');
     const actions = updateActions({ updater } as unknown as ActionContext);
@@ -652,7 +745,7 @@ describe('no request can change the command', () => {
     const ptys = fakePtys();
     const terminals = new TerminalManager({ spawn: ptys.spawn, max: () => 3, home: '/h' });
     terminals.open(state.tabs[0]!);
-    assert.deepEqual([ptys.spawned[0]!.file, ptys.spawned[0]!.args], [path.join(prefix, 'bin', 'brew'), ['upgrade', 'foxpixelhq/tap/bulbboard']]);
+    assert.deepEqual([ptys.spawned[0]!.file, ptys.spawned[0]!.args], ['/bin/sh', ['-c', '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard', path.join(prefix, 'bin', 'brew')]]);
   });
 
   it('terminals.open from a request refuses the update kind, whatever fields come with it', async () => {

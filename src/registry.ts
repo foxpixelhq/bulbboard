@@ -1,16 +1,41 @@
-// The npm registry's `latest` manifest: how Homebrew and npm installs learn that a newer Bulbboard exists.
-// It is the one network host of those installs besides the git remote a clone has;
-// docs/security-model.md says what is sent and what is trusted. Everything the manifest says is data to
-// judge, never to run: Bulbboard reads four fields of it, and an update only ever installs the exact
-// X.Y.Z that passed `judgeManifest`.
+// How Homebrew and npm installs learn that a newer Bulbboard exists: an npm install from the npm registry's
+// `latest` manifest; a Homebrew install from its tap's formula (the version brew can install), then the registry's
+// manifest of that exact version. These two hosts are the only ones those installs ask;
+// docs/security-model.md says what is sent and what is trusted. Everything they say is data to
+// judge, never to run: Bulbboard reads four fields of a manifest and the version of the formula, and an update only
+// ever installs the exact X.Y.Z that passed `judgeManifest`.
 import https from 'node:https';
 import { isRecord } from './parsers/errors.ts';
 import { inRange, compareVersions, parseVersion } from './updates.ts';
 
 export const REGISTRY_HOST = 'registry.npmjs.org';
 export const REGISTRY_URL = `https://${REGISTRY_HOST}/bulbboard/latest`;
+/** The manifest of one exact version: what a Homebrew install reads for the version its tap has. */
+export const versionUrl = (version: string): string => `https://${REGISTRY_HOST}/bulbboard/${version}`;
 /** The manifest of one version is a few KB; anything near this is not one. */
 export const REGISTRY_MAX_BYTES = 512 * 1024;
+
+/**
+ * Homebrew installs what its tap's formula names, and the tap gets a version some time after npm does (1.0.4: npm at
+ * 11:44 UTC, the tap at about 11:58), so a Homebrew install learns the newest version from the formula itself: the file
+ * on the tap's main branch, the one `brew update` fetches. The only address of that host Bulbboard asks.
+ */
+export const TAP_HOST = 'raw.githubusercontent.com';
+export const TAP_FORMULA_URL = `https://${TAP_HOST}/foxpixelhq/homebrew-tap/main/Formula/bulbboard.rb`;
+
+export type Formula = { ok: true; version: string } | { ok: false; reason: string };
+
+/**
+ * The version the tap's formula installs: its `version "X.Y.Z"` line when it has one, else the one in its `url`
+ * (`…/releases/download/vX.Y.Z/bulbboard-X.Y.Z.tgz`, as scripts/formula.rb.tmpl writes it). Text, never run.
+ */
+export function parseFormula(text: string): Formula {
+  if (!/^class Bulbboard < Formula$/m.test(text)) return { ok: false, reason: "Homebrew's tap answered with something that is not the bulbboard formula." };
+  const said = /^\s*version\s+"([^"\n]*)"/m.exec(text)?.[1] ?? /^\s*url\s+"[^"\n]*\/bulbboard-([^"\n/]*)\.tgz"/m.exec(text)?.[1] ?? null;
+  if (said === null) return { ok: false, reason: "Homebrew's tap has a bulbboard formula without a version Bulbboard can read." };
+  if (!parseVersion(said)) return { ok: false, reason: `Homebrew's tap has bulbboard ${shown(said)}, which is not a plain X.Y.Z release, so Bulbboard does not offer it.` };
+  return { ok: true, version: said };
+}
 
 /** The four fields of the manifest Bulbboard reads. `version` is always a plain X.Y.Z. */
 export interface Manifest {
@@ -71,13 +96,16 @@ export type Judgement =
   | { kind: 'refused'; reason: string };
 
 /** Whether a manifest is an update for this Bulbboard on this Node. Lower or equal, or a Node it does not fit, is not an offer. */
-export function judgeManifest(manifest: Manifest, { current, nodeVersion }: { current: string; nodeVersion: string }): Judgement {
+export function judgeManifest(
+  manifest: Manifest,
+  { current, nodeVersion, newest = "The registry's latest" }: { current: string; nodeVersion: string; /** Where the version comes from, to start a sentence. */ newest?: string },
+): Judgement {
   const now = parseVersion(current);
   const latest = parseVersion(manifest.version);
-  if (!now || !latest) return { kind: 'refused', reason: `The registry's latest (${shown(manifest.version)}) is not a plain X.Y.Z release, so Bulbboard does not offer it.` };
+  if (!now || !latest) return { kind: 'refused', reason: `${newest} (${shown(manifest.version)}) is not a plain X.Y.Z release, so Bulbboard does not offer it.` };
   const order = compareVersions(latest, now);
   if (order === 0) return { kind: 'current' };
-  if (order < 0) return { kind: 'refused', reason: `The registry's latest (${manifest.version}) is older than the ${current} that runs, so Bulbboard does not offer it.` };
+  if (order < 0) return { kind: 'refused', reason: `${newest} (${manifest.version}) is older than the ${current} that runs, so Bulbboard does not offer it.` };
   if (manifest.node === null) return { kind: 'refused', reason: `${manifest.version} does not say which Node it needs (engines.node), so Bulbboard does not offer it.` };
   const fits = inRange(nodeVersion, manifest.node);
   if (fits === null) return { kind: 'refused', reason: `${manifest.version} asks for Node ${shown(manifest.node)}, which Bulbboard cannot read, so it does not offer it. Update by hand.` };
@@ -101,11 +129,11 @@ export interface FetchedText {
   body: string;
 }
 
-/** Reads the registry's `latest` as text; rejects on a network error, a timeout, an oversize answer. Replaceable in tests. */
+/** Reads a manifest or the tap's formula as text; rejects on a network error, a timeout, an oversize answer. Replaceable in tests. */
 export type RegistryFetch = (url: string) => Promise<FetchedText>;
 
 /**
- * One GET, over https, to registry.npmjs.org only. The only header is Accept: no User-Agent, no cookies,
+ * One GET, over https, to registry.npmjs.org or to the tap's formula only. The only header is Accept: no User-Agent, no cookies,
  * no credentials, a connection of its own (`agent: false`), nothing that says whose Bulbboard this is or
  * which version it runs. A redirect is not followed: its status comes back and is not a 200. `get` is the
  * transport, replaceable in tests.
@@ -118,8 +146,10 @@ export function httpsGetText(url: string, { timeoutMs, maxBytes, get = https.get
     } catch {
       return reject(new Error('not a URL'));
     }
-    if (target.protocol !== 'https:' || target.hostname !== REGISTRY_HOST || target.username || target.password || target.port) {
-      return reject(new Error(`refusing ${target.protocol}//${target.hostname}: Bulbboard asks only https://${REGISTRY_HOST}`));
+    // registry.npmjs.org, and of GitHub's raw host only the tap's formula: nothing else is ever asked.
+    const allowed = target.protocol === 'https:' && !target.username && !target.password && !target.port && (target.hostname === REGISTRY_HOST || target.href === TAP_FORMULA_URL);
+    if (!allowed) {
+      return reject(new Error(`refusing ${target.protocol}//${target.hostname}${target.pathname}: Bulbboard asks only https://${REGISTRY_HOST} and ${TAP_FORMULA_URL}`));
     }
     let settled = false;
     const finish = (done: () => void) => {

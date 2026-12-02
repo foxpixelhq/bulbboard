@@ -146,7 +146,9 @@ you want to look at what came in first, turn it off.
   origin's, as the server's update check last fetched them (`refs/bulbboard/origin-tags`, below). It
   names the first line that differs; `git show vX.Y.Z:CHANGELOG.md` shows the released text. A clone
   without tags has nothing to compare.
-- `npm run release -- X.Y.Z` (scripts/release.ts) refuses unless the clone is on a clean `main`, the
+- `npm run release -- X.Y.Z` (scripts/release.ts) refuses unless the clone is on a clean `main`, or a clean
+  checkout elsewhere (a worker's worktree, whose `main` is the main checkout's) exactly at the commit origin's
+  `main` is at once fetched, so the release branch holds nothing but the release; the
   version is not lower than the current one, its tag does not exist (here or on origin), the branch
   `release-X.Y.Z` does not exist, and every released section is as
   its tag has it (the same check, with the same lines). For that check it first fetches origin's
@@ -348,7 +350,7 @@ decides where the newest version comes from and what **Update** does:
 | Installed by | Newest version from | **Update** | After it | Going back |
 |---|---|---|---|---|
 | a clone | `git fetch` from `origin` (above) | fast-forward `main`, `npm ci` when needed (above) | restart as above | `npm run rollback` |
-| Homebrew | the npm registry, every 6 hours | opens a terminal tab that runs `brew upgrade foxpixelhq/tap/bulbboard` | exit 0 and the new version on disk: tabs saved, Bulbboard restarts | brew keeps no older versions: the page says so, and names `npm i -g bulbboard@<previous>` |
+| Homebrew | the tap's formula on GitHub, then the npm registry for that version, every 6 hours | opens a terminal tab that runs `brew update && brew upgrade foxpixelhq/tap/bulbboard` | exit 0 and the new version on disk: tabs saved, Bulbboard restarts | brew keeps no older versions: the page says so, and names `npm i -g bulbboard@<previous>` |
 | npm | the npm registry, every 6 hours | opens a terminal tab that runs `npm install -g bulbboard@X.Y.Z --no-fund --no-audit`, with the version the check verified | the same | `npm i -g bulbboard@<previous>`, in the window and in `last-update.json` |
 | npx, or unknown | the npm registry | no button: the newest version and a link to its release | none | none |
 
@@ -361,6 +363,15 @@ decides where the newest version comes from and what **Update** does:
   line ("2.0.0 needs Node >=26, and this one runs on Node 24.11.0"). When the new version asks for a newer Claude
   Code than the one installed (`bulbboard.claudeCode` in its package.json), the window warns and says
   `claude update`; it never stops the update.
+- **A Homebrew install asks its tap, not npm's latest.** brew installs what the tap's formula names, and the tap
+  gets a release some minutes after npm does (1.0.4: npm at 11:44 UTC, the tap at about 11:58), so a Homebrew install
+  reads `Formula/bulbboard.rb` of `foxpixelhq/homebrew-tap` on GitHub (`raw.githubusercontent.com`, its `main`
+  branch: what `brew update` fetches) and takes its version. Only when that is newer than the one that runs does it
+  ask the registry, for that exact version (`GET https://registry.npmjs.org/bulbboard/X.Y.Z`), which Node it needs
+  and whether it fixes a security problem. So the page offers a version only once brew can install it. A tap that
+  is unreachable or answers something else is a quiet line, as the registry is; a formula without a plain version,
+  or a version npm does not have, is the reason in the window. A cache written before (npm's latest) is forgotten
+  at the first start, and the first check asks the tap at once.
 - **Check for updates** (Settings, Updates) off stops the checks that run on their own, for a clone and for the
   registry alike; **Check now** still works. Offline, the window says so in a line and tries again later.
 - **What changed** is the GitHub Release of the version: the window links to
@@ -376,9 +387,13 @@ decides where the newest version comes from and what **Update** does:
   under Settings, Updates.
 - **After the command.** Exit code 0 with the offered version on disk (the saved path, `opt/bulbboard` for
   Homebrew): the open terminal tabs are saved, the login item restarts Bulbboard, and the page follows it as it
-  follows a clone's update and reloads. Exit code other than 0, or an old version still on disk (Homebrew may
-  not know the release yet: run `brew update`), leaves everything as it was and says so; the tab keeps what
-  the command printed. Without the login item the page says to start `bulbboard serve` again.
+  follows a clone's update and reloads. Exit code other than 0, or an old version still on disk, leaves
+  everything as it was and says why in brew's or npm's own line from the tab (the last `Error:` or `Warning:`,
+  `npm error`, else the last line) and what to do: for brew's "Warning: foxpixelhq/tap/bulbboard 1.0.3 already
+  installed", *Homebrew does not have 1.0.4 yet* and to Check now in a while; otherwise to fix what it says or
+  run the command in your own terminal. The tab keeps all the command printed. `brew update` runs first because
+  Homebrew refreshes its taps only every `HOMEBREW_AUTO_UPDATE_SECS` (24 hours by default), so `brew upgrade` alone
+  can miss a formula the tap has had for hours. Without the login item the page says to start `bulbboard serve` again.
 - **`brew upgrade` in your own terminal.** The upgrade removes the Cellar this server runs from. Bulbboard
   notices within a minute, that `root` is gone while the saved path holds the new files, and restarts by
   itself after saving the tabs, once: without it new terminals cannot start and the page files answer 404.

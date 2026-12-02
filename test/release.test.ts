@@ -103,9 +103,66 @@ describe('npm run release', () => {
     assert.equal(await git('tag'), '', 'no tag: it goes on the merge commit');
     assert.equal(await git('remote'), '', 'no remote, nothing pushed');
 
-    assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'Releases are made on main; this clone is on release-0.2.0.' });
-    await git('switch', '--quiet', 'main');
-    assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'The branch release-0.2.0 already exists. Once its pull request is merged, tag it: npm run release -- 0.2.0 --tag' });
+    for (const at of ['release-0.2.0', 'main']) {
+      await git('switch', '--quiet', at);
+      assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'The branch release-0.2.0 already exists. Once its pull request is merged, tag it: npm run release -- 0.2.0 --tag' }, at);
+    }
+  });
+
+  it("prepares the release branch from a worker's worktree too, only at the commit origin's main is at", async () => {
+    const origin = `${root}-origin.git`;
+    const tree = (name: string) => `${root}-${name}`;
+    const inTree = async (dir: string, ...args: string[]) => {
+      const result = await isolated('git', args, { cwd: dir, timeoutMs: 30_000 });
+      assert.equal(result.code, 0, `git ${args.join(' ')}: ${result.stderr}`);
+      return result.stdout.trim();
+    };
+    const cutIn = (dir: string) => release({ root: dir, version: '0.2.0', run: isolated, today: '2026-11-20' });
+    try {
+      // A worker's worktree: a branch of its own at main, while main is the main checkout's.
+      await git('worktree', 'add', '--quiet', '-b', 'worktree-release', tree('release'), 'main');
+      await git('worktree', 'add', '--quiet', '-b', 'worktree-ahead', tree('ahead'), 'main');
+      assert.deepEqual(await cutIn(tree('release')), {
+        ok: false,
+        message: "This checkout (worktree-release) is not main, so the release is prepared from the commit origin's main is at, and origin's main could not be fetched.",
+      });
+      assert.equal((await isolated('git', ['init', '--quiet', '--bare', origin], { timeoutMs: 30_000 })).code, 0);
+      await git('remote', 'add', 'origin', origin);
+      await git('push', '--quiet', 'origin', 'main');
+      const main = await git('rev-parse', 'main');
+
+      // A worktree with a commit origin's main does not have would put that commit into the release.
+      await writeFile(path.join(tree('ahead'), 'extra.txt'), 'not released\n');
+      await inTree(tree('ahead'), 'add', 'extra.txt');
+      await inTree(tree('ahead'), 'commit', '--quiet', '-m', 'Extra');
+      const ahead = await inTree(tree('ahead'), 'rev-parse', 'HEAD');
+      assert.deepEqual(await cutIn(tree('ahead')), {
+        ok: false,
+        message: `This checkout (worktree-ahead) is at ${ahead.slice(0, 7)} and origin's main at ${main.slice(0, 7)}. Off main, a release is prepared only from origin's main, so its branch holds nothing but the release: git switch --detach origin/main (or a new worktree of it), then run it again.`,
+      });
+      await writeFile(path.join(tree('release'), 'CHANGELOG.md'), `${CHANGELOG}\n`);
+      assert.deepEqual(await cutIn(tree('release')), { ok: false, message: 'This checkout (worktree-release) has uncommitted changes. Commit or stash them first.' });
+      await inTree(tree('release'), 'checkout', '--', 'CHANGELOG.md');
+
+      const result = await cutIn(tree('release'));
+      assert.equal(result.ok, true, result.message);
+      assert.match(result.message, /^Committed \[Release\] Bulbboard 0\.2\.0 \(CHANGELOG\.md, package\.json, package-lock\.json\) on the new branch release-0\.2\.0\./);
+      assert.match(result.message, /3\. once it is merged: git fetch origin main && git switch --detach origin\/main, then npm run release -- 0\.2\.0 --tag$/);
+      assert.equal(await inTree(tree('release'), 'symbolic-ref', '--short', 'HEAD'), 'release-0.2.0', 'the worktree is on the release branch');
+      assert.equal(await inTree(tree('release'), 'rev-parse', 'HEAD~1'), main, "one commit on top of origin's main");
+      assert.match(await inTree(tree('release'), 'log', '-1', '--format=%b'), /^Signed-off-by: Test <test@example\.com>$/);
+      assert.equal(JSON.parse(await readFile(path.join(tree('release'), 'package.json'), 'utf8')).version, '0.2.0');
+      assert.equal(await inTree(tree('release'), 'status', '--porcelain'), '', 'nothing left uncommitted');
+      // The main checkout and the worker's own branch are as they were; nothing was pushed or tagged.
+      assert.equal(await git('symbolic-ref', '--short', 'HEAD'), 'main');
+      assert.equal(await git('rev-parse', 'main'), main);
+      assert.equal((await json('package.json')).version, '0.1.0');
+      assert.equal(await git('rev-parse', 'worktree-release'), main);
+      assert.equal(await git('ls-remote', '--heads', '--tags', 'origin'), `${main}\trefs/heads/main`);
+      assert.equal(await git('tag'), '');
+    } finally {
+      for (const dir of [origin, tree('release'), tree('ahead')]) await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("tags the merged release commit with --tag, only where origin's main is, and pushes nothing", async () => {
@@ -302,7 +359,10 @@ describe('npm run release', () => {
 
   it('refuses another branch, uncommitted changes, a lower version, a bad one, and no changelog entry', async () => {
     await git('switch', '--quiet', '-c', 'feature');
-    assert.deepEqual(await cut('0.2.0'), { ok: false, message: 'Releases are made on main; this clone is on feature.' });
+    assert.deepEqual(await cut('0.2.0'), {
+      ok: false,
+      message: "This checkout (feature) is not main, so the release is prepared from the commit origin's main is at, and origin's main could not be fetched.",
+    });
     await git('switch', '--quiet', 'main');
 
     await writeFile(path.join(root, 'package.json'), '{"name":"x","version":"0.1.0","changed":true}\n');

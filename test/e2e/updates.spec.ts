@@ -40,12 +40,13 @@ const REGISTRY_RELEASE: Release = {
   version: '1.3.0', tag: 'v1.3.0', source: 'registry', commit: null, url: 'https://github.com/foxpixelhq/bulbboard/releases/tag/v1.3.0',
   claudeCode: { needs: '2.1.330', installed: '2.1.300', older: true }, notes: [], security: 'unknown', lockChanged: false, macChanged: false, node: { range: '>=24.3', ok: true },
 };
-const BREW_COMMAND = 'brew upgrade foxpixelhq/tap/bulbboard';
+const BREW_COMMAND = 'brew update && brew upgrade foxpixelhq/tap/bulbboard';
+const ASKS = { homebrew: "Homebrew's tap (raw.githubusercontent.com) and registry.npmjs.org", npm: 'registry.npmjs.org', npx: 'registry.npmjs.org' };
 const BREW_ROLLBACK = 'Homebrew keeps no older versions, so an update cannot be undone with brew. Wait for a fix, or install the previous version with npm: npm i -g bulbboard@1.2.0';
 function packageState(install: { kind: 'homebrew' | 'npm' | 'npx'; prefix: string | null }, how: Partial<NonNullable<DemoState['updates']>['how']>): DemoState {
   const state = demoState(Date.now());
   state.updates = {
-    ...state.updates!, ...runs('1.2.0'), install, source: 'registry', origin: null, latest: REGISTRY_RELEASE,
+    ...state.updates!, ...runs('1.2.0'), install, source: 'registry', asks: ASKS[install.kind], origin: null, latest: REGISTRY_RELEASE,
     how: { kind: install.kind, label: null, prefix: install.prefix, command: null, canApply: false, blocked: null, sudo: null, rollback: null, ...how },
   };
   return state;
@@ -197,15 +198,15 @@ test('says how each install updates: Homebrew with its command, the release link
   };
   await open(homebrew(), 'brew');
   await updates.assertSays('window', [
-    /The newest version comes from registry\.npmjs\.org\./,
+    /The newest version comes from Homebrew's tap \(foxpixelhq\/homebrew-tap\) and registry\.npmjs\.org\./,
     /Running 1\.2\.0 Newest 1\.3\.0 is available Installed by Homebrew \(\/opt\/homebrew\)\./,
     /Release notes for 1\.3\.0 on GitHub\./,
-    /Update runs brew upgrade foxpixelhq\/tap\/bulbboard in a terminal tab/,
+    /Update runs brew update && brew upgrade foxpixelhq\/tap\/bulbboard in a terminal tab/,
     /Going back: Homebrew keeps no older versions, so an update cannot be undone with brew\. Wait for a fix, or install the previous version with npm: npm i -g bulbboard@1\.2\.0/,
     /1\.3\.0 asks for Claude Code 2\.1\.330 or newer, and yours is 2\.1\.300\. Update it with claude update\./,
   ], [/What changed since|npm ci runs first|Mac app/]);
   await updates.assertReleaseLink('window', 'update:release', 'https://github.com/foxpixelhq/bulbboard/releases/tag/v1.3.0');
-  await updates.assertCommands(['brew upgrade foxpixelhq/tap/bulbboard', 'claude update', 'npm i -g bulbboard@1.2.0']);
+  await updates.assertCommands(['brew update && brew upgrade foxpixelhq/tap/bulbboard', 'claude update', 'npm i -g bulbboard@1.2.0']);
   await updates.assertRestartPending(null);
   const updateTab = { id: 'update-tab-1', kind: 'update', label: 'Update Bulbboard to 1.3.0', target: null, cwd: null, command: BREW_COMMAND, exited: false, exitCode: null, createdAt: Date.now() };
   await app.demo.reply('updates.apply', { ok: true, body: { ok: true, message: `Running ${BREW_COMMAND} in a terminal tab.`, terminal: updateTab } });
@@ -244,11 +245,11 @@ test('says how each install updates: Homebrew with its command, the release link
   await updates.openSettingsUpdates();
   await updates.assertSays('settings', [/2\.0\.0 needs Node >=26, and this one runs on Node 24\.11\.0\./]);
   const unreachable = homebrew();
-  unreachable.updates = { ...unreachable.updates!, latest: null, fetchProblem: 'getaddrinfo ENOTFOUND registry.npmjs.org', fetchedAt: null };
+  unreachable.updates = { ...unreachable.updates!, latest: null, fetchProblem: 'getaddrinfo ENOTFOUND raw.githubusercontent.com', fetchedAt: null };
   app.demo.useState(unreachable);
   await openPage(app, 'repos', { load: 'unreachable' });
   await updates.openSettingsUpdates();
-  await updates.assertSays('settings', [/Could not reach registry\.npmjs\.org to check \(getaddrinfo ENOTFOUND registry\.npmjs\.org\)\./]);
+  await updates.assertSays('settings', [/Could not reach Homebrew's tap \(raw\.githubusercontent\.com\) and registry\.npmjs\.org to check \(getaddrinfo ENOTFOUND raw\.githubusercontent\.com\)\./]);
 });
 
 test('after a Homebrew or npm update: an "Updated to" toast whose What changed opens the changelog as plain text with the Release link, and whose × puts it away; the server is told once, and it does not come back', async ({ app }) => {

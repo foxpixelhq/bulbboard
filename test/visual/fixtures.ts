@@ -315,7 +315,7 @@ export function packageUpdate(variant: PackageUpdate): Fixture {
   const how = { kind: 'npm' as const, label: null, prefix: null, command: null, canApply: false, blocked: null, sudo: null, rollback: null };
   const shown =
     variant === 'brew-offer'
-      ? { install: { kind: 'homebrew' as const, prefix: '/opt/homebrew' }, how: { ...how, kind: 'homebrew' as const, label: 'Installed by Homebrew', prefix: '/opt/homebrew', command: 'brew upgrade foxpixelhq/tap/bulbboard', canApply: true, rollback: 'Homebrew keeps no older versions, so an update cannot be undone with brew. Wait for a fix, or install the previous version with npm: npm i -g bulbboard@1.0.0' } }
+      ? { install: { kind: 'homebrew' as const, prefix: '/opt/homebrew' }, how: { ...how, kind: 'homebrew' as const, label: 'Installed by Homebrew', prefix: '/opt/homebrew', command: 'brew update && brew upgrade foxpixelhq/tap/bulbboard', canApply: true, rollback: 'Homebrew keeps no older versions, so an update cannot be undone with brew. Wait for a fix, or install the previous version with npm: npm i -g bulbboard@1.0.0' } }
       : variant === 'npm-not-writable'
         ? {
             install: { kind: 'npm' as const, prefix: '/usr/local' },
@@ -326,6 +326,7 @@ export function packageUpdate(variant: PackageUpdate): Fixture {
     ...base,
     ...shown,
     source: 'registry' as const,
+    asks: variant === 'brew-offer' ? "Homebrew's tap (raw.githubusercontent.com) and registry.npmjs.org" : 'registry.npmjs.org',
     origin: null,
     problem: null,
     latest: {

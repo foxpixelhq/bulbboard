@@ -777,8 +777,8 @@ const terminals = new TerminalManager({
   max: () => settings.get('maxTerminals'),
   home,
   onChange: () => void saveTabs(),
-  // The end of an update tab decides whether Bulbboard restarts (src/updates.ts).
-  onEnd: (info) => void updater.updateTabEnded(info),
+  // The end of an update tab decides whether Bulbboard restarts (src/updates.ts); its output says why it did not.
+  onEnd: (info, output) => void updater.updateTabEnded({ ...info, output }),
 });
 /** The brief a resumed conversation began with, from its transcript; null for one without (or not found). */
 async function resumedBrief(sessionId: string, cwd: string) {

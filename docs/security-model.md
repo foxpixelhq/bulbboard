@@ -1356,18 +1356,28 @@ becoming a way round it:
 ### Homebrew and npm installs: a second host
 
 A copy that came from Homebrew or npm has no clone and no `origin`, so it learns of a newer version from
-the npm registry, and updates through the package manager that installed it. What changes in the lines
-above, and what does not:
+the npm registry (a Homebrew install: from its tap first), and updates through the package manager that
+installed it. What changes in the lines above, and what does not:
 
-- **One new host, `registry.npmjs.org`.** One `GET https://registry.npmjs.org/bulbboard/latest` every 6
-  hours (the same cadence and the same `cache/updates.json` as a clone's fetch), and when you press
-  **Check now**. The request is https only, to that host only, with a single header, `Accept:
-  application/json`: no `User-Agent`, no cookie, no token, no version, no install or machine id. npm and
-  anyone on the path see what any client of the registry shows: your IP address and the time. A redirect
-  is not followed (it is an error), the answer is cut off at 512 KB, and the request has a 15 second
+- **One new host, `registry.npmjs.org`, and for Homebrew one file on GitHub.** An npm install sends one
+  `GET https://registry.npmjs.org/bulbboard/latest` every 6 hours (the same cadence and the same
+  `cache/updates.json` as a clone's fetch), and when you press **Check now**. A Homebrew install asks
+  instead for the formula brew installs from, `GET
+  https://raw.githubusercontent.com/foxpixelhq/homebrew-tap/main/Formula/bulbboard.rb`, and only when its
+  version is newer than the one that runs, `GET https://registry.npmjs.org/bulbboard/X.Y.Z` for that exact
+  version: npm gets a version before the tap does, and brew can only install what the tap has. Each
+  request is https only, to that host only (of `raw.githubusercontent.com` only that one address), with a
+  single header, `Accept: application/json`: no `User-Agent`, no cookie, no token, no version, no install
+  or machine id. npm, GitHub and anyone on the path see what any client of them shows: your IP address
+  and the time (and, for the second request, which version the tap has, which is public). A redirect is
+  not followed (it is an error), the answer is cut off at 512 KB, and each request has a 15 second
   deadline. There is no other host: the link to the release notes is built from the `repository` of the
-  package.json that runs here, never from the answer. npx and an unknown kind of install use the same
-  request, to show the latest version and a link; a clone does not use it at all.
+  package.json that runs here, never from the answer. npx and an unknown kind of install use npm's
+  request, to show the latest version and a link; a clone uses neither.
+- **The formula is text, read for one thing.** Bulbboard reads its version (a `version "X.Y.Z"` line, else
+  the `bulbboard-X.Y.Z.tgz` of its `url`), never runs or evaluates it, and offers that version only when it
+  is a plain `X.Y.Z` above the one that runs and the registry's manifest of exactly that version passes the
+  checks below. The formula cannot change the command, which never names a version for brew.
 - **The answer is data, judged before it can be an offer.** Bulbboard reads four fields: `version`,
   `engines.node`, `bulbboard.claudeCode` and `bulbboard.lastSecurityFix`, and nothing in it is run, opened
   or linked. `lastSecurityFix` (written by `npm run release`: the newest version whose changelog section
@@ -1384,8 +1394,10 @@ above, and what does not:
   warning on the page, never a reason to refuse.
 - **Update opens a terminal tab with a command the server fixes**, as the sign-in tab does. The command
   is built in one place (`src/updateCommand.ts`) from the manager and the version the check verified:
-  exactly `brew upgrade foxpixelhq/tap/bulbboard`, or `npm install -g bulbboard@X.Y.Z --no-fund
-  --no-audit`. `updates.apply` is page-only and takes one field, `version`, which has to equal the offered
+  exactly `brew update && brew upgrade foxpixelhq/tap/bulbboard` (a fixed `/bin/sh -c` script whose brew is
+  the full path given as `$0`, an argument, never text of the script: `brew update` first, because brew
+  refreshes its taps only once a day and would otherwise not see the version the check read), or `npm
+  install -g bulbboard@X.Y.Z --no-fund --no-audit`. `updates.apply` is page-only and takes one field, `version`, which has to equal the offered
   one; no other field of the request reaches the command, the binary, the folder or the environment.
   `terminals.open` refuses the kind `update` from any request. The binary is a full path: brew's under the
   prefix of this install, npm beside the node that runs Bulbboard, and an npm whose global prefix is not

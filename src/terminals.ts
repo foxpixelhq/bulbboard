@@ -107,6 +107,8 @@ interface Terminal {
 // Messages on the socket are JSON. Server to page: {t:"o", d} output, {t:"x", code} exit.
 // Page to server: {t:"i", d} input, {t:"r", cols, rows} resize.
 const SCROLLBACK = 256 * 1024;
+/** How much of the end of a terminal's output `onEnd` gets: brew's or npm's last lines, which say why. */
+const END_OUTPUT = 8 * 1024;
 
 /** An ended terminal no page shows goes this long after it ended, or after the last page let go of it. */
 export const ENDED_TTL_MS = 10 * 60_000;
@@ -121,14 +123,15 @@ export class TerminalManager {
   #max: () => number;
   #home: string;
   #onChange: () => void;
-  #onEnd: (info: TerminalInfo) => void;
+  #onEnd: (info: TerminalInfo, output: string) => void;
   #log: (line: string) => void;
   #now: () => number;
 
   /**
    * `max` is read on every open, so a settings change applies at once. `onChange` runs after a
    * terminal opens, ends or closes (main saves the tabs to reattach after a restart). `onEnd` runs once
-   * when a terminal's process exits, with its exit code: an update tab's end decides whether Bulbboard restarts.
+   * when a terminal's process exits, with its exit code and the end of its output: an update tab's end decides whether
+   * Bulbboard restarts, and its output says why it did not.
    * `log` gets a line for a terminal that ended with an error at once (the server log, console.error). A
    * program that is not there is refused by `spawn` itself (src/pty.ts spawnPty), with the PATH and the fix.
    */
@@ -137,7 +140,7 @@ export class TerminalManager {
     max: () => number;
     home: string;
     onChange?: () => void;
-    onEnd?: (info: TerminalInfo) => void;
+    onEnd?: (info: TerminalInfo, output: string) => void;
     log?: (line: string) => void;
     now?: () => number;
   }) {
@@ -181,7 +184,7 @@ export class TerminalManager {
             cwd: this.#home,
             cols: 120,
             rows: 32,
-            env: { PATH: `${path.dirname(update.file)}${path.delimiter}${process.env.PATH ?? ''}` },
+            env: { PATH: `${update.dir}${path.delimiter}${process.env.PATH ?? ''}` },
           })
         : this.#spawn('claude', args, {
             cwd: spec.kind === 'claude' ? spec.cwd : this.#home,
@@ -230,7 +233,7 @@ export class TerminalManager {
       this.#removeLater(terminal);
       this.#onChange();
       try {
-        this.#onEnd({ ...terminal.info });
+        this.#onEnd({ ...terminal.info }, terminal.scrollback.text().slice(-END_OUTPUT));
       } catch {
         // A listener that throws must not stop the terminal's own cleanup.
       }
