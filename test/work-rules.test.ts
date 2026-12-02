@@ -187,7 +187,7 @@ describe('orchestrator instructions: work rules', () => {
     const guardrails = flat(references(b).find((r) => r.file === path.join('reference', 'guardrails.md'))?.text ?? '');
     assert.match(guardrails, /A guardrail with `--repo` reaches only the workers started in that repo; one without is global/);
     assert.match(guardrails, /at most 20/);
-    assert.match(guardrails, /A guardrail from Ada's own words in this chat: add `--quote "<their whole sentences>"`, checked as a decision's quote\. It is active at once, a global one too, and `--global` with it makes a repo one global; never ask Ada to approve it on the page\./);
+    assert.match(guardrails, /A guardrail from Ada's own words in this chat: add `--quote "<their whole sentences>"`, checked as a decision's quote; their words become the rule\. It is active at once, a global one too, and `--global` with it makes a repo one global; never ask Ada to approve it on the page\./);
     assert.match(guardrails, /Without such words, a repo guardrail you add \(`--repo`\) is active at once, at most 3 per repo in 24 hours; Ada sees it on the Bulbboard page with who added it and when, and can undo it\. Past that number, a global one, and every worker's wait until Ada approves them on the page\./);
     // Global is the person's, on the page or by their words: nothing tells the orchestrator it can promote on its own.
     assert.match(guardrails, /Only Ada makes a repo guardrail global, with Make global on the Bulbboard page or with their words \(`--quote`\)\. Without them you and any session ask with `--global`; the guardrail stays in its repo until Ada does\. `bulbboard guardrails demote <id>` takes a global one back to its repo\./);

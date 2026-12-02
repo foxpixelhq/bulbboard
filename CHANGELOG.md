@@ -27,10 +27,12 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   seen it to press. Health lists the last 10 changes on a quiet tile, each with what changed in each file, and
   `server.log` keeps every one. Settings › Hold worker starts after a change to Claude Code's configuration until
   I look (off by default) brings the hold and I have seen it back. With it on, the orchestrator can acknowledge a
-  change with your own words from the chat (`bulbboard config ack --quote`), checked as a decision's quote is.
+  change with your own words from the chat (`bulbboard config ack --quote`), checked as a decision's quote is and
+  typed after the change was found.
 - A guardrail the orchestrator records with your own words from the chat (`bulbboard guardrail ... --quote`) is
   active at once, a global one too, and `--global` with them makes a repo one global: nothing waits for Approve on
-  the page. The page shows your words beside it. Words that are not yours are checked and refused as for a decision.
+  the page. Your words become its rule, and the page shows them beside it. Words that are not yours are checked and
+  refused as for a decision.
 
 ### Security
 

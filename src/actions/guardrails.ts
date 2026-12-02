@@ -19,7 +19,8 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
     /**
      * From the page a guardrail is active at once; so is one the orchestrator records with the person's own words from
      * the chat (`--quote`, checked as a decision's quote is: personWords), global ones too, and `--global` makes a repo
-     * one global: what the person agreed in the chat waits on no click. Without such words a repo guardrail from the
+     * one global: what the person agreed in the chat waits on no click. Its rule is then their quoted words, never the
+     * orchestrator's --rule. Without such words a repo guardrail from the
      * orchestrator is active at once within MAX_AUTO_PER_DAY for its repo, shown with who and when and with Undo on the
      * page; from any other session, and a global one from the orchestrator, it waits for approval on the page. Who is
      * the orchestrator is the server's proof of the calling process (src/sessionProof.ts), never the id the request
@@ -53,7 +54,9 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
         const found = quote === '' ? null : await quoteProof(quote);
         const chat = found?.found ? { quote, at: found.at } : undefined;
         const unproved = found && !found.found ? ` Not active on ${settings.operator()}'s words: ${whyNot(found.why, false)}.` : '';
-        const added = await guardrails.add({ mistake: body.mistake, rule: body.rule, repo, by, approved: caller.fromPage, global: body.global === true, fromOrchestrator, chat });
+        // On the person's words the rule is their words, as a decision's text is: the orchestrator's own --rule is not
+        // what they approved, so it never rides on their quote.
+        const added = await guardrails.add({ mistake: body.mistake, rule: chat ? quote : body.rule, repo, by, approved: caller.fromPage, global: body.global === true, fromOrchestrator, chat });
         if ('error' in added) return refuse('invalid', added.error);
         const said = (g: { quoteAt?: number | null }) => `on ${settings.operator()}'s words typed at ${clock(g.quoteAt ?? 0)}; the page shows them beside it`;
         if ('similar' in added && chat && added.similar.quoteAt === chat.at) {
@@ -69,7 +72,7 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
           });
         }
         const where = added.repo === null || added.promoted ? 'New sessions' : `New workers in ${added.repo}`;
-        if (chat) return respond({ ok: true, message: `Guardrail ${added.id} is active now ${said(added)}. ${where} start with it.`, id: added.id });
+        if (chat) return respond({ ok: true, message: `Guardrail ${added.id} is active now ${said(added)}; its rule is their words, not your --rule. ${where} start with it.`, id: added.id });
         if (added.autoActive) {
           const used = guardrails.autoActivatedToday(added.repo!);
           console.log(`Guardrail ${added.id} is active in ${added.repo} on the orchestrator's word, without approval (${used} of ${MAX_AUTO_PER_DAY} for ${added.repo} in 24 hours).`);

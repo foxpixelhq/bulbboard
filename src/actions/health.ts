@@ -25,9 +25,10 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
     /**
      * Health's I have seen it, or the person's yes in the chat: what Claude Code loads now becomes what the person saw
      * (src/configWatch.ts), and held workers may be resumed again. From the page; or from the orchestrator with the
-     * person's own words (`bulbboard config-ack --quote`), checked as a decision's quote is (personWords): Bulbboard
-     * finds them in what the person typed into it, never in what a worker wrote. A worker, or the CLI outside any
-     * session, never acknowledges a change for the person.
+     * person's own words (`bulbboard config ack --quote`), checked as a decision's quote is (personWords): Bulbboard
+     * finds them in what the person typed into it, never in what a worker wrote, and only words typed after the change
+     * was found count (ConfigWatch.acknowledgeChat). A worker, or the CLI outside any session, never acknowledges a
+     * change for the person.
      */
     'config.acknowledge': {
       run: async (body, caller) => {
@@ -47,7 +48,12 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
           const why = found.why === 'no-quote' ? `give ${you()}'s own words with --quote, whole sentences as they typed them` : whyNot(found.why, false);
           return refuse('invalid', `Not acknowledged: ${why}. Nothing changed: workers still wait until ${you()} acknowledges it on Health or says so in the chat.`);
         }
-        return seen(await ctx.configWatch.acknowledge({ how: 'chat', quote, quoteAt: found.at }), ` on ${you()}'s words typed at ${new Date(found.at).toISOString().slice(11, 16)} UTC (Health lists it with them)`);
+        const utc = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+        const acked = await ctx.configWatch.acknowledgeChat(quote, found.at);
+        if (typeof acked !== 'number') {
+          return refuse('invalid', `Not acknowledged: ${you()} typed those words at ${utc(found.at)}, before the change was found at ${utc(acked.before)}, so they are not about it. Show ${you()} what changed and relay what they say to that. Nothing changed: workers still wait.`);
+        }
+        return seen(acked, ` on ${you()}'s words typed at ${utc(found.at)} (Health lists it with them)`);
       },
     },
     /** Opens System Settings at Files and Folders, the one fixed pane; never at Full Disk Access (NO_FULL_DISK_ACCESS). */

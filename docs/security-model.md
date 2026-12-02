@@ -370,7 +370,8 @@ active is a tier of its own (`src/actions/guardrails.ts`, `src/guardrails.ts`):
   leaves the global ones to be approved one by one), or with your own words in the chat, which the orchestrator
   relays (`bulbboard guardrail ... --quote`, with `--global` for a repo one). Those words are checked as a
   decision's quote is: whole sentences of a message you typed into the orchestrator in the last 24 hours, not a
-  question, not text Bulbboard typed in, and not standing in a worker's or a reviewer's text; the page shows them
+  question, not text Bulbboard typed in, and not standing in a worker's or a reviewer's text. Your words become the
+  rule (the orchestrator's `--rule` is dropped), so its own text never rides on your quote; the page shows them
   beside the guardrail. Without them a session, the orchestrator included, only asks for global with `--global`,
   and a global guardrail the orchestrator adds waits for you too; a worker's `--quote` is refused. The orchestrator may retire a guardrail, never bring
   one back: a restore from outside the page is refused, for every tier.
@@ -947,8 +948,10 @@ back to the worker with the reason; you are not asked.
   tooltip and, folded under What changed, each file's lines gone and new (secrets hidden as above) or a folder's
   files added, removed and changed, and no worker is started or resumed until you press I have seen it there, or the
   orchestrator relays your own words from the chat (`bulbboard config ack --quote`), which Bulbboard finds in what
-  you typed into it as for a decision's quote (a worker, the CLI outside any session and words that are not yours
-  are refused, and nothing changes); turning the setting off releases a change that waits. The start
+  you typed into it as for a decision's quote, and only words you typed after the change was found (a worker, the CLI
+  outside any session, words that are not yours and words from before the change are refused, and nothing changes).
+  What it cannot tell is which change your words are about; the orchestrator is told to show you what changed first.
+  Turning the setting off releases a change that waits. The start
   or resume is refused with the reason, to whoever asked for it. What you acknowledge is what Health showed, and a
   change made after that shows at the next check. Only workers are held: the orchestrator, reviews and your own
   sessions load such a change as Claude Code finds it. A change you made yourself (a setting in `/config`,

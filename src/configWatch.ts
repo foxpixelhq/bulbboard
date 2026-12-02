@@ -725,6 +725,16 @@ export class ConfigWatch {
   }
 
   /**
+   * The person's words from the chat, relayed by the orchestrator and found in what they typed (`quoteAt`), acknowledge
+   * the change that waits only when typed after it was found: words from before say nothing about it, so they are
+   * refused with the time it was found (`before`) and the change still waits. Else as acknowledge.
+   */
+  async acknowledgeChat(quote: string, quoteAt: number): Promise<number | { before: number }> {
+    if (this.#pending && quoteAt < this.#pending.at) return { before: this.#pending.at };
+    return this.acknowledge({ how: 'chat', quote, quoteAt });
+  }
+
+  /**
    * The setting was turned off: a change that waits holds nothing any more, so it becomes what the person saw, listed
    * as one that was not held. Nothing when none waits.
    */

@@ -32,12 +32,13 @@ bulbboard handoff --ready <summary>        the orchestrator only, after writing 
 bulbboard guardrail <mistake> --rule <rule> [--repo R] [--global] [--quote <your words>]   R is a scanned repo (its name or
                                              folder name); any other name is refused with the closest known ones, instead
                                              of saved for nobody. The orchestrator's --quote, your whole typed sentences
-                                             checked as a decision's quote, makes it active at once, global too, and
-                                             --global with it makes a repo one global; a worker's --quote is refused
+                                             checked as a decision's quote, becomes its rule and makes it active at once,
+                                             global too, and --global with it makes a repo one global; a worker's --quote
+                                             is refused
 bulbboard config ack --quote <your words>  the orchestrator only, while Hold worker starts after a change to Claude
                                              Code's configuration is on: your words in the chat acknowledge the change
                                              that holds workers, as I have seen it on Health does (checked as a decision's
-                                             quote; refused when they are not yours, and nothing changes)
+                                             quote, typed after the change was found; refused otherwise, and nothing changes)
 bulbboard guardrails [retire|demote <id>]   the active guardrails with their tier, or retire one, or take a global
                                              repo guardrail back to its repo (demote); only you make one global, on the page
 bulbboard findings status <file> <new|proposed|accepted|done|dropped>   move a finding of the findings folder to a status;

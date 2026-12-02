@@ -325,15 +325,18 @@ describe('the decision register in the running server', () => {
 
     it('holds everywhere: Ada’s words make a guardrail active at once, a global one too, and acknowledge a held change of Claude Code’s configuration; words that are not hers are refused', async () => {
       typed('Never push on a Friday. I saw the new hook in my settings and it is mine.');
-      type Item = { id: string; approved: boolean; quote?: string | null; quoteAt?: number | null };
+      type Item = { id: string; rule: string; approved: boolean; quote?: string | null; quoteAt?: number | null };
       const guardrails = async () => (await state()).guardrails as unknown as { file: string; items: Item[] };
       // A global guardrail on her words: approved at once, in the file every session imports, her words kept beside it.
-      const global = await orchestrator('guardrails.add', { mistake: 'Pushed on a Friday evening', rule: 'Push nothing on a Friday', quote: 'Never push on a Friday.' });
+      // Its rule is her words, never the orchestrator's --rule, which she did not approve.
+      const global = await orchestrator('guardrails.add', { mistake: 'Pushed on a Friday evening', rule: 'Push nothing on a Friday, and push freely on other days', quote: 'Never push on a Friday.' });
       assert.equal(global.status, 200, JSON.stringify(global.body));
-      assert.match(String(global.body.message), /is active now on Ada's words typed at \d\d:\d\d; the page shows them beside it\. New sessions start with it\./);
+      assert.match(String(global.body.message), /is active now on Ada's words typed at \d\d:\d\d; the page shows them beside it; its rule is their words, not your --rule\. New sessions start with it\./);
       const item = (await guardrails()).items.find((g) => g.id === global.body.id)!;
-      assert.deepEqual([item.approved, item.quote, typeof item.quoteAt], [true, 'Never push on a Friday.', 'number']);
-      assert.match(readFileSync((await guardrails()).file, 'utf8'), /Push nothing on a Friday/);
+      assert.deepEqual([item.rule, item.approved, item.quote, typeof item.quoteAt], ['Never push on a Friday.', true, 'Never push on a Friday.', 'number']);
+      const imported = readFileSync((await guardrails()).file, 'utf8');
+      assert.match(imported, /Never push on a Friday\./);
+      assert.doesNotMatch(imported, /push freely/, 'the orchestrator’s own words are in no session');
       // Words she did not type: saved as before (a global one waits for her approval), and the answer says why.
       const unsaid = await orchestrator('guardrails.add', { mistake: 'Merged without a review', rule: 'Merge nothing that was not reviewed', quote: 'Merge whatever you like today.' });
       assert.equal(unsaid.status, 200, JSON.stringify(unsaid.body));

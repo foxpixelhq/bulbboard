@@ -169,8 +169,8 @@ from the repo and a law pack; the jurisdiction is the setting unless \`--jurisdi
 Read this before you add, demote, retire or tidy guardrails. The Rules in CLAUDE.md apply to everything here.
 
 - A guardrail from ${you}'s own words in this chat: add \`--quote "<their whole sentences>"\`, checked as a decision's
-  quote. It is active at once, a global one too, and \`--global\` with it makes a repo one global; never ask ${you} to
-  approve it on the page.
+  quote; their words become the rule. It is active at once, a global one too, and \`--global\` with it makes a repo
+  one global; never ask ${you} to approve it on the page.
 - Without such words, a repo guardrail you add (\`--repo\`) is active at once, at most ${MAX_AUTO_PER_DAY} per repo in 24 hours; ${you} sees
   it on the Bulbboard page with who added it and when, and can undo it. Past that number, a global one, and every
   worker's wait until ${you} approves them on the page.

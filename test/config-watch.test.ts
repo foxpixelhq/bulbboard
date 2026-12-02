@@ -451,8 +451,14 @@ describe("the comparison of Claude Code's configuration", () => {
     {
       what: 'with the hold on, acknowledged in the chat',
       hold: true,
-      release: (w) => w.acknowledge({ how: 'chat', quote: 'I wrote that hook myself.', quoteAt: Date.UTC(2026, 11, 2, 9, 30) }),
-      seen: /; acknowledged \d{4}-\d\d-\d\d \d\d:\d\d by the orchestrator on your words in the chat, typed 2026-12-0[123] \d\d:\d0: "I wrote that hook myself\."$/,
+      release: async (w) => {
+        // Words typed before the change was found are not about it: refused, and it still waits.
+        const found = w.pending()!.at;
+        assert.deepEqual(await w.acknowledgeChat('I wrote that hook myself.', found - 60_000), { before: found });
+        assert.notEqual(w.pending(), null, 'still waits');
+        assert.equal(await w.acknowledgeChat('I wrote that hook myself.', found + 60_000), 1);
+      },
+      seen: /; acknowledged \d{4}-\d\d-\d\d \d\d:\d\d by the orchestrator on your words in the chat, typed \d{4}-\d\d-\d\d \d\d:\d\d: "I wrote that hook myself\."$/,
     },
     { what: 'with the hold on, then turned off', hold: true, release: async (w, holding) => (holding(false), w.release()), seen: /; not held: the hold is off$/ },
   ];
