@@ -70,14 +70,14 @@ commands below do not work. Install from source (the third way) now.
 
 ```sh
 brew install foxpixelhq/tap/bulbboard
-bulbboard setup
+bulbboard
 ```
 
 **npm** (from 1.0.1; Node 24.3 or newer):
 
 ```sh
 npm install -g bulbboard
-bulbboard setup
+bulbboard
 ```
 
 **From source** (1.0.0 and newer; for contributors too):
@@ -88,12 +88,12 @@ npm install
 npm run setup
 ```
 
-`bulbboard setup` first shows every change it would make (`--dry-run` shows them and stops), then asks
-once. It writes your repo folders to `~/.config/bulbboard/settings.json` (`~/Developer` if you have
-it), installs a login item that starts Bulbboard, the Claude Code status line that reports plan usage,
-the `bulbboard-park-finding`, council and `bulbboard-backlog-cleanup` skills, and on a Mac with the Xcode Command Line Tools
-the Bulbboard app in `~/Applications`. Each change can be skipped; [docs/install.md](docs/install.md)
-lists them all.
+`bulbboard` asks nothing in the terminal. It builds the Bulbboard app into `~/Applications` (about 20 s,
+nothing is downloaded) and opens it; the app starts Bulbboard, and the first time a setup guide shows
+each change it can make (the Claude Code status line that reports plan usage, the skills, start at
+login…), each with its own button. Nothing changes in `~/.claude` before you press one. Without the
+Xcode Command Line Tools Bulbboard opens in your browser instead, and the guide says how to get the
+app. [docs/install.md](docs/install.md) lists every change.
 
 **Keep your repos out of Documents, Desktop and iCloud Drive.** macOS can withdraw a program's access to
 those folders after an update, and iCloud can move files to the cloud while a session needs them.
@@ -101,12 +101,8 @@ those folders after an update, and iCloud can move files to the cloud while a se
 
 ## First run
 
-```sh
-bulbboard open
-```
-
-The page opens at `http://127.0.0.1:4747`. The first time, a setup guide walks you through sign-in, your
-repo folders and the orchestrator's folder trust; a short tour shows the rest. Then:
+The first time, the setup guide walks you through sign-in, your repo folders and the orchestrator's
+folder trust; a short tour shows the rest. `bulbboard` brings the app back to the front any time. Then:
 
 1. Open the **Orchestrator** terminal on the right and give it a request, as you would any Claude Code
    session: "Fix the flaky checkout test in storefront, then bump the API client in payments-api."
@@ -202,13 +198,8 @@ foxpixelhq/tap/bulbboard` or `npm install -g bulbboard@X.Y.Z`; for a clone it mo
 release. Then Bulbboard restarts, and background sessions keep running through it.
 [docs/install.md](docs/install.md#updating) has each way by hand.
 
-To uninstall, take back what setup added first, then the package:
-
-```sh
-bulbboard setup --remove       # login item, status line, skills, CLAUDE.md lines, the Mac app
-brew uninstall bulbboard       # or: npm uninstall -g bulbboard, or delete the clone
-rm -rf ~/.config/bulbboard     # optional: settings, token, tasks, decisions, guardrails, reviews
-```
+To uninstall, take back what setup added first, then remove the package:
+[docs/install.md](docs/install.md#uninstall) has the commands.
 
 Background sessions belong to Claude Code: stop the ones you want gone on the page first.
 

@@ -124,9 +124,12 @@ bulbboard auto-merge <pr> --repo <repo> --task <id>
                                            the orchestrator turns on GitHub's auto-merge for your own pull
                                              request whose milestone gate has no MUST, when Settings allows it;
                                              --list prints every pull request it turned it on or off for (below)
-bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli]
-  [--no-guardrails] [--no-app] [--agent claude]   every change setup would make, then made with your yes;
-                                             --remove takes them back (install.md); --help (-h) lists the options
+bulbboard setup                            open Bulbboard and its setup guide, as bulbboard alone does; asks nothing
+bulbboard setup --yes | --dry-run [--no-login] [--no-statusline] [--no-skill] [--no-cli] [--no-guardrails]
+  [--no-app] [--adopt-findings] [--agent claude]   for scripts: make every change (or only show them);
+                                             --help (-h) lists the options
+bulbboard setup --remove [--yes]           the uninstall: shows what setup added, asks y/N, then takes it back
+                                             (install.md); a script passes --yes, without a terminal it must
 bulbboard app [--remove]                   macOS: build the Bulbboard app into ~/Applications, or remove it (--help too)
 bulbboard selftest                         check this install without a server: Node, the page's files, xterm,
                                              a terminal that runs; exit 0, or 1 with what is missing
@@ -136,7 +139,11 @@ bulbboard law-check [--keep]               check the law-research sandbox on thi
 bulbboard --version [--json]               the version, how it is installed (clone, Homebrew, npm), Node and Claude Code
 bulbboard serve [--open]                   run the server in this terminal (the login item and the Mac app run it too)
 bulbboard url                              print the page link
-bulbboard open                             open the page
+bulbboard open                             open Bulbboard (bulbboard alone in a terminal does the same): on a Mac
+                                             the app, built first when missing or out of date; without the
+                                             Xcode Command Line Tools, from npx or on Linux the page in your
+                                             browser, with the server started in the background (install.md);
+                                             with BULBBOARD_URL set, the page of the server at that address
 bulbboard token rotate                     a new token: earlier links stop working (Settings › Help › Rotate the token does the same)
 bulbboard <module> [<verb> ...]            a verb of one of your modules (modules.md); alone, its verbs
 ```
