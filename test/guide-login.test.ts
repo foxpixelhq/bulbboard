@@ -3,8 +3,11 @@
 // "not available" elsewhere. The platform is injected, so no test depends on the machine it runs on.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guideActions } from '../src/actions/guide.ts';
+import { APP_SOURCE_KEY } from '../src/macApp.ts';
 import type { ActionContext } from '../src/actions/context.ts';
 import { darwinPlatform } from '../src/platform/darwin.ts';
 import { linuxPlatform } from '../src/platform/linux.ts';
@@ -18,10 +21,17 @@ interface LoginItem {
   id: string;
   detail: string;
   canApply: boolean;
+  canUndo: boolean;
+  undoDetail: string;
   unavailable: string | null;
 }
 
 async function loginItem(platform: ActionContext['platform'], home: string): Promise<LoginItem> {
+  return (await planItems(platform, home)).find((i) => i.id === 'login')!;
+}
+
+/** The guide's change lists as setup.plan answers the page in a browser. */
+async function planItems(platform: ActionContext['platform'], home: string): Promise<LoginItem[]> {
   const ctx = {
     home,
     projectRoot,
@@ -29,8 +39,7 @@ async function loginItem(platform: ActionContext['platform'], home: string): Pro
     run: async () => ({ code: 1, stdout: '', stderr: '', timedOut: false, spawnError: null, durationMs: 0, truncated: false }),
   } as unknown as ActionContext;
   const answer = await guideActions(ctx)['setup.plan']!.run({}, { kind: 'page' } as never);
-  const items = (answer.body as unknown as { items: LoginItem[] }).items;
-  return items.find((i) => i.id === 'login')!;
+  return (answer.body as unknown as { items: LoginItem[] }).items;
 }
 
 describe('the setup guide: Start at login follows the platform layer', () => {
@@ -58,6 +67,50 @@ describe('the setup guide: Start at login follows the platform layer', () => {
     const item = await loginItem(linuxPlatform(m.deps), m.home);
     assert.equal(item.canApply, false);
     assert.match(item.unavailable ?? '', /\[boot\] systemd=true/);
+  });
+
+  it('macOS: the Undo of start at login and of the Mac app each keep runtime.json while the other still needs it, and an app that cannot be built says why', async () => {
+    // runtime.json is where the app finds node and the install, and what the LaunchAgent's server starts from.
+    const rows: Array<{ app: boolean; login: boolean; loginTakesRuntime: boolean | null; appTakesRuntime: boolean | null }> = [
+      { app: false, login: true, loginTakesRuntime: true, appTakesRuntime: null },
+      { app: true, login: false, loginTakesRuntime: null, appTakesRuntime: true },
+      { app: true, login: true, loginTakesRuntime: false, appTakesRuntime: false },
+    ];
+    const saved = process.env.BULBBOARD_HOME;
+    const savedPath = process.env.PATH;
+    try {
+      for (const row of rows) {
+        const m = fakeMachine({});
+        process.env.BULBBOARD_HOME = path.join(m.home, '.config', 'bulbboard');
+        mkdirSync(process.env.BULBBOARD_HOME, { recursive: true });
+        writeFileSync(path.join(process.env.BULBBOARD_HOME, 'runtime.json'), '{}');
+        if (row.login) {
+          mkdirSync(path.join(m.home, 'Library', 'LaunchAgents'), { recursive: true });
+          writeFileSync(path.join(m.home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), '<plist/>');
+        }
+        if (row.app) {
+          mkdirSync(path.join(m.home, 'Applications', 'Bulbboard.app', 'Contents'), { recursive: true });
+          writeFileSync(path.join(m.home, 'Applications', 'Bulbboard.app', 'Contents', 'Info.plist'), `<key>${APP_SOURCE_KEY}</key><string>${'a'.repeat(64)}</string>`);
+        }
+        const items = await planItems(darwinPlatform(m.deps), m.home);
+        const takes = (id: string) => {
+          const item = items.find((i) => i.id === id)!;
+          return item.canUndo ? item.undoDetail.includes('runtime.json') : null;
+        };
+        assert.deepEqual([takes('login'), takes('app')], [row.loginTakesRuntime, row.appTakesRuntime], JSON.stringify(row));
+      }
+      // No Swift compiler (the Command Line Tools are missing): the app's item says why in place of a change, never "done".
+      process.env.PATH = '/nonexistent-bin';
+      const m = fakeMachine({});
+      process.env.BULBBOARD_HOME = path.join(m.home, '.config', 'bulbboard');
+      const app = (await planItems(darwinPlatform(m.deps), m.home)).find((i) => i.id === 'app')!;
+      assert.equal(app.canApply, false);
+      assert.match(app.unavailable ?? '', /xcode-select --install/);
+    } finally {
+      if (saved === undefined) delete process.env.BULBBOARD_HOME;
+      else process.env.BULBBOARD_HOME = saved;
+      process.env.PATH = savedPath;
+    }
   });
 
   it('another system: not available yet, and nothing to apply', async () => {

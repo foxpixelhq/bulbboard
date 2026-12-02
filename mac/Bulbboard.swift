@@ -779,7 +779,27 @@ func setLoginItem(_ on: Bool) -> String? {
   }
 }
 
-/// The page's way to the app (public/macapp.js): the app's own settings and its login item. Only the
+/// Add folder in the app (public/macapp.js chooseFolder): macOS's folder window, as a sheet on the page's window
+/// when there is one. `done` gets the folder's path, or nil for Cancel.
+@MainActor
+func chooseFolder(on window: NSWindow?, done: @escaping @MainActor (String?) -> Void) {
+  let panel = NSOpenPanel()
+  panel.canChooseDirectories = true
+  panel.canChooseFiles = false
+  panel.allowsMultipleSelection = false
+  panel.canCreateDirectories = false
+  panel.prompt = "Choose"
+  panel.message = "Choose a folder that holds your git repos"
+  if let window {
+    panel.beginSheetModal(for: window) { response in
+      MainActor.assumeIsolated { done(response == .OK ? panel.url?.path : nil) }
+    }
+  } else {
+    done(panel.runModal() == .OK ? panel.url?.path : nil)
+  }
+}
+
+/// The page's way to the app (public/macapp.js): the app's own settings, its login item and the folder window. Only the
 /// Bulbboard page in this app's window reaches it. Weak, so the page does not keep the app alive.
 final class AppBridge: NSObject, WKScriptMessageHandlerWithReply {
   weak var owner: AppDelegate?
@@ -816,6 +836,10 @@ final class AppBridge: NSObject, WKScriptMessageHandlerWithReply {
       }
       let problem = setLoginItem(on)
       replyHandler(["ok": problem == nil, "status": loginItemStatus(), "message": problem ?? ""], nil)
+    case "chooseFolder":
+      chooseFolder(on: owner.window) { path in
+        replyHandler(path.map { ["outcome": "chosen", "path": $0] } ?? ["outcome": "cancelled"], nil)
+      }
     default:
       replyHandler(nil, "Unknown message.")
     }

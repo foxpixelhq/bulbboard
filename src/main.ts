@@ -16,7 +16,8 @@ import { SessionCleanup } from './cleanup.ts';
 import { LeftoverReaper, readEnvs } from './leftovers.ts';
 import { type ActionResult, SessionControl } from './control.ts';
 import { FindingsReader } from './findings.ts';
-import { type GuideFile, readGuide } from './guide.ts';
+import { type GuideFile, findingsAnswered, isFirstStart, readGuide, writeGuide } from './guide.ts';
+import { type ForeignFindings, findingsOffer as offerFindings, ownFindingsDir } from './install.ts';
 import { Handoff } from './handoff.ts';
 import { Redactions } from './scrub.ts';
 import { HiddenRepos } from './hidden.ts';
@@ -157,11 +158,27 @@ const exists = (file: string) => access(file).then(() => true, () => false);
  * itself and the tour follows. Decided by guide.json alone: `bulbboard setup` writes settings.json before
  * the server's first start, and the guide and the tour must still come first then.
  */
-const firstStart = !(await exists(paths.guide));
 let guide: GuideFile = await readGuide(paths.guide);
+const firstStart = isFirstStart(guide);
 /** The setup guide opens by itself: a first start, until it was finished or skipped. */
 const guideAuto = (): boolean => firstStart && guide.status === null;
 const settings = await SettingsStore.load(paths.settings);
+/**
+ * The guide's adopt/own question (src/install.ts findingsOffer), decided before anything reads the settings and kept
+ * until the guide holds an answer. Until then Bulbboard reads a folder of its own (own, the default), so the Inbox
+ * never shows files it did not create, and guide.json says the question is pending, so a restart still asks. Both
+ * are in Bulbboard's own folder: nothing outside it changes before the person's click.
+ */
+let findingsOffer: ForeignFindings | null = await offerFindings({
+  home,
+  env: process.env,
+  savedFindingsDir: settings.report().sources.findingsDir === 'default' ? undefined : settings.get('findingsDir'),
+  guide,
+});
+if (findingsOffer && guide.findings === null) {
+  if (settings.report().sources.findingsDir === 'default') await settings.update({ findingsDir: ownFindingsDir(home, process.env) });
+  guide = await writeGuide(paths.guide, { findings: 'pending' });
+}
 let token = await loadToken(paths.token);
 // The token and the logs rely on these modes; a folder made earlier, or a log launchd made, may be looser.
 await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log', 'auto-merge.jsonl']);
@@ -1240,7 +1257,7 @@ async function dashboardState(): Promise<DashboardState> {
       catalog: pollers.reviews.snapshot.data ? catalogView(pollers.reviews.snapshot.data.catalog, paths.reviewers) : null,
     },
     hiddenRepos: hiddenRepos.list(),
-    guide: { auto: guideAuto(), status: guide.status, tour: guide.tour },
+    guide: { auto: guideAuto(), status: guide.status, tour: guide.tour, findings: findingsAnswered(guide) ? null : findingsOffer },
     cleanup: cleanup.view(sessions()),
     leftovers: leftovers.view(),
     operator: settings.operator(),
@@ -1336,7 +1353,9 @@ const actionContext: ActionContext = {
   guideAuto,
   setGuide: (next) => {
     guide = next;
+    if (findingsAnswered(next)) findingsOffer = null;
   },
+  findingsOffer: () => (findingsAnswered(guide) ? null : findingsOffer),
   dismissTabRecovery: () => {
     tabRecovery = null;
   },

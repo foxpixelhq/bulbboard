@@ -13,12 +13,13 @@ import { fileURLToPath } from 'node:url';
 import { guideActions, tourActions } from './actions/guide.ts';
 import { settingsActions } from './actions/settings.ts';
 import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
-import { assertShownViews, openPage } from './global.ts';
+import { assertShownViews, openPage, openSettings, openSettingsSection } from './global.ts';
 import { stateOf, storeOf } from './server.ts';
 import { type DemoState, demoState } from '../../src/demo.ts';
+import { NO_TOOLS } from '../../src/macApp.ts';
 
 const item = (extra: Record<string, unknown>) => ({
-  id: 'login', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.',
+  id: 'login', step: 'start', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.',
   detail: '', canApply: false, canUndo: false, unavailable: null, ...extra,
 });
 
@@ -30,7 +31,7 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   linux.startAtLogin = { on: false, file: '/home/ada/.config/systemd/user/bulbboard.service' };
   app.demo.useState(linux);
   await guide.open();
-  await guide.openConnectStep([item({ canApply: true, detail: 'Write /home/ada/.config/systemd/user/bulbboard.service and start Bulbboard with systemd.' })]);
+  await guide.openPlanStep('The app and start at login', [item({ canApply: true, detail: 'Write /home/ada/.config/systemd/user/bulbboard.service and start Bulbboard with systemd.' })]);
   await guide.assertPlan([/Start at login/, /Set it up/, /Show the change/], /Not available yet|LaunchAgent/);
   await guide.assertPanel([/systemd user unit/], [/LaunchAgent/]);
 
@@ -39,7 +40,7 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   mac.startAtLogin = { on: true, file: '/Users/ada/Library/LaunchAgents/com.bulbboard.server.plist' };
   app.demo.useState(mac);
   await guide.open();
-  await guide.openConnectStep([item({ canApply: false })]);
+  await guide.openPlanStep('The app and start at login', [item({ canApply: false })]);
   await guide.assertPlan([/Start at login/, /Done/], /Set it up|Not available yet/);
   await guide.assertPanel([/Bulbboard starts when you log in \(LaunchAgent\)/], [/systemd/]);
 
@@ -49,7 +50,7 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   elsewhere.noStartAtLogin = 'Start at login is not available on Windows yet.';
   app.demo.useState(elsewhere);
   await guide.open();
-  await guide.openConnectStep([item({ unavailable: 'Start at login is not available on Windows yet.' })]);
+  await guide.openPlanStep('The app and start at login', [item({ unavailable: 'Start at login is not available on Windows yet.' })]);
   await guide.assertPlan([/Start at login is not available on Windows yet\./, /Not available yet/], /Set it up|Done|Show the change/);
   await guide.assertPanel([/Start at login is not available on Windows yet\./], [/npm run setup can start it at login/, /\d+ things? left to set up/]);
 });
@@ -66,20 +67,22 @@ function withSetup(change: (setup: Setup) => void = () => {}): DemoState {
   change(state.setup!);
   return state;
 }
-const STEPS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Connect to Claude Code', '5. The orchestrator', '6. How it works'];
+const STEPS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Connect to Claude Code', '5. The app and start at login', '6. The orchestrator', '7. How it works'];
 
 test.describe('the guide’s first steps on the demo', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Choose your agent: the first of six steps, Claude chosen and ready, the planned agents shown with whether each is on PATH and never a choice by click or key, and no sideways scroll on a phone; Sign in: the check, Model and Effort with the settings’ own choices, locked when an environment variable sets it, what each way to use Claude Code turns off with yours marked, and no key or token to type', async ({ app }) => {
+  test('The guide opens on the first step not done; Choose your agent: Claude chosen and ready, the planned agents shown with whether each is on PATH and never a choice by click or key, and no sideways scroll on a phone; Sign in: the check, Model and Effort with the settings’ own choices, locked when an environment variable sets it, what each way to use Claude Code turns off with yours marked, and no key or token to type', async ({ app }) => {
     // Two tests' journeys in one (merged within this spec): two tests' time.
     test.setTimeout(test.info().timeout * 2);
     const guide = guideActions(app);
     app.demo.useState(withSetup());
     await guide.open();
-    await guide.assertSteps(STEPS, '1. Choose your agent');
+    // Every step is done: the guide opens on the last one, How it works, never on a choice already made.
+    await guide.assertSteps(STEPS, '7. How it works');
+    await expect(app.page.locator('#view-setup .view-lede')).toHaveText(/^Short steps, from the first one not done\. Nothing changes before you press a button\.$/);
+    await guide.openStep('Choose your agent');
     await guide.assertHeading('Choose your agent');
-    await expect(app.page.locator('#view-setup .view-lede')).toHaveText(/^Six short steps/);
     await guide.assertAgentCards([
       ['claude', 'Claude (Anthropic)', true, false, [/Works today\./, /Found: 2\.1\.331/]],
       ['codex', 'ChatGPT / OpenAI (Codex)', false, true, [/Planned, not supported yet\./, /codex is on your PATH/]],
@@ -114,6 +117,8 @@ test.describe('the guide’s first steps on the demo', () => {
     // Claude Code not found: the card says so.
     app.demo.useState(withSetup((s) => (s.claudeVersion = null)));
     await guide.open();
+    await guide.assertSteps(STEPS, '2. Sign in');
+    await guide.openStep('Choose your agent');
     await guide.assertAgentCard('claude', /Not found on your PATH/);
 
     // Sign in: the check, Model and Effort with the settings' own choices, locked when an environment variable sets
@@ -124,6 +129,7 @@ test.describe('the guide’s first steps on the demo', () => {
     env.settings.sources.defaultModel = 'env';
     app.demo.useState(env);
     await guide.open();
+    await guide.assertSteps(STEPS, '4. Connect to Claude Code');
     await guide.openStep('Sign in');
     await guide.assertSays(/Claude Code\s*ok\s*2\.1\.331/);
     await guide.assertSays(/Signed in\s*ok\s*claude\.ai · max · ada@example\.com/);
@@ -188,20 +194,206 @@ test.describe('the guide’s first steps on the demo', () => {
     await openPage(app, 'setup', { load: 'none' });
     await guide.assertStepLamp('You and your repos', /^ok$/, false);
 
-    // A first start: the six steps to How it works, no tour while the guide runs, the tour once it ends.
+    // A first start: the steps to How it works, no tour while the guide runs, the tour once it ends.
     const first = withSetup();
     first.guide = { auto: true, status: null, tour: null };
     app.demo.useState(first);
     await openPage(app, 'setup', { load: 'first' });
     const tour = tourActions(app);
-    for (const label of ['Sign in', 'You and your repos', 'Connect to Claude Code', 'The orchestrator', 'How it works']) await guide.openStep(label);
-    await guide.assertSteps(STEPS, '6. How it works');
+    for (const label of ['Sign in', 'You and your repos', 'Connect to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    await guide.assertSteps(STEPS, '7. How it works');
     await tour.assertOpen(false);
     await app.demo.reply('guide.finish', { ok: true, body: { ok: true, message: 'Set up.', tour: 'due' } });
     await guide.pressInStep('Open the dashboard');
     await tour.waitOpen();
     await tour.waitStep(1);
     await assertShownViews(app, ['view-repos']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Findings you have (adopt or own), The app and start at login, and Add folder's system window
+// ---------------------------------------------------------------------------------------------------------
+
+/** The steps with Findings you have, which the guide shows while the server asks adopt or own. */
+const WITH_FINDINGS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Findings you have', '5. Connect to Claude Code', '6. The app and start at login', '7. The orchestrator', '8. How it works'];
+const planItem = (id: string, step: 'connect' | 'start', label: string, extra: Record<string, unknown> = {}) => ({
+  id, step, label, why: `Why ${label}.`, detail: `The change of ${label}.`, unavailable: null, canApply: true, canUndo: false, undoDetail: '', ...extra,
+});
+/** Two items of each step: the same button words beside each, so only their accessible names tell them apart. */
+const PLAN = [
+  planItem('statusline', 'connect', 'Plan usage and the pause'),
+  planItem('trust', 'connect', 'Trust for Bulbboard’s own folders'),
+  planItem('app', 'start', 'The Mac app', { detail: 'Build ~/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc.' }),
+  planItem('login', 'start', 'Start at login', { canApply: false, canUndo: true, undoDetail: 'Stop Bulbboard’s LaunchAgent and remove ~/Library/LaunchAgents/com.bulbboard.server.plist.' }),
+];
+/** The setup not finished (Connect to Claude Code is not done), so You and your repos keeps its fields. */
+const unfinished = () => withSetup((s) => (s.statusLine = 'none'));
+
+/** The Mac app's script message handler, as the app adds it: its folder window waits until the test answers it. */
+function asTheMacApp(page: import('@playwright/test').Page) {
+  return page.addInitScript(() => {
+    const w = window as unknown as { webkit: unknown; answerFolder?: (answer: unknown) => void };
+    w.webkit = {
+      messageHandlers: {
+        bulbboardApp: {
+          postMessage: (message: { kind: string }) =>
+            message.kind === 'chooseFolder' ? new Promise((resolve) => (w.answerFolder = resolve)) : Promise.resolve(null),
+        },
+      },
+    };
+  });
+}
+
+test.describe('the guide’s new steps and Add folder on the demo', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('Findings you have: a step of its own while asked, own chosen with one sentence under each choice, counted by the Setup chip; The app and start at login in a browser: where to get the app, each item with its own named button, change and undo, and bulbboard setup --remove', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    const asked = withSetup();
+    asked.guide = { ...asked.guide, findings: { dir: '~/.claude/findings', count: 3 } };
+    app.demo.useState(asked);
+    await openPage(app, 'repos');
+    await expect(page.locator('#setup-chip'), 'the new step counts').toHaveText('Setup · 1 left');
+    await openPage(app, 'setup');
+    await guide.assertSteps(WITH_FINDINGS, '4. Findings you have');
+    const own = page.getByRole('radio', { name: /Keep them apart/ });
+    const adopt = page.getByRole('radio', { name: /Adopt ~\/\.claude\/findings/ });
+    await expect(own).toBeChecked();
+    await expect(adopt).not.toBeChecked();
+    await expect(own).toHaveAccessibleDescription(/leaves the 3 files in ~\/\.claude\/findings as they are\./);
+    await expect(adopt).toHaveAccessibleDescription(/The Inbox shows its 3 files as findings/);
+    await guide.pressInStep('Save the findings choice');
+    await guide.assertHeading('Connect to Claude Code');
+    await guide.openStep('Findings you have');
+    await adopt.check();
+    await guide.pressInStep('Save the findings choice');
+    expect((await app.demo.sent('guide.findings')).map((a) => a.body)).toEqual([{ choice: 'own' }, { choice: 'adopt' }]);
+
+    // The two change lists: every button and every Show the change names its item; nothing is the same twice.
+    await guide.openPlanStep('Connect to Claude Code', PLAN);
+    const names = () => page.locator('#guide-body button, #guide-body summary').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? (el.textContent ?? '').trim()));
+    for (const label of ['Connect to Claude Code', 'The app and start at login']) {
+      await guide.openStep(label);
+      const all = await names();
+      expect(all.length, label).toBeGreaterThan(3);
+      expect(new Set(all).size, `${label}: ${all.join(' | ')}`).toBe(all.length);
+    }
+    await expect(page.locator('#guide-body .setup-items li')).toHaveCount(2);
+    const notice = page.locator('#guide-body [data-key="guide-app-notice"]');
+    await expect(notice).toContainText('You are using Bulbboard in a browser');
+    await expect(notice.locator('code')).toHaveText('bulbboard');
+    await expect(page.locator('#guide-body [data-key="guide-app-built"]')).toHaveCount(0);
+    await page.locator('#guide-body summary[aria-label="Show the change: Start at login"]').click();
+    await guide.assertSays(/Undo: Stop Bulbboard’s LaunchAgent/);
+    await expect(page.getByRole('button', { name: 'Undo: Start at login' })).toBeVisible();
+    await page.getByRole('button', { name: 'Set it up: The Mac app' }).click();
+    expect((await app.demo.sent('setup.apply')).map((a) => a.body)).toEqual([{ id: 'app', detail: 'Build ~/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc.' }]);
+    await guide.assertSays(/Nothing changes before you press a button\..*bulbboard setup --remove takes them all back\./);
+    await expect(page.locator('#guide-body')).not.toContainText('npm run setup');
+    expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === false), 'a browser asks for the app’s item').toBe(true);
+
+    // A Mac without the Command Line Tools: the state's macApp as the server gives it (src/macApp.ts AppWatch), and the
+    // notice says how to get them (xcode-select --install, then bulbboard again) in place of how to build.
+    const noTools = withSetup();
+    noTools.macApp = { installed: false, problem: NO_TOOLS };
+    expect(NO_TOOLS).toContain('xcode-select --install');
+    app.demo.useState(noTools);
+    await guide.open();
+    await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: `Skipped: ${NO_TOOLS}` } : i)));
+    await expect(page.locator('#guide-body [data-key="guide-app-problem"]')).toHaveText(NO_TOOLS);
+    await expect(notice).not.toContainText('Set it up below');
+    await expect(page.getByRole('button', { name: 'Set it up: The Mac app' })).toHaveCount(0);
+  });
+
+  test('Add folder in a browser: Choose folder… opens the server’s folder window, and its chosen, cancelled and blocked outcomes say so, with the focus back on the button or on the Folder path field under Type a path instead; Settings’ Repo folders has the same button', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    app.demo.useState(unfinished());
+    await guide.open();
+    await guide.openStep('You and your repos');
+    const choose = page.locator('#guide-body').getByRole('button', { name: 'Choose folder…' });
+    const status = page.locator('#guide-body [data-key="guide-pick-status"]');
+    const typed = page.getByRole('textbox', { name: 'Folder path' });
+    await expect(choose).toHaveClass(/action-button/); // the main button; the typed path is folded under it
+    await expect(typed).toBeHidden();
+
+    await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: '2 repos.', outcome: 'chosen', path: '/Users/ada/work', repos: 2, risk: null } });
+    await choose.click();
+    await expect(status).toHaveText('Added ~/work: 2 repos.');
+    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /~\/work/ })).toBeChecked();
+    await expect(choose).toBeFocused();
+
+    await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'No folder chosen.', outcome: 'cancelled' } });
+    await choose.click();
+    await expect(status).toHaveText('No folder chosen.');
+    await expect(choose).toBeFocused();
+
+    await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'macOS did not open the folder window: Not authorized (-1743) Type the path instead.', outcome: 'blocked' } });
+    await choose.click();
+    await expect(status).toHaveText(/Not authorized \(-1743\) Type the path instead\./);
+    await expect(typed).toBeFocused();
+    await app.demo.reply('guide.count', { ok: true, body: { ok: true, message: '1 repos.', path: '/Users/ada/notes', repos: 1, risk: null } });
+    await typed.fill('~/notes');
+    await page.locator('#guide-body').getByRole('button', { name: 'Add folder', exact: true }).click();
+    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /~\/notes/ })).toBeChecked();
+    expect((await app.demo.sent('guide.count')).map((a) => a.body)).toEqual([{ path: '~/notes' }]);
+
+    // Settings, as in the guide: Choose folder… the main button, the folder a line of the field (saved with Save), the typed
+    // path under "Type a path instead"; blocked, the Folder path field takes the focus.
+    await openSettings(app);
+    const repos = await openSettingsSection(app, 'repos');
+    const settingsChoose = repos.getByRole('button', { name: 'Choose folder…' });
+    await expect(settingsChoose).toHaveClass(/action-button/);
+    const settingsTyped = repos.getByRole('textbox', { name: 'Folder path' });
+    await expect(settingsTyped).toBeHidden();
+    await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: '2 repos.', outcome: 'chosen', path: '/Users/ada/studio', repos: 2, risk: null } });
+    const before = await page.locator('#setting-roots').inputValue();
+    await settingsChoose.click();
+    await expect(page.locator('#setting-roots'), 'added as the last line, the others kept').toHaveValue(`${before}\n~/studio`);
+    await expect(repos.locator('[data-key="settings-pick-status"]')).toHaveText('Added ~/studio: 2 repos. Save to keep it.');
+    await expect(settingsChoose).toBeFocused();
+    await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'There is no folder window here yet. Type the path instead.', outcome: 'blocked' } });
+    await settingsChoose.click();
+    await expect(repos.locator('[data-key="settings-pick-status"]')).toHaveText(/Type the path instead\./);
+    await expect(settingsTyped).toBeFocused();
+    await expect(repos.getByRole('button', { name: 'Type a path instead' }), 'unfolded for it').toHaveAttribute('aria-expanded', 'true');
+    await settingsTyped.fill('~/notes');
+    await repos.getByRole('button', { name: 'Add folder', exact: true }).click();
+    await expect(page.locator('#setting-roots')).toHaveValue(`${before}\n~/studio\n~/notes`);
+    await expect(settingsTyped).toHaveValue('');
+  });
+
+  test('In the Mac app: The app and start at login says the app is built and lists no item for it, and Choose folder… is the app’s own folder window, busy while it is open', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    await asTheMacApp(page);
+    app.demo.useState(unfinished());
+    await guide.open();
+    // The plan the server gives the app (setup.plan with inApp, test/guide-server.test.ts): no item for the app.
+    await guide.openPlanStep('The app and start at login', PLAN.filter((i) => i.id !== 'app'));
+    await expect(page.locator('#guide-body [data-key="guide-app-built"]')).toContainText('it is built already');
+    await expect(page.locator('#guide-body [data-key="guide-app-notice"]')).toHaveCount(0);
+    await expect(page.locator('#guide-body .setup-items li')).toHaveCount(1);
+    expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === true)).toBe(true);
+
+    await guide.openStep('You and your repos');
+    const choose = page.locator('#guide-body').getByRole('button', { name: 'Choose folder…' });
+    const status = page.locator('#guide-body [data-key="guide-pick-status"]');
+    await choose.click();
+    await expect(choose, 'one window at a time').toBeDisabled();
+    await expect(status).toHaveText(/The folder window is open/);
+    await app.demo.reply('guide.count', { ok: true, body: { ok: true, message: '3 repos.', path: '/Users/ada/src', repos: 3, risk: null } });
+    await page.evaluate(() => (window as unknown as { answerFolder: (a: unknown) => void }).answerFolder({ outcome: 'chosen', path: '/Users/ada/src' }));
+    await expect(status).toHaveText('Added ~/src: 3 repos.');
+    await expect(choose).toBeFocused();
+    expect((await app.demo.sent('guide.count')).map((a) => a.body), 'the app’s folder is counted as a typed one').toEqual([{ path: '/Users/ada/src' }]);
+    expect(await app.demo.sent('folders.choose'), 'the server opens no window of its own').toEqual([]);
+    await choose.click();
+    await page.evaluate(() => (window as unknown as { answerFolder: (a: unknown) => void }).answerFolder({ outcome: 'cancelled' }));
+    await expect(status).toHaveText('No folder chosen.');
+    await expect(choose).toBeFocused();
   });
 });
 
@@ -212,7 +404,8 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
     const guide = guideActions(app);
     const settings = () => storeOf<Record<string, unknown>>(server, 'settings.json');
     await openPage(app, 'setup');
-    await guide.assertSteps(STEPS, '1. Choose your agent');
+    await guide.assertSteps(STEPS, '2. Sign in'); // the first step not done: the harness's claude is not signed in
+    await guide.openStep('Choose your agent');
     await guide.focusClaude();
     await guide.pressKey('Tab');
     await guide.assertFocusOnButton('Continue with Claude Code');
@@ -233,8 +426,8 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
     await guide.assertSelect('Effort', null, 'high');
 
     const tour = tourActions(app);
-    for (const label of ['You and your repos', 'Connect to Claude Code', 'The orchestrator', 'How it works']) await guide.openStep(label);
-    await guide.assertSteps(STEPS, '6. How it works');
+    for (const label of ['You and your repos', 'Connect to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    await guide.assertSteps(STEPS, '7. How it works');
     await tour.assertOpen(false); // no tour while the guide runs
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
     expect(done.status).toBe(200);
@@ -274,20 +467,21 @@ ownServerTest.describe('the first start after bulbboard setup (the documented in
     const plist = readFileSync(path.join(server.home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
     expect(plist, "the LaunchAgent's PATH starts with the folder of the claude setup found").toContain(`<key>PATH</key>\n    <string>${path.join(server.home, 'bin')}:`);
     expect(existsSync(path.join(server.appDir, 'settings.json')) && !existsSync(path.join(server.appDir, 'guide.json')), 'settings.json is there, guide.json is not').toBe(true);
-    expect((await stateOf(server)).guide, 'a first start, though settings.json is there').toEqual({ auto: true, status: null, tour: null });
+    expect((await stateOf(server)).guide, 'a first start, though settings.json is there').toEqual({ auto: true, status: null, tour: null, findings: null });
 
     const guide = guideActions(app);
     const tour = tourActions(app);
     await openPage(app, 'repos'); // the link names #/repos: the guide still comes first
-    await guide.assertSteps(STEPS, '1. Choose your agent');
+    await guide.assertSteps(STEPS, '2. Sign in');
     await tour.assertOpen(false); // no tour while the guide runs
+    await guide.openStep('Choose your agent');
     await guide.pressInStepAnswered('Continue with Claude Code', 'settings.update');
-    for (const label of ['You and your repos', 'Connect to Claude Code', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    for (const label of ['You and your repos', 'Connect to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
     expect(done.status).toBe(200);
     await tour.waitOpen();
     await tour.waitStep(1);
     expect(storeOf<Record<string, unknown>>(server, 'guide.json'), 'finished, and the tour is due until it is closed').toMatchObject({ status: 'finished', tour: 'due' });
-    expect((await stateOf(server)).guide, 'the guide does not open by itself again').toEqual({ auto: false, status: 'finished', tour: 'due' });
+    expect((await stateOf(server)).guide, 'the guide does not open by itself again').toEqual({ auto: false, status: 'finished', tour: 'due', findings: null });
   });
 });

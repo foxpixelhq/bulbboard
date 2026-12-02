@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { type GuideFile, readGuide, readGuideStatus, writeGuide, writeGuideStatus } from '../src/guide.ts';
+import { type GuideFile, isFirstStart, readGuide, readGuideStatus, writeGuide, writeGuideStatus } from '../src/guide.ts';
 import { guideActions } from '../src/actions/guide.ts';
 import type { ActionContext } from '../src/actions/context.ts';
 import { type InstallContext, planInstall, planRemove } from '../src/install.ts';
@@ -69,28 +69,52 @@ describe('the guided tour state, kept in guide.json beside the setup guide', () 
   it('reads a guide.json from before the tour as: finished, no tour', async () => {
     const f = file();
     writeFileSync(f, JSON.stringify({ status: 'finished', at: '2026-01-01T00:00:00.000Z' }));
-    assert.deepEqual(await readGuide(f), { status: 'finished', tour: null });
+    assert.deepEqual(await readGuide(f), { status: 'finished', tour: null, findings: null });
   });
 
   it('reads nothing from a missing, unreadable or odd file, and ignores values it does not know', async () => {
     const f = file();
-    assert.deepEqual(await readGuide(f), { status: null, tour: null });
+    assert.deepEqual(await readGuide(f), { status: null, tour: null, findings: null });
     writeFileSync(f, 'not json');
-    assert.deepEqual(await readGuide(f), { status: null, tour: null });
-    writeFileSync(f, JSON.stringify({ status: 'sulking', tour: 'maybe' }));
-    assert.deepEqual(await readGuide(f), { status: null, tour: null });
+    assert.deepEqual(await readGuide(f), { status: null, tour: null, findings: null });
+    writeFileSync(f, JSON.stringify({ status: 'sulking', tour: 'maybe', findings: 'both' }));
+    assert.deepEqual(await readGuide(f), { status: null, tour: null, findings: null });
     writeFileSync(f, JSON.stringify([1]));
-    assert.deepEqual(await readGuide(f), { status: null, tour: null });
+    assert.deepEqual(await readGuide(f), { status: null, tour: null, findings: null });
   });
 
-  it('writing the status keeps the tour, and writing the tour keeps the status', async () => {
+  it('writing the status keeps the tour and the findings answer, and writing either keeps the rest', async () => {
     const f = file();
-    assert.deepEqual(await writeGuide(f, { status: 'skipped', tour: 'due' }), { status: 'skipped', tour: 'due' });
-    assert.deepEqual(await writeGuideStatus(f, 'finished'), { status: 'finished', tour: 'due' }, 'the setup guide run again does not forget the tour');
-    assert.deepEqual(await writeGuide(f, { tour: 'seen' }), { status: 'finished', tour: 'seen' });
-    assert.deepEqual(await readGuide(f), { status: 'finished', tour: 'seen' });
+    assert.deepEqual(await writeGuide(f, { status: 'skipped', tour: 'due', findings: null }), { status: 'skipped', tour: 'due', findings: null });
+    assert.deepEqual(await writeGuideStatus(f, 'finished'), { status: 'finished', tour: 'due', findings: null }, 'the setup guide run again does not forget the tour');
+    assert.deepEqual(await writeGuide(f, { tour: 'seen', findings: null }), { status: 'finished', tour: 'seen', findings: null });
+    assert.deepEqual(await readGuide(f), { status: 'finished', tour: 'seen', findings: null });
     const raw = JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>;
     assert.deepEqual(Object.keys(raw).sort(), ['at', 'status', 'tour']);
+    // The guide's adopt/own answer, given before the guide ends: kept by every later write.
+    const g = file();
+    assert.deepEqual(await writeGuide(g, { findings: 'adopt' }), { status: null, tour: null, findings: 'adopt' });
+    assert.deepEqual(await writeGuideStatus(g, 'finished'), { status: 'finished', tour: null, findings: 'adopt' });
+    assert.deepEqual(await writeGuide(g, { tour: 'seen' }), { status: 'finished', tour: 'seen', findings: 'adopt' });
+    assert.deepEqual(await readGuide(g), { status: 'finished', tour: 'seen', findings: 'adopt' });
+    // Asked and not answered yet: pending, read back as such, until the answer replaces it.
+    const p = file();
+    await writeGuide(p, { findings: 'pending' });
+    assert.deepEqual(await readGuide(p), { status: null, tour: null, findings: 'pending' });
+    assert.deepEqual(await writeGuide(p, { findings: 'own' }), { status: null, tour: null, findings: 'own' });
+  });
+
+  it('a first start is a guide that never ended and whose tour never ran, whatever findings answer it holds', () => {
+    const cases: Array<[Partial<GuideFile>, boolean]> = [
+      [{}, true],
+      [{ findings: 'own' }, true],
+      [{ findings: 'adopt' }, true],
+      [{ findings: 'pending' }, true],
+      [{ status: 'skipped' }, false],
+      [{ status: 'finished', findings: 'own' }, false],
+      [{ tour: 'seen' }, false],
+    ];
+    for (const [file, first] of cases) assert.equal(isFirstStart({ status: null, tour: null, findings: null, ...file }), first, JSON.stringify(file));
   });
 
   /** guide.finish and guide.tour as the server runs them, with a first start or not. */
@@ -108,8 +132,8 @@ describe('the guided tour state, kept in guide.json beside the setup guide', () 
     const answer = await finish({ skipped: true });
     assert.equal(answer.status, 200);
     assert.equal((answer.body as { tour: unknown }).tour, 'due');
-    assert.deepEqual(await readGuide(f), { status: 'skipped', tour: 'due' });
-    assert.deepEqual(set, [{ status: 'skipped', tour: 'due' }], 'the state the page reads');
+    assert.deepEqual(await readGuide(f), { status: 'skipped', tour: 'due', findings: null });
+    assert.deepEqual(set, [{ status: 'skipped', tour: 'due', findings: null }], 'the state the page reads');
   });
 
   it('guide.finish run again from Settings, or after the tour was seen, makes none due', async () => {
@@ -117,22 +141,22 @@ describe('the guided tour state, kept in guide.json beside the setup guide', () 
     const again = actions(f, false);
     const answer = await again.finish({});
     assert.equal((answer.body as { tour: unknown }).tour, null);
-    assert.deepEqual(await readGuide(f), { status: 'finished', tour: null });
+    assert.deepEqual(await readGuide(f), { status: 'finished', tour: null, findings: null });
     // A first start whose tour was seen already (a guide.json written by an older run of the same start).
     const g = file();
-    await writeGuide(g, { tour: 'seen' });
+    await writeGuide(g, { tour: 'seen', findings: null });
     const first = actions(g, true);
     assert.equal(((await first.finish({})).body as { tour: unknown }).tour, null);
-    assert.deepEqual(await readGuide(g), { status: 'finished', tour: 'seen' });
+    assert.deepEqual(await readGuide(g), { status: 'finished', tour: 'seen', findings: null });
   });
 
   it('guide.tour records the tour as seen, keeps how the setup guide ended, and is the page’s alone', async () => {
     const f = file();
-    await writeGuide(f, { status: 'skipped', tour: 'due' });
+    await writeGuide(f, { status: 'skipped', tour: 'due', findings: null });
     const { set, tour, table } = actions(f, false);
     assert.equal((await tour()).status, 200);
-    assert.deepEqual(await readGuide(f), { status: 'skipped', tour: 'seen' });
-    assert.deepEqual(set, [{ status: 'skipped', tour: 'seen' }]);
+    assert.deepEqual(await readGuide(f), { status: 'skipped', tour: 'seen', findings: null });
+    assert.deepEqual(set, [{ status: 'skipped', tour: 'seen', findings: null }]);
     assert.ok(table['guide.tour']!.pageOnly, 'a session through the CLI cannot say the person saw the tour');
     assert.ok(table['guide.finish']!.pageOnly);
   });

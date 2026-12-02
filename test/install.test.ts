@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { PARK_FINDING } from '../src/brand.ts';
 import { COPY_MARK, copySkill } from '../src/skillCopy.ts';
-import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, launchAgentPlist, guardrailLines, planInstall, planRemove, setStartAtLogin, wrapperPair } from '../src/install.ts';
+import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, findingsOffer, launchAgentPlist, guardrailLines, planInstall, planRemove, setStartAtLogin, wrapperPair } from '../src/install.ts';
 import { installInfo, stableNode } from '../src/installKind.ts';
 import { run } from '../src/run.ts';
 import { claudeForServer } from '../src/serverPath.ts';
@@ -156,7 +156,7 @@ describe('planInstall', () => {
     }
   });
 
-  it('says what a findings folder it did not create holds, and by default leaves it alone with a folder of its own; adopting it is a choice', async () => {
+  it('says what a findings folder it did not create holds, and by default leaves it alone with a folder of its own; adopting it is a choice, which the setup guide asks until it is answered', async () => {
     const foreign = (home: string, names: string[]) => {
       mkdirSync(path.join(home, '.claude', 'findings'), { recursive: true });
       for (const name of names) writeFileSync(path.join(home, '.claude', 'findings', name), '{}');
@@ -168,15 +168,25 @@ describe('planInstall', () => {
       { names: [], saved: {}, said: null },
       { names: null, saved: {}, said: null },
     ];
+    const open = { status: null, findings: null };
     for (const row of rows) {
       const { ctx, home } = context();
       if (row.names) foreign(home, row.names);
+      const asked = row.names?.length ? { dir: '~/.claude/findings', count: row.names.length } : null;
+      // The guide asks on a first start with no settings file, as setup in a terminal does.
+      assert.deepEqual(await findingsOffer({ home, env: ctx.env, savedFindingsDir: undefined, guide: open }), asked, JSON.stringify(row));
       const settings = (await planInstall(ctx, { ...ALL, ...(row.findings ? { findings: row.findings } : {}) })).find((s) => s.id === 'settings')!;
       if (row.said) assert.match(settings.detail, row.said, JSON.stringify(row));
       else assert.doesNotMatch(settings.detail, /findings/i, JSON.stringify(row));
       await settings.apply!();
       const saved = JSON.parse(readFileSync(path.join(home, '.config', 'bulbboard', 'settings.json'), 'utf8')) as Record<string, unknown>;
       assert.equal(saved.findingsDir, row.saved.findingsDir, JSON.stringify(row));
+      // After setup: still asked while setup's own folder is only its default and the guide has not ended; adopted, it is answered.
+      const offer = (guide: { status: string | null; findings: string | null }) => findingsOffer({ home, env: ctx.env, savedFindingsDir: saved.findingsDir as string | undefined, guide });
+      assert.deepEqual(await offer(open), row.findings === 'adopt' ? null : asked, JSON.stringify(row));
+      assert.equal(await offer({ status: 'finished', findings: null }), null, 'a guide that ended asks no more');
+      assert.equal(await offer({ status: null, findings: 'own' }), null, 'answered in the guide');
+      assert.deepEqual(await offer({ status: 'skipped', findings: 'pending' }), row.names?.length ? asked : null, 'asked at an earlier start and not answered: still asked, whatever was saved since');
       if (row.names) assert.deepEqual(readdirSync(path.join(home, '.claude', 'findings')).sort(), [...row.names].sort(), 'the other tool’s folder is not touched');
     }
   });

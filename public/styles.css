@@ -6893,6 +6893,52 @@ details.panel[open] > summary::after {
   font: inherit;
 }
 
+/* Add folder: Choose folder… first with its outcome beside it, the typed path folded under "Type a path instead". */
+.folder-add {
+  display: grid;
+  gap: 8px;
+}
+
+/* Settings' Repo folders: the folder window and the typed path take a line of their own under the field. */
+.setting-control .folder-add {
+  flex: 1 1 100%;
+}
+
+.folder-add label.field {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+}
+
+.picker-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.picker-status[data-tone='warn'] {
+  color: var(--bad-ink);
+}
+
+/* The browser's fixed place for how to get the Mac app, and the app's own "built already", at the top of their step. */
+.guide-notice {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: inset 3px 0 0 var(--gold-mark);
+}
+
+.guide-notice [data-tone='warn'] {
+  color: var(--bad-ink);
+}
+
+/* Adopt or own: one radio each, the sentence of what it does under its name. */
+.findings-choice .choice-row {
+  align-items: start;
+}
+
 .guide-step .field input {
   padding: 7px 10px;
   border: 1px solid var(--line);

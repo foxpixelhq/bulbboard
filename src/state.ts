@@ -564,7 +564,13 @@ export interface DashboardState {
    * guided tour that follows it on a first start, `due` until it was closed, then `seen`; null when the
    * setup guide ended before the tour existed (the tour then starts only from Settings).
    */
-  guide: { auto: boolean; status: 'finished' | 'skipped' | null; tour: 'due' | 'seen' | null };
+  guide: {
+    auto: boolean;
+    status: 'finished' | 'skipped' | null;
+    tour: 'due' | 'seen' | null;
+    /** The default findings folder's files Bulbboard did not create, while the guide asks adopt or own (src/install.ts findingsOffer); else null. */
+    findings?: { dir: string; count: number } | null;
+  };
   /** Removing stopped sessions by the rules in Settings; null where nothing runs it (the demo). */
   cleanup: CleanupView | null;
   /** The processes of ended sessions Bulbboard ended (src/leftovers.ts); null where nothing runs it (the demo). */
