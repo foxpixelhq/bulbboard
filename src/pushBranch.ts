@@ -217,7 +217,12 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   const notReady = await ghAdvice(run);
   if (notReady !== null) return refuse(`${notReady} Until then ${PUSH_WORDS.ask(operator).replace(/^L/, 'l')}`);
 
-  const listed = await gh(['pr', 'list', `--repo=${repo}`, `--head=${branch}`, '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository,autoMergeRequest']);
+  // Whether auto-merge is on for it is asked only while Merge pull requests when CI is green is on (src/autoMerge.ts), and
+  // a gh that does not know the field is asked again without it: push-branch works on any gh that lists pull requests.
+  const list = (fields: string) => gh(['pr', 'list', `--repo=${repo}`, `--head=${branch}`, '--state=all', '--limit=20', `--json=${fields}`]);
+  const plain = 'number,url,state,isCrossRepository';
+  let listed = await list(settings.get('autoMerge') === 'on' ? `${plain},autoMergeRequest` : plain);
+  if (listed.code !== 0 && /autoMergeRequest/.test(said(listed))) listed = await list(plain);
   const prs = listed.code === 0 ? ownPullRequests(listed.stdout) : null;
   if (prs === null) return refuse(`gh pr list failed: ${said(listed)}`);
   const open = prs.find((p) => p.state === 'OPEN');

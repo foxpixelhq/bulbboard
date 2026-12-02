@@ -75,7 +75,7 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
 }
 
 /** gh and origin's URLs stood in for; every other command is real. `prs` is what gh pr list answers. */
-function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult; auth?: RunResult; disable?: RunResult } = {}) {
+function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult; auth?: RunResult; disable?: RunResult; unknownField?: boolean } = {}) {
   const gh: string[][] = [];
   const pushes: string[][] = [];
   const run: Runner = async (command, args, options) => {
@@ -83,6 +83,8 @@ function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create
     if (command === 'gh' && args[0] === 'auth') return o.auth ?? ok('gho_made_up\n');
     if (command === 'gh') {
       gh.push(args);
+      // An older gh: it lists pull requests but knows no autoMergeRequest field.
+      if (args[1] === 'list' && o.unknownField && args.at(-1)!.includes('autoMergeRequest')) return failed('Unknown JSON field: "autoMergeRequest"');
       if (args[1] === 'list') return Array.isArray(o.prs) || o.prs === undefined ? ok(JSON.stringify(o.prs ?? [])) : o.prs;
       if (args[1] === 'create') return o.create ?? ok('Creating pull request\nhttps://github.com/ada/demo/pull/7\n');
       if (args[1] === 'merge') return o.disable ?? ok('');
@@ -168,7 +170,8 @@ describe('bulbboard push-branch', () => {
     // To the URL it checked, not to the name origin, which a command left running could point elsewhere meanwhile.
     assert.deepEqual(f.pushes, [['push', '--no-follow-tags', '--recurse-submodules=no', REPO, 'refs/heads/work:refs/heads/work']]);
     assert.deepEqual(f.gh, [
-      ['pr', 'list', '--repo=github.com/ada/demo', '--head=work', '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository,autoMergeRequest'],
+      // Merge pull requests when CI is green off: no question about auto-merge, which an older gh would not know.
+      ['pr', 'list', '--repo=github.com/ada/demo', '--head=work', '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository'],
       ['pr', 'create', '--repo=github.com/ada/demo', '--base=main', '--head=work', '--title=[Tasks] Make it', '--body=## What changes\nAll of it.'],
     ]);
     assert.equal(answer.out, 'push-branch: pushed work to origin and opened a pull request into main: https://github.com/ada/demo/pull/7');
@@ -195,12 +198,15 @@ describe('bulbboard push-branch', () => {
       assert.match(answer.out, said, name);
     }
     // Auto-merge on for the open pull request (src/autoMerge.ts): off before the push, written in the log; when gh cannot turn it off, nothing is pushed.
+    // Asked for only while Merge pull requests when CI is green is on.
     const merging = { ...open, autoMergeRequest: { enabledAt: '2026-12-02T00:00:00Z' } };
+    const autoMergeOn = { settings: { pushBranch: 'on', autoMerge: 'on', operatorName: 'Ada' } };
     for (const [name, disable, code] of [['turned off', ok(''), PUSH_EXIT.pushed], ['gh failing', failed('GraphQL: no'), PUSH_EXIT.refused]] as const) {
-      const r = setup(t);
+      const r = setup(t, autoMergeOn);
       const f = fakes({ prs: [merging], disable });
       const answer = await cli(r, f.run);
       assert.equal(answer.code, code, `${name}: ${answer.note}`);
+      assert.equal(f.gh[0]!.at(-1), '--json=number,url,state,isCrossRepository,autoMergeRequest', name);
       assert.deepEqual(f.gh[1], ['pr', 'merge', '5', '--repo=github.com/ada/demo', '--disable-auto'], name);
       const log = path.join(r.home, '.config', 'bulbboard', 'auto-merge.jsonl');
       if (code === PUSH_EXIT.pushed) {
@@ -215,6 +221,13 @@ describe('bulbboard push-branch', () => {
     }
     // Without it on, no gh pr merge at all.
     assert.ok(!f0!.gh.some((a) => a[1] === 'merge'), 'auto-merge off: nothing turned off');
+    // A gh that does not know the field: asked again without it, and the push goes on.
+    const older = setup(t, autoMergeOn);
+    const g = fakes({ prs: [open], unknownField: true });
+    const pushed = await cli(older, g.run);
+    assert.equal(pushed.code, PUSH_EXIT.pushed, pushed.note);
+    assert.deepEqual(g.gh.filter((a) => a[1] === 'list').map((a) => a.at(-1)), ['--json=number,url,state,isCrossRepository,autoMergeRequest', '--json=number,url,state,isCrossRepository']);
+    assert.equal(refAt(older.origin, 'refs/heads/work'), git(older.wt, 'rev-parse', 'HEAD'));
 
     // Only a fork's pull request of the same name, closed: none of its own, so it opens one.
     const r = setup(t);
