@@ -7,6 +7,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-02
+
+Workers can push their own branch and open a pull request without a prompt (opt-in), the config guard stops holding
+workers for changes Claude Code makes by itself, and npm releases now come from GitHub Actions with provenance.
+
 ### Added
 
 - Settings › Push and open pull requests without asking (off by default): a worker pushes its own branch and
