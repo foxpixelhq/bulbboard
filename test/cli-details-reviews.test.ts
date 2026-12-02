@@ -4,12 +4,12 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { NOTHING_LISTENS, cli, fake, posted, resetFake, session, startFake, stopFake } from './cli-fake.ts';
+import { NOTHING_LISTENS, cli, cliEnv, fake, posted, resetFake, session, startFake, stopFake } from './cli-fake.ts';
 
 const CLI = fileURLToPath(new URL('../bin/bulbboard.mjs', import.meta.url));
 
@@ -390,8 +390,28 @@ describe('bulbboard CLI', () => {
     assert.equal((await cli(['frobnicate'])).code, 2);
   });
 
+  it('runs the CLI with a HOME and data folder of the tests’ own, and refuses the real home', async () => {
+    const real = homedir();
+    const env = cliEnv();
+    assert.ok(!path.resolve(env.HOME!).startsWith(real), `HOME ${env.HOME} is not in the real home`);
+    assert.equal(env.BULBBOARD_HOME, path.join(env.HOME!, '.config', 'bulbboard'));
+    assert.equal(env.DEVELOPER_DIR, path.join(env.HOME!, 'no-developer-tools'), 'no Xcode tools: no CLI test builds or opens the Mac app');
+    for (const [what, given] of [
+      ['the real HOME', { HOME: real }],
+      ['an empty HOME (homedir() falls back to the real one)', { HOME: '' }],
+      ['the real data folder', { BULBBOARD_HOME: path.join(real, '.config', 'bulbboard') }],
+    ] as const) {
+      assert.throws(() => cliEnv({ ...given }), /A CLI test may not run with (BULBBOARD_)?HOME in the real home/, what);
+      await assert.rejects(cli(['--version'], { ...given }), /A CLI test may not run/, `${what}: cli() runs nothing`);
+    }
+    // What the spawned CLI takes as its folder: the tests' own (its error names the token file it looked for).
+    const { stderr } = await cli(['url'], { BULBBOARD_URL: '', BULBBOARD_TOKEN: '' });
+    assert.ok(stderr.includes(path.join(env.BULBBOARD_HOME!, 'token')), stderr);
+  });
+
   it('opens the page through openPage, and says why when it cannot', async () => {
-    // A folder that can never be made, so openPage stops before it runs open and no browser comes up.
+    // BULBBOARD_URL is set (cli() sets the fake's): the page of that server, as before the app. A folder that can
+    // never be made stops openPage before it runs open, so no browser comes up.
     const { code, stderr } = await cli(['open'], { BULBBOARD_HOME: '/dev/null/bulbboard' });
     assert.equal(code, 1);
     assert.match(stderr.trimEnd(), /^Could not open the page: Could not write \/dev\/null\/bulbboard\/open\.html: .*\nbulbboard url prints the link\.$/);
@@ -441,15 +461,28 @@ describe('bulbboard CLI', () => {
   it('opens the page only at a port a process of yours listens on, unless you set the URL', async () => {
     const home = await mkdtemp(path.join(tmpdir(), 'bulbboard-cli-'));
     try {
+      const data = path.join(home, 'bb');
+      await mkdir(data, { recursive: true });
+      await writeFile(path.join(data, 'token'), 't0k\n');
+      // The two files `bulbboard` writes are folders here, so a server it would start and a page it would open
+      // both stop with the reason, and nothing runs in the background or comes up on the screen.
+      await mkdir(path.join(data, 'background-server.log'));
+      await mkdir(path.join(data, 'open.html'));
+      // No swiftc on PATH: no app is built, the page path is the one under test.
+      const base = { BULBBOARD_URL: '', HOME: home, BULBBOARD_HOME: data, PATH: path.join(home, 'no-tools') };
       const free = NOTHING_LISTENS;
-      const refused = await cli(['open'], { BULBBOARD_URL: '', BULBBOARD_PORT: String(free), BULBBOARD_HOME: home });
-      assert.equal(refused.code, 1);
-      assert.equal(refused.stderr.trim(), `Nothing of yours listens on 127.0.0.1:${free} (is Bulbboard running?), so the token was not sent there.`);
-      assert.deepEqual(await readdir(home), [], 'no redirect page was written');
+      const refused = await cli(['open'], { ...base, BULBBOARD_PORT: String(free) });
+      assert.equal(refused.code, 1, refused.stdout + refused.stderr);
+      assert.match(refused.stdout, /Could not write the server's log in /, 'nothing of yours answers: it would start its own server, and sends the token nowhere');
+      assert.doesNotMatch(refused.stdout, /Could not open the page|Opened the page/, 'the page was not opened');
+      assert.ok(!(refused.stdout + refused.stderr).includes('t0k'));
 
-      // The fake server listens as you, so the check passes; the folder that cannot be made stops it before open runs.
-      const ours = await cli(['open'], { BULBBOARD_URL: '', BULBBOARD_PORT: new URL(fake.url).port, BULBBOARD_HOME: '/dev/null/bulbboard' });
-      assert.match(ours.stderr, /^Could not open the page: Could not write \/dev\/null\/bulbboard\/open\.html/);
+      // The fake server listens as you and takes the token, so the page opens through openPage, which stops at open.html.
+      fake.script = [[session({})]];
+      const ours = await cli(['open'], { ...base, BULBBOARD_PORT: new URL(fake.url).port });
+      assert.equal(ours.code, 1, ours.stdout + ours.stderr);
+      assert.match(ours.stdout, /^Could not open the page: Could not write .*\/bb\/open\.html/m);
+      assert.ok(!(ours.stdout + ours.stderr).includes('t0k'));
     } finally {
       await rm(home, { recursive: true, force: true });
     }

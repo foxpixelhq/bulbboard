@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import type { Room } from './capacity.ts';
 import type { CapacityView } from './control.ts';
+import type { MacAppView } from './macApp.ts';
 import { type AgentsResult, STARTUP_DIALOG, type Session, dialogOpen } from './parsers/agents.ts';
 import type { GitStatus } from './parsers/git.ts';
 import type { McpListResult, McpServer } from './parsers/mcp.ts';
@@ -605,6 +606,8 @@ export interface DashboardState {
   warnings: string[];
   /** The running version, a newer one on origin, and an update in progress (src/updates.ts). */
   updates: UpdateView | null;
+  /** The Mac app (src/macApp.ts): installed, and why this Mac cannot build it; the setup guide in a browser says how to get it. Null off macOS. */
+  macApp: MacAppView | null;
   /** Health's tile for the law-research step: why it is off, or that its sandbox is checked now (src/healthTile.ts); null when there is nothing to say. */
   lawResearch: HealthTile | null;
   /** Health's tile when a session tried a person-only route as the page (src/personOnly.ts); null when none did lately. */
@@ -673,6 +676,7 @@ export interface StateInputs {
   leftovers?: LeftoversView | null;
   operator: string;
   updates?: UpdateView | null;
+  macApp?: MacAppView | null;
   lawResearch?: HealthTile | null;
   personOnly?: HealthTile | null;
   configChange?: HealthTile | null;
@@ -900,6 +904,7 @@ export function buildState(inputs: StateInputs): DashboardState {
     cleanup,
     leftovers: inputs.leftovers ?? null,
     updates: inputs.updates ?? null,
+    macApp: inputs.macApp ?? null,
     lawResearch: inputs.lawResearch ?? null,
     personOnly: inputs.personOnly ?? null,
     configChange: inputs.configChange ?? null,

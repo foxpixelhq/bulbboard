@@ -4,7 +4,10 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scratch } from './helpers.ts';
 
 const CLI = fileURLToPath(new URL('../bin/bulbboard.mjs', import.meta.url));
 export const readFixture = (name: string) => readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -213,13 +216,37 @@ export function resetFake(): void {
   posted.length = 0;
 }
 
+/** The home of the CLI tests, made once per file: what `bulbboard open` builds or writes lands there, never in yours. */
+let testHome: string | null = null;
+
+/**
+ * The environment the CLI runs with: the fake server, and a HOME and a data folder of the tests' own unless a
+ * test names others, and no Xcode tools. A HOME or data folder in the real home is refused before anything runs: a command that
+ * writes under homedir() (open builds ~/Applications/Bulbboard.app) would act on the machine of the person running the tests.
+ */
+export function cliEnv(env: Record<string, string> = {}): Record<string, string> {
+  const home = (testHome ??= scratch(null, 'cli-home'));
+  // A developer folder without the tools: macOS's swiftc stand-in then counts as no compiler (src/macApp.ts toolsProblem),
+  // so no CLI test builds or opens the Mac app.
+  const merged: Record<string, string> = { PATH: process.env.PATH ?? '', BULBBOARD_URL: fake.url, BULBBOARD_TOKEN: 't0k', BULBBOARD_POLL_SECONDS: '0', HOME: home, DEVELOPER_DIR: path.join(home, 'no-developer-tools'), ...env };
+  merged.BULBBOARD_HOME ??= path.join(merged.HOME!, '.config', 'bulbboard');
+  const real = path.resolve(homedir());
+  for (const name of ['HOME', 'BULBBOARD_HOME'] as const) {
+    const dir = path.resolve(merged[name] || real);
+    if (dir === real || dir.startsWith(`${real}${path.sep}`)) throw new Error(`A CLI test may not run with ${name} in the real home (${dir}): give it a scratch folder.`);
+  }
+  return merged;
+}
+
 /** Runs the CLI; one that has not exited after 30 s is stopped and fails the test, instead of holding the run. */
 export function cli(args: string[], env: Record<string, string> = {}, cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    // A real home is refused as a rejection, before anything runs.
+    const full = cliEnv(env);
     execFile(
       process.execPath,
       [CLI, ...args],
-      { cwd, timeout: 30_000, env: { PATH: process.env.PATH ?? '', BULBBOARD_URL: fake.url, BULBBOARD_TOKEN: 't0k', BULBBOARD_POLL_SECONDS: '0', ...env } },
+      { cwd, timeout: 30_000, env: full },
       (err, stdout, stderr) => {
         if (err?.killed) return reject(new Error(`bulbboard ${args.join(' ')} did not exit within 30 s; it printed: ${stdout}${stderr}`.trim()));
         resolve({ code: err ? Number(err.code) : 0, stdout, stderr });
