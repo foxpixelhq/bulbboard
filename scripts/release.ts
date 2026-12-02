@@ -1,5 +1,6 @@
-// A release in two steps, each on a clean main with a CHANGELOG.md section for the version and every released
-// section as its tag has it (origin's tags fetched first). docs/release.md has the whole flow.
+// A release in two steps, each on a clean main (or a clean worktree exactly at origin's main, as a worker has) with a
+// CHANGELOG.md section for the version and every released section as its tag has it (origin's tags fetched first).
+// docs/release.md has the whole flow.
 //
 //   npm run release -- X.Y.Z         sets the version and commits it on a new branch release-X.Y.Z, for a pull
 //                                    request: main takes no direct push. No tag.
@@ -203,12 +204,15 @@ async function releaseSteps({ root, version, run, today, tag: tagging = false }:
   const git = (...args: string[]) => run('git', args, { cwd: root, timeoutMs: 30_000 });
   const exists = async (ref: string) => (await git('rev-parse', '--quiet', '--verify', ref)).code === 0;
 
+  // On main, as always; anywhere else (a worker's worktree, whose main is the main checkout's) only at the commit
+  // origin's main is at, checked once it is fetched below, so the release branch holds nothing but the release.
   const branch = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
-  if (branch.code !== 0 || branch.stdout.trim() !== 'main') {
-    return fail(`Releases are made on main; this clone is on ${branch.code === 0 ? branch.stdout.trim() : 'a detached HEAD'}.`);
-  }
+  const onBranch = branch.code === 0 ? branch.stdout.trim() : null;
+  const onMain = onBranch === 'main';
+  const here = onMain ? 'main' : `This checkout (${onBranch ?? 'a detached HEAD'})`;
+  const start = (await git('rev-parse', 'HEAD')).stdout.trim();
   const status = await git('status', '--porcelain', '--untracked-files=no');
-  if (status.code !== 0 || status.stdout.trim() !== '') return fail('main has uncommitted changes. Commit or stash them first.');
+  if (status.code !== 0 || status.stdout.trim() !== '') return fail(`${here} has uncommitted changes. Commit or stash them first.`);
   if (await exists(`refs/tags/${tag}`)) return fail(`The tag ${tag} already exists.`);
   if (!tagging && (await exists(`refs/heads/${releaseBranch}`))) {
     return fail(`The branch ${releaseBranch} already exists. Once its pull request is merged, tag it: npm run release -- ${version} --tag`);
@@ -227,15 +231,26 @@ async function releaseSteps({ root, version, run, today, tag: tagging = false }:
   if (changelog === null) return fail('There is no CHANGELOG.md.');
   const warning = (await fetchOriginTags(root, run)) ?? undefined;
   if (await exists(`${ORIGIN_TAGS}/${tag}`)) return fail(`origin has the tag ${tag} already: that version is released. A fix is a new version.`, warning);
+  if (!onMain && !tagging) {
+    const originMain = warning ? null : (await git('rev-parse', '--quiet', '--verify', 'refs/remotes/origin/main^{commit}')).stdout.trim() || null;
+    if (originMain === null) {
+      return fail(`${here} is not main, so the release is prepared from the commit origin's main is at, and origin's main could not be fetched.${warning ? ` ${warning}` : ''}`, warning);
+    }
+    if (start !== originMain) {
+      return fail(
+        `${here} is at ${start.slice(0, 7)} and origin's main at ${originMain.slice(0, 7)}. Off main, a release is prepared only from origin's main, so its branch holds nothing but the release: git switch --detach origin/main (or a new worktree of it), then run it again.`,
+      );
+    }
+  }
   if (tagging) {
     // The tag goes on the merged release commit, exactly where origin's main is: what clones update to.
     if (warning || !(await exists('refs/remotes/origin/main'))) {
       return fail(`${tag} goes on the commit origin's main is at, and origin's main could not be fetched.${warning ? ` ${warning}` : ''}`, warning);
     }
-    const head = (await git('rev-parse', 'HEAD')).stdout.trim();
     const originMain = (await git('rev-parse', 'refs/remotes/origin/main')).stdout.trim();
-    if (head !== originMain) {
-      return fail(`main is at ${head.slice(0, 7)} and origin's main at ${originMain.slice(0, 7)}. Merge the release pull request, git pull --ff-only, and tag again.`);
+    if (start !== originMain) {
+      const catchUp = onMain ? 'git pull --ff-only' : 'git switch --detach origin/main';
+      return fail(`${here} is at ${start.slice(0, 7)} and origin's main at ${originMain.slice(0, 7)}. Merge the release pull request, ${catchUp}, and tag again.`);
     }
     if (current !== version) return fail(`package.json says ${current}, not ${version}: the release pull request (npm run release -- ${version}) is not merged into main yet.`);
   }
@@ -325,7 +340,8 @@ async function releaseSteps({ root, version, run, today, tag: tagging = false }:
   const counts = recordCounts(version, tree, { baseline: path.join(root, 'test', 'test-counts.json'), lastRun: path.join(root, '.cache', 'test-counts.json') });
   if (counts.written) files.push('test/test-counts.json');
   if (!files.length) {
-    await git('switch', '--quiet', 'main');
+    // Back where it started: in a worktree main is the main checkout's and cannot be switched to.
+    await (onBranch ? git('switch', '--quiet', onBranch) : git('switch', '--quiet', '--detach', start));
     await git('branch', '--quiet', '-D', releaseBranch);
     return fail(`package.json and CHANGELOG.md already say ${version}: there is no release commit to make. Once that is on origin's main, tag it: npm run release -- ${version} --tag`, warning);
   }
@@ -340,7 +356,7 @@ async function releaseSteps({ root, version, run, today, tag: tagging = false }:
       `Committed ${subject} (${files.join(', ')}) on the new branch ${releaseBranch}. Nothing was pushed and no tag was made. To publish it, in this order:`,
       '  1. the local release gate in docs/release.md, on this commit (if it fails, undo this release as it says there)',
       `  2. git push -u origin ${releaseBranch}, and a pull request of it into main (main takes no direct push)`,
-      `  3. once it is merged: git switch main && git pull --ff-only, then npm run release -- ${version} --tag`,
+      `  3. once it is merged: ${onMain ? 'git switch main && git pull --ff-only' : 'git fetch origin main && git switch --detach origin/main'}, then npm run release -- ${version} --tag`,
     ].join('\n'),
     ...(warning || counts.note ? { warning: [warning, counts.note].filter(Boolean).join(' ') } : {}),
   };

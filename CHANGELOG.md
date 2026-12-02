@@ -42,6 +42,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   local one, which is often behind once work is merged on GitHub. It fetches as the update check does (no
   password prompt, no program from the repo's git config, never over `git://`, `http://` or `ftp://`), and a
   fetch that fails merges nothing.
+- `npm run release` prepares the release branch in a worker's worktree too, when it is clean and exactly at
+  origin's `main`; before, it ran only on `main` in the main checkout.
 - Two commands install Bulbboard: `brew install foxpixelhq/tap/bulbboard`, then `bulbboard`. `bulbboard` alone (and
   `bulbboard open`) asks nothing: on a Mac it builds the Bulbboard app when it is missing or was built from an older
   source (one line, "Building the Bulbboard app, about 20 s…", or "Updating…"), opens it, and only brings it to the
@@ -53,6 +55,13 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Fixed
 
+- A Homebrew install offers a new version only once Homebrew has it: it reads the version from the tap's formula
+  on GitHub, not from npm, which gets a release some minutes earlier. Its Update runs `brew update` before
+  `brew upgrade`, so brew sees the new formula, and an update that did not work says why in brew's own words
+  ("Homebrew does not have 1.0.4 yet") and what to do.
+- The release job waits up to 15 minutes for npm to show a published version, instead of 2.5, and says plainly
+  when npm staged it for approval on npmjs.com. The tap's formula test waits for the server instead of a fixed
+  3 seconds.
 - A git config key such as `push.followTags` named in a `perl` or `python3` argument no longer counts as a
   `git push` and asks you; `perl -e 'system("git push")'` still asks.
 - Whether the Mac app can be built is told by `xcode-select -p` and the files it names, never by running macOS's

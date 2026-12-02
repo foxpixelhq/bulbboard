@@ -691,6 +691,7 @@ export function demoMachine(now: number): DemoMachine {
       root: `${CODE}/bulbboard`,
       install: { kind: 'clone', prefix: null },
       source: 'origin',
+      asks: 'origin',
       refusal: null,
       updated: null,
       restartPending: null,

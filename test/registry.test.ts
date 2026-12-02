@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { readFileSync } from 'node:fs';
-import { REGISTRY_URL, httpsGetText, judgeManifest, manifestFrom, parseManifest } from '../src/registry.ts';
+import { REGISTRY_URL, TAP_FORMULA_URL, httpsGetText, judgeManifest, manifestFrom, parseFormula, parseManifest } from '../src/registry.ts';
 import { hasSecurityGroup, parseChangelog } from '../src/updates.ts';
 
 const manifest = (over: Record<string, unknown> = {}) =>
@@ -78,6 +78,26 @@ describe('the registry manifest', () => {
 // The failure table of bulbboard.lastSecurityFix: the newest version that fixed something under Security, written
 // by npm run release. Running 1.2.0, latest 1.3.0. Only a plain X.Y.Z that is not above latest is kept; kept or not,
 // it never changes which version is offered, and what the page says is the fixed word Security, never this text.
+describe("the tap's formula: the version a Homebrew install can get", () => {
+  const url = (v: string) => `  url "https://github.com/foxpixelhq/bulbboard/releases/download/v${v}/bulbboard-${v}.tgz"`;
+  const rb = (...lines: string[]) => ['class Bulbboard < Formula', '  desc "x"', ...lines, '  livecheck do', '    url :stable', '  end', 'end', ''].join('\n');
+  it('reads the version of its url, or of a version line, and refuses anything else with the reason', () => {
+    for (const [what, text, want] of [
+      ['the url scripts/formula.rb.tmpl writes', rb(url('1.0.4'), '  sha256 "ab"'), { ok: true, version: '1.0.4' }],
+      ['a version line before the url', rb('  version "1.0.5"', url('1.0.4')), { ok: true, version: '1.0.5' }],
+      ['not a formula (a 404 page of GitHub)', '404: Not Found', /not the bulbboard formula/],
+      ['another formula', rb(url('1.0.4')).replace('Bulbboard', 'Other'), /not the bulbboard formula/],
+      ['no url and no version', rb('  sha256 "ab"'), /without a version Bulbboard can read/],
+      ['a pre-release', rb(url('1.0.5-rc.1')), /bulbboard "1\.0\.5-rc\.1", which is not a plain X\.Y\.Z/],
+      ['a version line with control characters, kept short and on one line', rb(`  version "1.0\u001b[31m${'9'.repeat(80)}"`), /^Homebrew's tap has bulbboard "1\.0 \[31m9{32}", which is not a plain/],
+    ] as const) {
+      const got = parseFormula(text);
+      if ('version' in want) assert.deepEqual(got, want, what);
+      else assert.match(got.ok ? 'ok' : got.reason, want, what);
+    }
+  });
+});
+
 describe('the registry manifest: lastSecurityFix', () => {
   const withFix = (value: unknown) => manifest({ bulbboard: { claudeCode: '2.1.330', lastSecurityFix: value } });
   const read = (value: unknown) => {
@@ -212,12 +232,32 @@ describe('the request to the registry', () => {
     assert.equal(REGISTRY_URL, 'https://registry.npmjs.org/bulbboard/latest');
   });
 
-  it('goes only to that host over https, with no credentials in the address', async () => {
-    for (const url of ['http://registry.npmjs.org/bulbboard/latest', 'https://registry.npmjs.org.evil.test/bulbboard/latest', 'https://user:pw@registry.npmjs.org/bulbboard/latest', 'file:///etc/passwd', 'nonsense']) {
+  it("goes only to that host and the tap's formula over https, with no credentials in the address", async () => {
+    const tap = TAP_FORMULA_URL;
+    assert.equal(tap, 'https://raw.githubusercontent.com/foxpixelhq/homebrew-tap/main/Formula/bulbboard.rb');
+    for (const url of [
+      'http://registry.npmjs.org/bulbboard/latest',
+      'https://registry.npmjs.org.evil.test/bulbboard/latest',
+      'https://user:pw@registry.npmjs.org/bulbboard/latest',
+      'file:///etc/passwd',
+      'nonsense',
+      // Of GitHub's raw host, the tap's formula only: no other file, repo or branch, no other scheme or port.
+      tap.replace('bulbboard.rb', 'other.rb'),
+      tap.replace('/main/', '/evil/'),
+      tap.replace('foxpixelhq', 'someone-else'),
+      tap.replace('https:', 'http:'),
+      tap.replace('githubusercontent.com', 'githubusercontent.com:8443'),
+      tap.replace('https://', 'https://user:pw@'),
+      `${tap}?x=1`,
+    ]) {
       const fake = fakeGet({});
       await assert.rejects(httpsGetText(url, { timeoutMs: 1000, maxBytes: 1000, get: fake.get }), /refus|not a URL/, url);
       assert.equal(fake.seen.length, 0, `${url} is never requested`);
     }
+    const fake = fakeGet({ chunks: ['class Bulbboard < Formula'] });
+    assert.deepEqual(await httpsGetText(tap, { timeoutMs: 1000, maxBytes: 1000, get: fake.get }), { status: 200, body: 'class Bulbboard < Formula' });
+    assert.deepEqual(Object.keys(fake.seen[0]!.options.headers as object), ['accept'], 'the same request: nothing that names you');
+    assert.equal(fake.seen[0]!.options.agent, false);
   });
 
   it('hands a redirect back as a status instead of following it', async () => {

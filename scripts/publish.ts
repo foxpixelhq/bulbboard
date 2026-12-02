@@ -386,8 +386,21 @@ export interface NpmOptions {
   run?: Exec;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
-  /** How often to ask the registry for the published version before giving up. */
+  /** How often to ask the registry for the published version before giving up: 31 asks 30 s apart are 15 minutes. */
   tries?: number;
+  /** The wait between two asks. */
+  pollMs?: number;
+}
+
+/** Where a maintainer approves a staged version: npm's own words for it (docs.npmjs.com/staged-publishing). */
+const APPROVE = 'approve it on npmjs.com (your account, Staged Packages, Approve) or with npm stage approve <stage-id>, which asks for 2FA';
+
+/**
+ * Whether npm publish's own output says the version was staged for approval rather than published. npm does not
+ * document a fixed line for it, so this reads its words: "stage"/"staged" together with "approv" or "npm stage".
+ */
+export function stagedForApproval(output: string): boolean {
+  return /\bstag(?:e|ed|ing)\b/i.test(output) && /approv|npm stage\b/i.test(output);
 }
 
 /**
@@ -408,8 +421,15 @@ export async function publishToNpm(o: NpmOptions): Promise<'published' | 'done'>
   if (before === 'mismatch') throw new Error(`${spec} is on npm with another integrity than this tarball (${o.artifact.integrity}). A published version is never replaced: a fix is a new version.`);
   const published = await run('npm', ['publish', o.artifact.tarball, '--provenance', '--access', 'public', '--ignore-scripts'], { timeoutMs: 600_000 });
   if (published.code !== 0) throw new Error(`npm publish failed: ${said(published)}`);
-  // The registry can take a moment to show a new version.
-  const tries = o.tries ?? 10;
+  const output = `${published.stdout}\n${published.stderr}`.trim();
+  if (output) log(`npm publish said: ${said(published)}`);
+  const rerun = 'Then re-run this job: it finds the version on npm with this tarball and publishes nothing twice.';
+  if (stagedForApproval(output)) {
+    throw new Error(`npm staged ${spec} for approval instead of publishing it: nobody can install it until a maintainer ${APPROVE}. ${rerun}`);
+  }
+  // The registry takes minutes to show a new version: 1.0.3 and 1.0.4 showed 2 to 3 minutes after a wait of 2.5 gave up.
+  const tries = o.tries ?? 31;
+  const pollMs = o.pollMs ?? 30_000;
   for (let i = 1; i <= tries; i++) {
     const after = npmDecision(o.artifact.integrity, await registryIntegrity(o.version, run));
     if (after === 'done') {
@@ -417,10 +437,18 @@ export async function publishToNpm(o: NpmOptions): Promise<'published' | 'done'>
       return 'published';
     }
     if (after === 'mismatch') throw new Error(`npm publish of ${spec} went through, and npm's dist.integrity is not this tarball's (${o.artifact.integrity})`);
-    if (i < tries) await sleep(15_000);
+    if (i < tries) {
+      if (i % 4 === 0) log(`npm does not show ${spec} yet, ${minutes(i * pollMs)} after the publish; waiting up to ${minutes((tries - 1) * pollMs)}`);
+      await sleep(pollMs);
+    }
   }
-  throw new Error(`npm publish of ${spec} went through, and npm still did not show the version after ${tries} tries`);
+  throw new Error(
+    `npm publish of ${spec} went through, and npm still did not show the version after ${minutes((tries - 1) * pollMs)} (${tries} asks). ` +
+      `If npmjs.com lists it under Staged Packages, it waits for approval: ${APPROVE}. Otherwise the registry is slow: wait, check npm view ${spec}. ${rerun}`,
+  );
 }
+
+const minutes = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60_000)} minute${Math.round(ms / 60_000) === 1 ? '' : 's'}`);
 
 // Run as a step of the release job. The same test as import.meta.main.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {

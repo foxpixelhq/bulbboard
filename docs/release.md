@@ -7,20 +7,23 @@ installs learn about a release.
 
 ## The steps
 
-1. `npm run release -- X.Y.Z` on a clean `main` (scripts/release.ts). It turns `## [Unreleased]` of CHANGELOG.md into
+1. `npm run release -- X.Y.Z` on a clean `main`, or in a clean worktree at origin's `main` (a worker's: `git switch
+   --detach origin/main` there first if it moved) (scripts/release.ts). It turns `## [Unreleased]` of CHANGELOG.md into
    `## [X.Y.Z] - <today>`, sets the version in `package.json` and `package-lock.json`, and commits
    `[Release] Bulbboard X.Y.Z` (signed off) on a new branch `release-X.Y.Z`. No tag, no push.
 2. The [local release gate](updates.md#the-local-release-gate) passes on that commit.
 3. `git push -u origin release-X.Y.Z` and a pull request of it into `main`: the ruleset of `main` takes no direct
    push. Its CI gate and the Package checks (both legs, with `npm publish --dry-run`, and release-dry-run) run on it.
    Merge it.
-4. `git switch main && git pull --ff-only`, then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
-   on the merge commit, and refuses unless `main` is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
+4. `git switch main && git pull --ff-only` (in a worktree: `git fetch origin main && git switch --detach origin/main`),
+   then `npm run release -- X.Y.Z --tag`. It makes the annotated tag `vX.Y.Z`
+   on the merge commit, and refuses unless the checkout is exactly where origin's `main` is, `package.json` says `X.Y.Z`,
    CHANGELOG.md has its section, and neither the clone nor origin has the tag.
 5. `git push origin vX.Y.Z`. Only an admin can (the ruleset "release tags", below). From this moment clones update
    to it, and the tag starts `.github/workflows/package.yml` and CI's full run (`ci.yml`) at once.
 6. The tap, by hand, once npm has the version: copy `bulbboard.rb` of the `bulbboard-release` artifact (or of
-   `npm run package` on the tag) to `foxpixelhq/homebrew-tap/Formula/bulbboard.rb`, then
+   `npm run package` on the tag) to `foxpixelhq/homebrew-tap/Formula/bulbboard.rb`: scripts/formula.rb.tmpl is the
+   tap's formula, test block included, so the diff is only `url` and `sha256`. Then
    `brew audit --strict --online`, `brew install --build-from-source foxpixelhq/tap/bulbboard && brew test bulbboard`,
    and a pull request of it.
 
@@ -58,8 +61,13 @@ A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or m
   3. `github-release`: `gh release create vX.Y.Z <tgz> <tgz>.sha256 --verify-tag` with the version's CHANGELOG.md
      section as notes. `--verify-tag`: the Release is made for the pushed tag, never for a new one.
   4. `npm`, last: `npm publish <tgz> --provenance --access public --ignore-scripts`, then
-     `npm view bulbboard@X.Y.Z dist.integrity` must be the tarball's. npm's `latest` is what tells every Homebrew
-     and npm install that there is an update (src/registry.ts), so it goes last of what CI publishes.
+     `npm view bulbboard@X.Y.Z dist.integrity` must be the tarball's. The registry takes minutes to show a new version
+     (1.0.3 and 1.0.4 showed 2 to 3 minutes after a wait of 2.5 minutes gave up), so the job asks every 30 seconds for up
+     to 15 minutes, and prints what `npm publish` said. When npm says it staged the version for approval, or the wait
+     ends without it, the job says so: a staged version is public only once a maintainer approves it on npmjs.com
+     (the account's Staged Packages, Approve; or `npm stage approve <stage-id>`, with 2FA). Then **Re-run failed
+     jobs**: the version is on npm with this tarball, and nothing is published twice. npm's `latest` is what tells
+     every npm install that there is an update (src/registry.ts), so it goes last of what CI publishes.
 
 The job installs nothing (no `npm ci`, no cache): scripts/publish.ts uses Node's own modules only, so no dependency
 runs next to the publish token. It alone has `contents: write` (the Release) and `id-token: write` (npm's OIDC
@@ -78,9 +86,10 @@ counts as made, and a version npm already has with the same `dist.integrity` cou
 tarball, either one fails the job and nothing is changed: a published version is never replaced, a fix is a new
 version. So a run that failed halfway (npm down, a slow CI) is fixed by **Re-run failed jobs**.
 
-**The window before the tap.** Between step 4 of the job and step 6 above, npm says there is a new version while
-the tap still has the old formula: a Homebrew install shows the update, and `brew upgrade` finds nothing newer
-until the tap's pull request is merged.
+**The window before the tap.** Between step 4 of the job and step 6 above, npm has the new version while the tap
+still has the old formula. A Homebrew install reads the tap's formula, not npm's `latest`, so it offers the version
+only once the tap's pull request is merged, and its Update runs `brew update` before `brew upgrade`, so brew sees
+that formula at once ([updates.md](updates.md#homebrew-and-npm-installs)).
 
 ## How npm trusts it
 
