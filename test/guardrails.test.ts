@@ -245,6 +245,14 @@ describe('a guardrail from the orchestrator', () => {
         assert.match(block!, /Money helpers \(after: [^)]*\) \[added by the orchestrator\]\n/);
         assert.match(block!, /approved by Ada on the Bulbboard page, or added by the orchestrator where a rule says so\./);
       }
+      if (c.input.chat && c.inBlock) {
+        // Approved by her words in the chat: the worker's block says so, never that she approved it on the page.
+        assert.match(block!, /approved by Ada in the chat\. Follow them in this repo/);
+        assert.doesNotMatch(block!, /Bulbboard page/);
+        // With one she approved on the page beside it, the block names both.
+        await guardrails.add(repoGuardrail('Round totals only after the sum'));
+        assert.match(repoGuardrailsBlock(guardrails.list(), 'payments-api', 'Ada')!, /approved by Ada on the Bulbboard page or in the chat\. Follow them/);
+      }
       assert.equal(files.get(MD)!.includes('Money helpers'), c.inGlobalFile);
       assert.equal(guardrails.proposed().some((l) => l.id === added.id), !c.active, 'waits on the page when not active');
     });

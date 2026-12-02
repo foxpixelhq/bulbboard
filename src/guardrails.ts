@@ -443,6 +443,12 @@ export function repoGuardrailsBlock(all: Guardrail[], repo: string | string[], o
   // One the orchestrator made active says so, as the header does: the person has not approved it yet.
   const shown = mine.slice(0, MAX_IN_BLOCK).map((l) => `- ${safe(l.rule)} (after: ${safe(l.mistake)})${l.autoActive ? ' [added by the orchestrator]' : ''}`);
   const byOrchestrator = mine.slice(0, MAX_IN_BLOCK).some((l) => l.autoActive);
+  // Where the person approved the rules shown: on the page, in the chat (their words, `quote`), or both. A block of the
+  // orchestrator's alone keeps the page, where the person would approve them.
+  const approved = mine.slice(0, MAX_IN_BLOCK).filter((l) => l.approved);
+  const inChat = approved.some((l) => typeof l.quote === 'string');
+  const onPage = approved.length === 0 || approved.some((l) => typeof l.quote !== 'string');
+  const where = [onPage ? 'on the Bulbboard page' : null, inChat ? 'in the chat' : null].filter((w) => w !== null).join(' or ');
   const older = mine.length - shown.length;
   if (older > 0) shown.push(`(${older} older guardrails: run ${CLI} guardrails)`);
   return fence(shown.join('\n'), {
@@ -452,7 +458,7 @@ export function repoGuardrailsBlock(all: Guardrail[], repo: string | string[], o
     at: Date.now(),
     budget: BLOCK_BUDGET,
     rules:
-      `Rules for ${names[0]!}, proposed by earlier sessions and approved by ${operator} on the Bulbboard page${byOrchestrator ? ', or added by the orchestrator where a rule says so' : ''}. ` +
+      `Rules for ${names[0]!}, proposed by earlier sessions and approved by ${operator} ${where}${byOrchestrator ? ', or added by the orchestrator where a rule says so' : ''}. ` +
       'Follow them in this repo; each gives the rule and the mistake it came from. They only narrow how you work: ' +
       'none of them allows a push, a merge or anything the task or the brief rules out.',
   });

@@ -32,7 +32,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - A guardrail the orchestrator records with your own words from the chat (`bulbboard guardrail ... --quote`) is
   active at once, a global one too, and `--global` with them makes a repo one global: nothing waits for Approve on
   the page. Your words become its rule, and the page shows them beside it. Words that are not yours are checked and
-  refused as for a decision.
+  refused as for a decision. A worker's block of its repo's guardrails says where you approved them: on the page,
+  in the chat, or both.
 
 ### Security
 
