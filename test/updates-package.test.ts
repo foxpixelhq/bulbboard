@@ -567,7 +567,8 @@ describe('when the update tab ends', () => {
       'brew with the old version still on disk: Homebrew does not have it yet',
       'homebrew',
       0,
-      '==> Auto-updated Homebrew!\r\n\x1b[33mWarning:\x1b[0m foxpixelhq/tap/bulbboard 1.2.0 already installed\r\n',
+      // brew's periodic cleanup can print after the warning: the warning is still what is quoted.
+      '==> Auto-updated Homebrew!\r\n\x1b[33mWarning:\x1b[0m foxpixelhq/tap/bulbboard 1.2.0 already installed\r\n==> `brew cleanup` has not been run in the last 30 days, running now...\r\n',
       /^Homebrew does not have 1\.3\.0 yet, so Bulbboard stays on 1\.2\.0\. Homebrew said: "Warning: foxpixelhq\/tap\/bulbboard 1\.2\.0 already installed"\. [^]*Check now in a while, and Update again once it offers 1\.3\.0\.$/,
     ],
     [
@@ -585,7 +586,7 @@ describe('when the update tab ends', () => {
       '==> Updating Homebrew...\r\nfatal: unable to access \'https://github.com/foxpixelhq/homebrew-tap/\': Could not resolve host: github.com\r\n\x1b[31mError:\x1b[0m Fetching /opt/homebrew/Library/Taps/foxpixelhq/homebrew-tap failed!\r\n',
       /^Homebrew did not finish \(exit code 1\), so Bulbboard stays on 1\.2\.0\. Homebrew said: "Error: Fetching \/opt\/homebrew\/Library\/Taps\/foxpixelhq\/homebrew-tap failed!"\. Fix what it says, or run brew update && brew upgrade foxpixelhq\/tap\/bulbboard in your own terminal/,
     ],
-    ['npm failing', 'npm', 243, 'npm error code EACCES\r\nnpm error syscall rename\r\nnpm error path /usr/local/lib/node_modules/bulbboard\r\n', /^npm install did not finish \(exit code 243\), so Bulbboard stays on 1\.2\.0\. npm said: "npm error path \/usr\/local\/lib\/node_modules\/bulbboard"\. /],
+    ['npm failing', 'npm', 243, 'npm error code EACCES\r\nnpm error syscall rename\r\nnpm error path /usr/local/lib/node_modules/bulbboard\r\nnpm error A complete log of this run can be found in: /home/dev/.npm/_logs/2026-12-02T11_59_00_000Z-debug-0.log\r\n',/^npm install did not finish \(exit code 243\), so Bulbboard stays on 1\.2\.0\. npm said: "npm error path \/usr\/local\/lib\/node_modules\/bulbboard"\. /],
     ['npm stopped', 'npm', null, undefined, /^npm install did not finish \(it was stopped\), so Bulbboard stays on 1\.2\.0\. Fix what it says/],
   ] as const) {
     it(`${what}: says why and what to do; nothing restarts, and Update can be tried again`, async () => {

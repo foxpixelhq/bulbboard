@@ -360,7 +360,8 @@ describe('npm run package: formula and publish steps', () => {
 
   it('starts its test server with BULBBOARD_PORT: there is no --port', () => {
     const rb = renderFormula(template, values);
-    assert.match(rb, /BULBBOARD_PORT/);
+    // The setting itself, not the comment that names it.
+    assert.match(rb, /^ {4}ENV\["BULBBOARD_PORT"\] = port\.to_s$/m);
     assert.doesNotMatch(rb, /--port/);
   });
 

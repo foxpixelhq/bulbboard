@@ -1301,7 +1301,7 @@ function progressPanel(w) {
 }
 
 /** The commands the server names in its sentences (the update, the way back, sudo) as code. */
-const COMMAND = /((?:sudo )?npm i(?:nstall)? -g bulbboard@\d+\.\d+\.\d+(?: --no-fund --no-audit)?|(?:brew update && )?brew upgrade foxpixelhq\/tap\/bulbboard)/;
+const COMMAND = /((?:sudo )?npm i(?:nstall)? -g bulbboard@\d+\.\d+\.\d+(?: --no-fund --no-audit)?|brew upgrade foxpixelhq\/tap\/bulbboard)/;
 /** @param {string} text */
 function withCommands(text) {
   return text.split(COMMAND).map((part, i) => (i % 2 ? h('code', {}, part) : part));

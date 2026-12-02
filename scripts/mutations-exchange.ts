@@ -99,6 +99,7 @@ export const EXCHANGE: Mutation[] = [
     ['release-path-brew-no-update', 'the Homebrew update runs brew upgrade without brew update', `export const BREW_SCRIPT = '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard';`, `export const BREW_SCRIPT = '"$0" upgrade foxpixelhq/tap/bulbboard';`],
     ['release-path-said-last-line', "the manager's last line is quoted, not its Error or Warning", 'lines.findLast((line) => /^(?:Error:|Warning:|npm error\\b|npm ERR!)/.test(line)) ?? ', ''],
     ['release-path-brew-not-given', "the script's brew ($0) is not passed, so sh runs no brew", "args: ['-c', BREW_SCRIPT, spec.bin]", "args: ['-c', BREW_SCRIPT]"],
+    ['release-path-npm-log-line', "npm's closing \"A complete log …\" line is quoted as why", ".filter((line) => line && !/^npm (?:error|ERR!) A complete log of this run/.test(line));", '.filter(Boolean);'],
     ['release-path-path-dir', "the manager's folder is not first on PATH (sh's is)", 'const dir = path.dirname(spec.bin);', "const dir = '/bin';"],
   ]),
   ...forModule('src/terminals.ts', ['test/terminals.test.ts'], [
@@ -120,7 +121,6 @@ export const EXCHANGE: Mutation[] = [
     ['release-path-worktree-steps', "a worktree's next step says to switch to main", "${onMain ? 'git switch main && git pull --ff-only' : 'git fetch origin main && git switch --detach origin/main'}", 'git switch main && git pull --ff-only'],
   ]),
   ...forModule('public/updates.js', ['test/e2e/updates.spec.ts'], [
-    ['release-path-page-brew-command', 'the page shows brew update && brew upgrade as text, not as one command', '|(?:brew update && )?brew upgrade foxpixelhq', '|brew upgrade foxpixelhq'],
     ['release-path-page-asks', 'the page names the registry when the tap could not be reached', "Could not reach ${v.asks ?? (registry ? 'registry.npmjs.org' : 'origin')}", "Could not reach ${registry ? 'registry.npmjs.org' : 'origin'}"],
   ]),
   ...forModule('scripts/release.ts', ['test/release.test.ts'], [

@@ -38,7 +38,8 @@ export function updateCommand(spec: { manager: 'brew' | 'npm'; version: string; 
 
 /**
  * The line of brew's or npm's own output that says why an update did not happen: the last one that starts with
- * `Error:` or `Warning:` (brew), `npm error` or `npm ERR!` (npm), else the last line with text. Terminal escapes
+ * `Error:` or `Warning:` (brew), `npm error` or `npm ERR!` (npm), else the last line with text. npm's closing
+ * "A complete log of this run can be found in: …" says nothing about why, so it is not one of them. Terminal escapes
  * and control characters are gone, and it is short: it is quoted on the page. Null when there was no output.
  */
 export function managerSaid(output: string): string | null {
@@ -46,7 +47,7 @@ export function managerSaid(output: string): string | null {
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g, '')
     .split(/\r\n|\r|\n/)
     .map((line) => line.replace(/[\x00-\x1f\x7f]+/g, ' ').trim())
-    .filter(Boolean);
+    .filter((line) => line && !/^npm (?:error|ERR!) A complete log of this run/.test(line));
   const said = lines.findLast((line) => /^(?:Error:|Warning:|npm error\b|npm ERR!)/.test(line)) ?? lines.at(-1) ?? null;
   return said === null ? null : said.length > 200 ? `${said.slice(0, 199)}…` : said;
 }
