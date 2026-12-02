@@ -7,6 +7,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-02
+
 ### Added
 
 - The setup guide asks, in a step of its own, whether to adopt findings another tool left in `~/.claude/findings`
