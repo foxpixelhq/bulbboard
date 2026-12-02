@@ -292,6 +292,17 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await guide.assertSays(/Nothing changes before you press a button\..*bulbboard setup --remove takes them all back\./);
     await expect(page.locator('#guide-body')).not.toContainText('npm run setup');
     expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === false), 'a browser asks for the app’s item').toBe(true);
+
+    // A Mac without the Command Line Tools (state.macApp, src/macApp.ts): the notice says how to get them, in place of how to build.
+    const NO_TOOLS = 'The Xcode Command Line Tools are not installed, so the Bulbboard app cannot be built. Install the command line tools (xcode-select --install), then run `bulbboard` again.';
+    const noTools = withSetup();
+    (noTools as unknown as { macApp: unknown }).macApp = { installed: false, problem: NO_TOOLS };
+    app.demo.useState(noTools);
+    await guide.open();
+    await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: `Skipped: ${NO_TOOLS}` } : i)));
+    await expect(page.locator('#guide-body [data-key="guide-app-problem"]')).toHaveText(NO_TOOLS);
+    await expect(notice).not.toContainText('Set it up below');
+    await expect(page.getByRole('button', { name: 'Set it up: The Mac app' })).toHaveCount(0);
   });
 
   test('Add folder in a browser: Choose folder… opens the server’s folder window, and its chosen, cancelled and blocked outcomes say so, with the focus back on the button or on the Folder path field under Type a path instead; Settings’ Repo folders has the same button', async ({ app }) => {

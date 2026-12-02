@@ -14,8 +14,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   Bulbboard did not create; until you pick, Bulbboard reads its own folder, so the Inbox lists none of them, and
   the question stays after a restart.
 - The setup guide's new step The app and start at login builds the Mac app (in a browser; in the app it says the
-  app is built already) and sets start at login, each with its own button, the change shown first, and Undo.
-  Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of
+  app is built already; on a Mac without the Command Line Tools it says how to get them) and sets start at login,
+  each with its own button, the change shown first, and Undo. Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of
   `bulbboard setup`.
 - Add folder opens the system's folder window: Choose folder… in the guide and beside Settings › Repo folders,
   the app's own window in the Mac app and macOS's in a browser. It says when a folder was chosen, the window was

@@ -5001,8 +5001,13 @@ function guideStart() {
       ? h(
           'div',
           { class: 'guide-notice', role: 'note', dataset: { key: 'guide-app-notice' } },
-          h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar. Set it up below (about 20 s, nothing is downloaded), or run ', h('code', {}, CLI), ' in a terminal.'),
-          s.macApp?.problem ? h('p', { dataset: { tone: 'warn' } }, s.macApp.problem) : null,
+          // Why the app cannot be built here (state.macApp, src/macApp.ts: no Command Line Tools), in place of how to build it.
+          s.macApp?.problem
+            ? [
+                h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar.'),
+                h('p', { dataset: { tone: 'warn', key: 'guide-app-problem' } }, s.macApp.problem),
+              ]
+            : h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar. Set it up below (about 20 s, nothing is downloaded), or run ', h('code', {}, CLI), ' in a terminal.'),
         )
       : null,
     h('p', {}, 'Until you choose start at login, the server runs while the app or a terminal keeps it. Each change has its own button and its own undo.'),
