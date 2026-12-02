@@ -8,7 +8,7 @@ import { openDisclosure } from './disclosure.js';
 import { closeSettings, initSettingsDialog, moreLink, renderSettings } from './settings.js';
 import { agedOut } from './decision-order.js';
 import { blockingNeeds as blockingOf, needsBand as bandOf, noticeNeeds as noticesOf } from './needs.js';
-import { appReady, appSection, initAppIntents } from './macapp.js';
+import { appReady, appSection, chooseFolderInApp, inMacApp, initAppIntents } from './macapp.js';
 import { awakeHolders, renderAwake } from './awake.js';
 import { initUpdates, restartOffer, restartToUpdate, syncUpdates, updateWindowOpen, updatesOffline, updatesPageError, updatesPollMs, updatesSection } from './updates.js';
 import { explainOtherBuild } from './version.js';
@@ -19,6 +19,7 @@ import { cannotStartShort } from './claude-start.js';
 import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
+import { CLI } from './brand.js';
 import { agentsSection, initAgents } from './agents.js';
 import { teamOffers } from './team.js';
 import { highlightParts, moveSelection, paletteModules, paletteResults } from './palette.js';
@@ -48,7 +49,7 @@ const SECTION = { guide: 'guide', inbox: 'inbox', notes: 'notes' };
  * The actions that only read, which the page may drop when a poll fails; every other action may already
  * have done its work when the page loses touch, so it waits for its answer instead.
  */
-const READ_ACTIONS = new Set(['sessions.read', 'findings.read', 'findings.closed', 'reviews.read', 'guide.folders', 'guide.count', 'setup.plan', 'agents.matrix']);
+const READ_ACTIONS = new Set(['sessions.read', 'findings.read', 'findings.closed', 'reviews.read', 'guide.folders', 'guide.count', 'folders.choose', 'setup.plan', 'agents.matrix']);
 /** While the page is hidden nobody sees it change: it asks less often, and at once when shown again. */
 const HIDDEN_POLL_MS = 15_000;
 const TOKEN_KEY = 'bulbboard-token';
@@ -214,8 +215,9 @@ const ui = {
   /** The setup guide: the open step, and what it fetched or the person typed. */
   /** The guided tour started on this page load (by itself, or from Settings): it does not start by itself again. */
   tourStarted: false,
-  guideStep: 'agent',
-  guide: { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null },
+  /** The guide's open step; null until it opens, when it starts on the first step not done (firstGuideStep). */
+  guideStep: null,
+  guide: { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
   theme: readTheme(),
   view: routeView(),
   /**
@@ -656,13 +658,15 @@ async function act(name, body, key) {
 
 // ---------- helpers ----------
 
-function button(label, onclick, { key, pending, quiet = true, kind, disabled, title } = {}) {
+/** A button; `name` is its accessible name where the label alone repeats (Set it up beside each item of a list). */
+function button(label, onclick, { key, pending, quiet = true, kind, disabled, title, name } = {}) {
   return h(
     'button',
     {
       type: 'button',
       class: quiet ? 'quiet-button' : 'action-button',
       title,
+      'aria-label': name ?? null,
       dataset: { key, kind },
       disabled: pending || disabled,
       onclick,
@@ -826,7 +830,7 @@ function render() {
   section('overview', [ui.view, ui.overviewOpen, s.repos.length], syncOverview);
   section(
     SECTION.guide,
-    [s.setup, s.settings.values, s.settings.sources, s.repos.length, s.orchestrator.session?.live, s.guide, ui.guideStep, ui.guide, ui.view, actionsFor('guide')],
+    [s.setup, s.settings.values, s.settings.sources, s.repos.length, s.orchestrator.session?.live, s.guide, s.startAtLogin, s.macApp, ui.guideStep, ui.guide, ui.view, actionsFor('guide')],
     renderGuide,
   );
   section('board', [s.roots, s.repos.map((r) => [r.path, r.name, r.root, r.cloud.git, r.hidden]), sessions, actionsFor('board')], renderBoard);
@@ -4373,10 +4377,35 @@ const GUIDE_STEPS = [
   ['agent', 'Choose your agent'],
   ['signin', 'Sign in'],
   ['you', 'You and your repos'],
+  ['findings', 'Findings you have'],
   ['connect', 'Connect to Claude Code'],
+  ['start', 'The app and start at login'],
   ['orchestrator', 'The orchestrator'],
   ['how', 'How it works'],
 ];
+/** The steps that set something up: the Setup chip counts those not done. */
+const SETUP_STEPS = new Set(['agent', 'signin', 'you', 'findings', 'connect', 'start']);
+
+/**
+ * The steps this guide shows. Findings you have only while the server asks adopt or own (another tool's files in
+ * ~/.claude/findings), and for the rest of the page load once it was shown, so the numbers do not shift under you.
+ */
+function guideSteps() {
+  if (ui.state?.guide?.findings) ui.guide.findingsShown = true;
+  return GUIDE_STEPS.filter(([step]) => step !== 'findings' || ui.guide.findingsShown);
+}
+
+/** Where the guide opens: the first step not done yet, else the last one (How it works, with Open the dashboard). */
+function firstGuideStep() {
+  const steps = guideSteps();
+  return (steps.find(([step]) => !guideDone(step)) ?? steps[steps.length - 1])[0];
+}
+
+/** The step after `step`, as this guide shows them. */
+function stepAfter(step) {
+  const steps = guideSteps();
+  return steps[steps.findIndex(([id]) => id === step) + 1]?.[0] ?? step;
+}
 
 function guideDone(step) {
   const s = ui.state;
@@ -4389,8 +4418,15 @@ function guideDone(step) {
     case 'you':
       // The default folder (~/Developer) is a fine answer: the step is done once repos are found there.
       return s.repos.length > 0;
+    case 'findings':
+      // Answered (or nothing to answer): the server asks no more.
+      return !s.guide.findings;
     case 'connect':
       return Boolean(s.setup && s.setup.statusLine === 'bulbboard' && s.setup.guardrails === 'yes' && ((s.setup.skill && s.setup.claudeMd) || parkFindingOff(s.setup)));
+    case 'start':
+      // Bulbboard starts without a terminal: in the Mac app, from the app built (state.macApp), or at login; where
+      // there is neither an app nor a login item to set up, there is nothing to do.
+      return Boolean(inMacApp() || s.startAtLogin?.on || s.macApp?.installed || (!s.startAtLogin && !s.macApp));
     case 'orchestrator':
       return Boolean(s.orchestrator.session);
     default:
@@ -4412,41 +4448,46 @@ async function guideFetch(name, body, store) {
 
 function renderGuide() {
   const s = ui.state;
-  const left = GUIDE_STEPS.slice(0, 4).filter(([step]) => !guideDone(step)).length;
+  const steps = guideSteps();
+  const left = steps.filter(([step]) => SETUP_STEPS.has(step) && !guideDone(step)).length;
   const chip = $('setup-chip');
   chip.hidden = left === 0 || ui.view === 'setup';
   chip.textContent = `Setup · ${left} left`;
   if (ui.view !== 'setup') return;
+  // Opened (or run again from Settings): the first step not done, decided once Claude Code's check has answered.
+  const current = ui.guideStep && steps.some(([step]) => step === ui.guideStep) ? ui.guideStep : firstGuideStep();
+  if (ui.guideStep !== current && s.setup) ui.guideStep = current;
 
   fill(
     $('guide-steps'),
-    GUIDE_STEPS.map(([step, label], i) =>
+    steps.map(([step, label], i) =>
       h(
         'li',
         {},
         h(
           'button',
-          { type: 'button', 'aria-current': step === ui.guideStep ? 'step' : null, onclick: () => goToStep(step) },
-          lamp(guideDone(step) ? 'ok' : step === ui.guideStep ? 'warn' : 'off', 'small'),
-          h('span', {}, `${i + 1}. ${label}`, markWord(guideDone(step) ? 'ok' : step === ui.guideStep ? 'warn' : 'off', guideDone(step) ? 'done' : step === ui.guideStep ? 'now' : 'to do')),
+          { type: 'button', 'aria-current': step === current ? 'step' : null, onclick: () => goToStep(step) },
+          lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),
+          h('span', {}, `${i + 1}. ${label}`, markWord(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),
         ),
       ),
     ),
   );
-  const at = GUIDE_STEPS.findIndex(([step]) => step === ui.guideStep);
-  const next = GUIDE_STEPS[at + 1]?.[0];
+  const at = steps.findIndex(([step]) => step === current);
+  const next = steps[at + 1]?.[0];
   const nav = h(
     'div',
     { class: 'guide-nav' },
-    at > 0 ? button('Back', () => goToStep(GUIDE_STEPS[at - 1][0]), { key: 'guide-back' }) : null,
-    next ? button(guideDone(ui.guideStep) ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: !guideDone(ui.guideStep) }) : null,
+    at > 0 ? button('Back', () => goToStep(steps[at - 1][0]), { key: 'guide-back' }) : null,
+    next ? button(guideDone(current) ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: !guideDone(current) }) : null,
   );
-  const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, connect: guideConnect, orchestrator: guideOrchestrator, how: guideHow }[ui.guideStep]();
+  const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, findings: guideFindings, connect: guideConnect, start: guideStart, orchestrator: guideOrchestrator, how: guideHow }[current]();
   fill($('guide-body'), body, nav);
-  void s;
 }
 
 function goToStep(step) {
+  // A change list is read again each time its step opens: a terminal's setup may have changed it meanwhile.
+  if (step === 'connect' || step === 'start') ui.guide.plan = null;
   ui.guideStep = step;
   renderGuide();
   $('guide-body').querySelector('h3')?.focus?.();
@@ -4552,7 +4593,7 @@ const ACCESS_KINDS = [
  * shows that step's fields; once all of them are done it shows one line and a link to the setting's place in Settings.
  */
 function guideSetupDone() {
-  return GUIDE_STEPS.slice(0, 4).every(([step]) => guideDone(step));
+  return guideSteps().every(([step]) => !SETUP_STEPS.has(step) || guideDone(step));
 }
 
 function guideInSettings(text, section) {
@@ -4696,22 +4737,7 @@ function guideYou() {
           f.risk ? h('small', { class: 'block', dataset: { tone: 'warn' } }, f.risk) : null,
         ),
       ),
-      h(
-        'div',
-        { class: 'form-row' },
-        h('input', { type: 'text', placeholder: '~/work', value: ui.guide.extra, dataset: { key: 'guide-extra' }, oninput: (e) => (ui.guide.extra = e.target.value) }),
-        button('Add folder', () =>
-          guideFetch('guide.count', { path: ui.guide.extra }, (data) => {
-            if (data.ok === false) ui.flash.set(key, data);
-            else {
-              ui.flash.delete(key);
-              ui.guide.folders ??= [];
-              if (!ui.guide.folders.some((f) => f.path === data.path)) ui.guide.folders.push({ path: data.path, repos: data.repos, risk: data.risk ?? null });
-              you.chosen.add(data.path);
-              ui.guide.extra = '';
-            }
-          }), { key: 'guide-add' }),
-      ),
+      guideFolderPicker(you, key),
       h('small', {}, 'Bulbboard reads folder names only. Files that iCloud moved to the cloud are never downloaded.'),
       risky.length && ui.guide.advice ? h('p', { class: 'hint', dataset: { tone: 'warn' } }, ui.guide.advice) : null,
     ),
@@ -4735,7 +4761,7 @@ function guideYou() {
         act('settings.update', { operatorName: you.name.trim(), roots: [...you.chosen].map(tilde), notifications: you.notifications }, key).then((r) => {
           if (r.ok) {
             void refresh({ source: 'repos' });
-            goToStep('connect');
+            goToStep(stepAfter('you'));
           }
         }), { key: 'guide-save', quiet: false, pending: ui.pending.has(key), disabled: you.chosen.size === 0 }),
       h('small', {}, 'Saved to ', h('code', {}, tilde(s.settings.file)), '. Settings has the rest.'),
@@ -4744,55 +4770,249 @@ function guideYou() {
   );
 }
 
-function guideConnect() {
+/** A folder the guide's Add folder found: listed and ticked. */
+function addGuideFolder(you, found) {
+  ui.guide.folders ??= [];
+  if (!ui.guide.folders.some((f) => f.path === found.path)) ui.guide.folders.push({ path: found.path, repos: found.repos, risk: found.risk ?? null });
+  you.chosen.add(found.path);
+}
+
+/**
+ * Add folder in the guide: Choose folder… opens the system's folder window (the app's, or the server's in a
+ * browser), with its outcome in a status line; the typed path stays under "Type a path instead". Focus goes back to
+ * Choose folder…, or to the path field when the window could not open.
+ */
+function guideFolderPicker(you, key) {
+  const pick = ui.guide.pick;
+  const choose = async () => {
+    ui.guide.pick = { state: 'busy', message: 'The folder window is open: choose a folder there, or Cancel.' };
+    ui.guide = { ...ui.guide };
+    renderGuide();
+    const result = await chooseFolder();
+    if (result.outcome === 'chosen') addGuideFolder(you, result);
+    if (result.outcome === 'blocked') ui.guide.typePath = true;
+    ui.guide.pick = { state: result.outcome, message: result.outcome === 'chosen' ? `Added ${tilde(result.path)}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.` : result.message };
+    ui.guide = { ...ui.guide };
+    renderGuide();
+    document.querySelector(`[data-key="${result.outcome === 'blocked' ? 'guide-extra' : 'guide-choose'}"]`)?.focus();
+  };
+  const typed = () =>
+    guideFetch('guide.count', { path: ui.guide.extra }, (data) => {
+      if (data.ok === false) ui.flash.set(key, data);
+      else {
+        ui.flash.delete(key);
+        addGuideFolder(you, data);
+        ui.guide.extra = '';
+      }
+    });
+  return h(
+    'div',
+    { class: 'folder-add' },
+    h(
+      'div',
+      { class: 'form-row' },
+      button('Choose folder…', () => void choose(), { key: 'guide-choose', quiet: false, pending: pick?.state === 'busy' }),
+      h('p', { class: 'picker-status', role: 'status', dataset: { key: 'guide-pick-status', pick: pick?.state ?? null, tone: pick?.state === 'blocked' ? 'warn' : null } }, pick?.message ?? ''),
+    ),
+    h(
+      'details',
+      { class: 'type-path', open: ui.guide.typePath, ontoggle: (e) => (ui.guide.typePath = e.target.open) },
+      h('summary', { class: 'quiet' }, 'Type a path instead'),
+      h(
+        'div',
+        { class: 'form-row' },
+        h('label', { class: 'field' }, h('span', {}, 'Folder path'), h('input', { type: 'text', placeholder: '~/work', value: ui.guide.extra, dataset: { key: 'guide-extra' }, oninput: (e) => (ui.guide.extra = e.target.value) })),
+        button('Add folder', () => void typed(), { key: 'guide-add' }),
+      ),
+    ),
+  );
+}
+
+/**
+ * The system's folder window, for the guide and Settings: the Mac app's own (NSOpenPanel), else the server's
+ * (osascript on the same Mac). Resolves with `{ outcome: 'chosen', path, repos, risk }`, `{ outcome: 'cancelled',
+ * message }` or `{ outcome: 'blocked', message }`; blocked means type the path instead.
+ */
+async function chooseFolder() {
+  const blocked = (message) => ({ outcome: 'blocked', message: message ?? 'The folder window could not open. Type the path instead.' });
+  try {
+    const inApp = await chooseFolderInApp();
+    if (inApp?.outcome === 'cancelled') return { outcome: 'cancelled', message: 'No folder chosen.' };
+    const { body } = inApp
+      ? await api('/api/actions/guide.count', { method: 'POST', body: JSON.stringify({ path: inApp.path }) })
+      : await api('/api/actions/folders.choose', { method: 'POST', body: '{}' });
+    if (body.ok === false) return blocked(body.message);
+    if (inApp || body.outcome === 'chosen') return { outcome: 'chosen', path: body.path, repos: body.repos, risk: body.risk ?? null };
+    return body.outcome === 'cancelled' ? { outcome: 'cancelled', message: body.message ?? 'No folder chosen.' } : blocked(body.message);
+  } catch {
+    return blocked('The server did not answer. Type the path instead.');
+  }
+}
+
+/** The setup items (setup.plan), read once per opening of the guide; `inApp` leaves the Mac app's own item out. */
+function setupPlan() {
   if (ui.guide.plan === null && !inTouch()) defer(SECTION.guide);
   else if (ui.guide.plan === null) {
     ui.guide.plan = [];
-    void guideFetch('setup.plan', {}, (data) => (ui.guide.plan = data.items ?? []));
+    void guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
   }
-  const reload = () => guideFetch('setup.plan', {}, (data) => (ui.guide.plan = data.items ?? []));
-  const plan = ui.guide.plan ?? [];
+  return ui.guide.plan ?? [];
+}
+
+/**
+ * A step's change list: each item with its own button, the change shown before it is made, and its own Undo
+ * (with what Undo takes back). Every button names its item, so a screen reader tells them apart.
+ */
+function setupItemList(title, items) {
+  const reload = () => guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
+  return h(
+    'ul',
+    { class: 'setup-items', 'aria-label': title },
+    items.map((item) => {
+      const key = `guide:item:${item.id}`;
+      const pending = ui.pending.has(key);
+      return h(
+        'li',
+        { dataset: { item: item.id } },
+        lamp(item.canApply || item.unavailable ? 'off' : 'ok', 'small'),
+        h(
+          'div',
+          {},
+          h('strong', {}, item.label, markWord(item.canApply || item.unavailable ? 'off' : 'ok', item.unavailable ? 'not available' : item.canApply ? 'to do' : 'done')),
+          h('small', { class: 'block' }, item.why),
+          // Where the platform has no such step, its own reason stands in for the change.
+          item.unavailable
+            ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
+            : h(
+                'details',
+                {},
+                h('summary', { class: 'quiet', 'aria-label': `Show the change: ${item.label}` }, 'Show the change'),
+                h('p', { class: 'change' }, item.detail),
+                item.canUndo && item.undoDetail ? h('p', { class: 'change' }, h('strong', {}, 'Undo: '), item.undoDetail) : null,
+              ),
+          flashLine(key),
+        ),
+        h(
+          'div',
+          { class: 'button-row' },
+          item.unavailable
+            ? h('small', { class: 'quiet' }, 'Not available yet')
+            : item.canApply
+            ? button('Set it up', () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `Set it up: ${item.label}` })
+            : h('small', { class: 'quiet' }, 'Done'),
+          item.canUndo ? button('Undo', () => act('setup.undo', { id: item.id }, key).then(reload), { key: `${key}:undo`, pending, name: `Undo: ${item.label}` }) : null,
+        ),
+      );
+    }),
+  );
+}
+
+/** Under every change list: where each change is written, and how to take them back. */
+function setupFooter() {
+  return h('small', { class: 'block' }, 'Nothing changes before you press a button. Every change is written to ~/.config/bulbboard/changes.log; Undo takes one back, and ', h('code', {}, `${CLI} setup --remove`), ' takes them all back.');
+}
+
+function guideConnect() {
+  const plan = setupPlan();
+  const items = plan.filter((item) => item.step === 'connect');
   return h(
     'section',
     { class: 'guide-step' },
     h('h3', { tabindex: -1 }, 'Connect to Claude Code'),
     h('p', {}, 'Each change edits a file outside Bulbboard’s own folder, so each has its own button and its own undo. Nothing here is needed to use the board.'),
     plan.length === 0 ? h('p', { class: 'quiet' }, 'Reading what is set up…') : null,
+    setupItemList('Connect to Claude Code', items),
+    setupFooter(),
+  );
+}
+
+/**
+ * The adopt/own question: another tool left findings in ~/.claude/findings. Own (preselected) leaves them alone,
+ * adopt shows them in the Inbox; one sentence under each says what it does, so the default is not a guess.
+ */
+function guideFindings() {
+  const s = ui.state;
+  const offer = s.guide.findings;
+  const key = 'guide:findings';
+  if (!offer) {
+    return h(
+      'section',
+      { class: 'guide-step' },
+      h('h3', { tabindex: -1 }, 'Findings you have'),
+      flashLine(key),
+      guideInSettings('Saved. The Findings folder is in Settings.', 'server'),
+    );
+  }
+  const files = plural(offer.count, 'file');
+  const own = tilde(s.settings.file).replace(/[^/]+$/, 'findings');
+  const choices = [
+    ['own', 'Keep them apart', `Bulbboard keeps its own findings in ${own} and leaves the ${files} in ${offer.dir} as they are.`],
+    ['adopt', `Adopt ${offer.dir}`, `The Inbox shows its ${files} as findings, and sessions park new ones there too.`],
+  ];
+  return h(
+    'section',
+    { class: 'guide-step' },
+    h('h3', { tabindex: -1 }, 'Findings you have'),
+    h('p', {}, `${offer.dir} holds ${files} that Bulbboard did not create, left there by another tool. Bulbboard reads one findings folder; say which.`),
     h(
-      'ul',
-      { class: 'setup-items' },
-      plan.map((item) => {
-        const key = `guide:item:${item.id}`;
-        const pending = ui.pending.has(key);
-        return h(
-          'li',
-          {},
-          lamp(item.canApply || item.unavailable ? 'off' : 'ok', 'small'),
-          h(
-            'div',
-            {},
-            h('strong', {}, item.label, markWord(item.canApply || item.unavailable ? 'off' : 'ok', item.unavailable ? 'not available' : item.canApply ? 'to do' : 'done')),
-            h('small', { class: 'block' }, item.why),
-            // Where the platform has no such step, its own reason stands in for the change.
-            item.unavailable
-              ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
-              : h('details', {}, h('summary', { class: 'quiet' }, 'Show the change'), h('p', { class: 'change' }, item.detail)),
-            flashLine(key),
-          ),
-          h(
-            'div',
-            { class: 'button-row' },
-            item.unavailable
-              ? h('small', { class: 'quiet' }, 'Not available yet')
-              : item.canApply
-              ? button('Set it up', () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending })
-              : h('small', { class: 'quiet' }, 'Done'),
-            item.canUndo ? button('Undo', () => act('setup.undo', { id: item.id }, key).then(reload), { key: `${key}:undo`, pending }) : null,
-          ),
-        );
-      }),
+      'fieldset',
+      { class: 'folder-choice findings-choice' },
+      h('legend', {}, 'Findings folder'),
+      choices.map(([value, label, text]) =>
+        h(
+          'label',
+          { class: 'choice-row' },
+          h('input', { type: 'radio', name: 'guide-findings', value, checked: ui.guide.findingsChoice === value, 'aria-describedby': `guide-findings-${value}`, onchange: () => (ui.guide.findingsChoice = value) }),
+          h('span', {}, h('strong', {}, label), h('small', { class: 'block', id: `guide-findings-${value}` }, text)),
+        ),
+      ),
     ),
-    h('small', {}, 'Every change is written to ~/.config/bulbboard/changes.log. npm run setup -- --remove takes them all back.'),
+    h(
+      'div',
+      { class: 'detail-actions' },
+      button('Save the findings choice', () =>
+        act('guide.findings', { choice: ui.guide.findingsChoice }, key).then((r) => {
+          if (r.ok) goToStep(stepAfter('findings'));
+        }), { key: 'guide-findings-save', quiet: false, pending: ui.pending.has(key) }),
+      h('small', {}, 'Saved as the Findings folder setting. Nothing in ', h('code', {}, offer.dir), ' is moved or changed either way.'),
+    ),
+    flashLine(key),
+  );
+}
+
+/**
+ * How Bulbboard starts: the Mac app (in a browser only: in the app it is built already) and start at login. In a
+ * browser on a Mac the notice on how to get the app has its fixed place at the top of this step.
+ */
+function guideStart() {
+  const s = ui.state;
+  const plan = setupPlan();
+  const inApp = inMacApp();
+  const items = plan.filter((item) => item.step === 'start');
+  const offersApp = !inApp && (items.some((item) => item.id === 'app') || Boolean(s.macApp));
+  return h(
+    'section',
+    { class: 'guide-step' },
+    h('h3', { tabindex: -1 }, 'The app and start at login'),
+    inApp
+      ? h('p', { class: 'guide-notice', dataset: { key: 'guide-app-built' } }, 'You are in the Bulbboard app: it is built already, in ~/Applications. Its window and the lamp on the menu bar need nothing more.')
+      : offersApp
+      ? h(
+          'div',
+          { class: 'guide-notice', role: 'note', dataset: { key: 'guide-app-notice' } },
+          // Why the app cannot be built here (state.macApp, src/macApp.ts: no Command Line Tools), in place of how to build it.
+          s.macApp?.problem
+            ? [
+                h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar.'),
+                h('p', { dataset: { tone: 'warn', key: 'guide-app-problem' } }, s.macApp.problem),
+              ]
+            : h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar. Set it up below (about 20 s, nothing is downloaded), or run ', h('code', {}, CLI), ' in a terminal.'),
+        )
+      : null,
+    h('p', {}, 'Until you choose start at login, the server runs while the app or a terminal keeps it. Each change has its own button and its own undo.'),
+    plan.length === 0 ? h('p', { class: 'quiet' }, 'Reading what is set up…') : null,
+    setupItemList('The app and start at login', items),
+    setupFooter(),
   );
 }
 
@@ -8147,8 +8367,8 @@ function helpLinks() {
         class: 'quiet-button guide-link',
         onclick: () =>
           closeSettings(() => {
-            ui.guideStep = 'agent';
-            ui.guide = { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null };
+            ui.guideStep = null;
+            ui.guide = { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
             showView('setup');
           }),
       },
@@ -8433,6 +8653,85 @@ function notifyTest() {
   return [send, answer];
 }
 
+/**
+ * Choose folder… under Settings' Repo folders, as in the guide: the system's folder window as the main button, and a
+ * typed path under "Type a path instead". Either adds the folder as a line of the field (saved with the dialog's Save).
+ * Focus goes back to the button, or to the Folder path field when the window could not open.
+ */
+function settingsFolderPicker() {
+  const status = h('p', { class: 'picker-status', role: 'status', dataset: { key: 'settings-pick-status' } });
+  const typed = /** @type {HTMLInputElement} */ (h('input', { type: 'text', placeholder: '~/work', spellcheck: 'false', dataset: { key: 'settings-extra' } }));
+  // The dialog has no <details> (its own folds are buttons), so "Type a path instead" folds the same way.
+  const typePath = h('div', { id: 'settings-type-path', hidden: true });
+  /** @param {boolean} open */
+  const unfold = (open) => {
+    typePath.hidden = !open;
+    typeToggle.setAttribute('aria-expanded', String(open));
+  };
+  const typeToggle = h(
+    'button',
+    { type: 'button', class: 'quiet-button', 'aria-expanded': 'false', 'aria-controls': 'settings-type-path', dataset: { key: 'settings-type-path' }, onclick: () => unfold(typePath.hidden) },
+    'Type a path instead',
+  );
+  /**
+   * Adds `path` as the last line of the Repo folders field, unless it is there already, and says so.
+   * @param {string} path
+   * @param {string} said
+   */
+  const add = (path, said) => {
+    const field = /** @type {HTMLTextAreaElement | null} */ ($('settings-dialog').querySelector('#setting-roots'));
+    if (!field) return;
+    const lines = field.value.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.includes(path)) field.value = [...lines, path].join('\n');
+    status.dataset.pick = 'chosen';
+    delete status.dataset.tone;
+    status.textContent = `${said} Save to keep it.`;
+  };
+  const choose = button(
+    'Choose folder…',
+    async () => {
+      choose.disabled = true;
+      status.dataset.pick = 'busy';
+      delete status.dataset.tone;
+      status.textContent = 'The folder window is open: choose a folder there, or Cancel.';
+      const result = await chooseFolder();
+      choose.disabled = false;
+      if (result.outcome === 'chosen') {
+        const path = tilde(result.path);
+        add(path, `Added ${path}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.`);
+        choose.focus();
+        return;
+      }
+      status.dataset.pick = result.outcome;
+      if (result.outcome === 'blocked') status.dataset.tone = 'warn';
+      status.textContent = result.message;
+      if (result.outcome === 'blocked') {
+        unfold(true);
+        typed.focus();
+      } else choose.focus();
+    },
+    { key: 'settings-choose-folder', quiet: false },
+  );
+  typePath.append(
+    h(
+      'div',
+      { class: 'form-row' },
+      h('label', { class: 'field' }, h('span', {}, 'Folder path'), typed),
+      button(
+        'Add folder',
+        () => {
+          const path = typed.value.trim();
+          if (!path) return typed.focus();
+          add(path, `Added ${path}.`);
+          typed.value = '';
+        },
+        { key: 'settings-add-folder' },
+      ),
+    ),
+  );
+  return h('div', { class: 'folder-add' }, h('div', { class: 'form-row' }, choose, status), h('div', {}, typeToggle), typePath);
+}
+
 $('open-settings').addEventListener('click', (event) => {
   if (!ui.state) return;
   const dialog = $('settings-dialog');
@@ -8444,7 +8743,7 @@ $('open-settings').addEventListener('click', (event) => {
     ...(modulesToShow() ? [{ id: 'modules', title: 'Modules', summary: 'The modules added to this page, and any that wait for your approval.', body: modulesSection() }] : []),
     { id: 'help', title: 'Help', summary: 'The setup guide, the tour and what Bulbboard can do.', body: helpLinks() },
     { id: 'theme', title: 'Theme in this browser', summary: 'Light, dark, or like the system; this browser only.', body: themeChoice() },
-  ], { notifications: notifyTest() });
+  ], { notifications: notifyTest(), roots: settingsFolderPicker() });
   // Focus goes into the dialog either way. A click leaves it without a ring (nobody asked for one); Enter or Space on the gear
   // (a click that has no press: detail 0) shows the ring, and so does the first key pressed in the dialog after a click.
   const byKeyboard = event.detail === 0;

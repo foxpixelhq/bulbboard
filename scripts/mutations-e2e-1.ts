@@ -262,9 +262,9 @@ export const E2E_BATCH_1: Mutation[] = [
   ]),
   ...forModule('public/app.js', LAMPS, [
     ['mark-icloud', 'folders only in iCloud have no word', "markWord('off', 'not read')", "null"],
-    ['mark-guide-now', 'the guide’s step you are on is drawn quiet', "lamp(guideDone(step) ? 'ok' : step === ui.guideStep ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'ok' : step === ui.guideStep ? 'off' : 'off', 'small'),"],
-    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(guideDone(step) ? 'ok' : step === ui.guideStep ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'warn' : step === ui.guideStep ? 'warn' : 'off', 'small'),"],
-    ['mark-guide-word', 'a guide step is not said to be now, to do or done', "guideDone(step) ? 'done' : step === ui.guideStep ? 'now' : 'to do')),", "guideDone(step) ? 'ok' : step === ui.guideStep ? 'ok' : 'ok')),"],
+    ['mark-guide-now', 'the guide’s step you are on is drawn quiet', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'ok' : step === current ? 'off' : 'off', 'small'),"],
+    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'warn' : step === current ? 'warn' : 'off', 'small'),"],
+    ['mark-guide-word', 'a guide step is not said to be now, to do or done', "guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),", "guideDone(step) ? 'ok' : step === current ? 'ok' : 'ok')),"],
     ['mark-tile', 'a Health tile does not say what state it is in', "h('strong', {}, t.title, markWord(t.tone, t.word))", "h('strong', {}, t.title)"],
     ['mark-repo-lamp', 'a repo’s lamp is drawn from the first session, not the most urgent', 'URGENCY[shownActivity(s)] > URGENCY[best]', 'URGENCY[shownActivity(s)] >= URGENCY[best] && false'],
   ]),
@@ -313,7 +313,7 @@ export const E2E_BATCH_1: Mutation[] = [
   ...forModule('public/app.js', SETTINGS, [
     ['dialog-ways-out', 'Esc, a click outside and the focus after closing are not wired', "initSettingsDialog($('settings-dialog'), $('open-settings'));\n", ''],
     ['help-tour-closes', 'Take the tour closes Settings without asking about unsaved changes', 'closeSettings(() => {\n            ui.tourStarted = true;', '((then) => { $(\'settings-dialog\').close(); then(); })(() => {\n            ui.tourStarted = true;'],
-    ['help-guide-closes', 'Run the setup guide closes Settings without asking about unsaved changes', "closeSettings(() => {\n            ui.guideStep = 'agent';", "((then) => { $('settings-dialog').close(); then(); })(() => {\n            ui.guideStep = 'agent';"],
+    ['help-guide-closes', 'Run the setup guide closes Settings without asking about unsaved changes', "closeSettings(() => {\n            ui.guideStep = null;", "((then) => { $('settings-dialog').close(); then(); })(() => {\n            ui.guideStep = null;"],
     ['keep-awake-field', 'Keep awake is drawn in Settings from the page as well', "{ id: 'help', title: 'Help',", "{ id: 'help-extra', title: 'Keep awake', summary: 'Keep awake is the toolbar’s.', body: h('select', { name: 'keepAwake', id: 'setting-keepAwake' }) },\n    { id: 'help', title: 'Help',"],
   ]),
   ...forModule('public/tour.js', ['test/features-doc.test.ts'], [
@@ -463,8 +463,8 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-unavailable-reason', 'the guide’s plan does not give the platform’s reason', "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)", "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, 'Not available')"],
     ['plan-unavailable-word', 'the guide’s plan does not say not available yet', "? h('small', { class: 'quiet' }, 'Not available yet')", "? h('small', { class: 'quiet' }, 'Done')"],
     ['plan-set-up', 'the guide offers no Set it up where a change can be made', "? button('Set it up', () => act('setup.apply'", "? button('Apply', () => act('setup.apply'"],
-    ['plan-change', 'the guide hides the change it would make', "h('details', {}, h('summary', { class: 'quiet' }, 'Show the change'), h('p', { class: 'change' }, item.detail))", 'null'],
-    ['plan-done', 'a step that is done is not said to be', "              : h('small', { class: 'quiet' }, 'Done'),", "              : h('small', { class: 'quiet' }, ''),"],
+    ['plan-change', 'the guide hides the change it would make', "                h('p', { class: 'change' }, item.detail),", "                null,"],
+    ['plan-done', 'a step that is done is not said to be', "            : h('small', { class: 'quiet' }, 'Done'),", "            : h('small', { class: 'quiet' }, ''),"],
   ]),
   // ---- activity.spec.ts: the line (more rows of its own in mutations-page.ts) ---
   ...forModule('public/app.js', ACTIVITY, [

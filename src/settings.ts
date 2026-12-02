@@ -207,6 +207,18 @@ export const SETTINGS = {
     ],
     apply: 'new-sessions',
   },
+  autoMerge: {
+    kind: 'choice',
+    group: 'sessions',
+    label: 'Merge pull requests when CI is green',
+    help: "The orchestrator may turn on GitHub's auto-merge for your pull request once its gate has no MUST.",
+    default: 'off',
+    options: [
+      { value: 'off', label: 'Off: you merge' },
+      { value: 'on', label: 'On' },
+    ],
+    apply: 'now',
+  },
   syncMain: {
     kind: 'choice',
     group: 'sessions',

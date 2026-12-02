@@ -1,7 +1,7 @@
-// The setup guide's two changed steps, opened at #/setup (as a first start shows it): "Choose your agent" and
-// "Sign in" (its access kinds, Model and Effort). Each at the phone and desktop widths in both themes is
-// held to the layout rules and axe, and a screenshot of each (desktop dark, phone light) is kept in both
-// engines. The behaviour, keyboard included, is test/e2e/guide.spec.ts.
+// The setup guide, opened at #/setup (as a first start shows it): "Choose your agent" and "Sign in" (its access
+// kinds, Model and Effort) at the phone and desktop widths in both themes, held to the layout rules and axe, with a
+// screenshot of each (desktop dark, phone light) kept in both engines; every step, Findings you have and The app and
+// start at login included, at four widths. The behaviour, keyboard included, is test/e2e/guide.spec.ts.
 
 import { type Page, expect, test } from '@playwright/test';
 import { fixture } from './fixtures.ts';
@@ -13,6 +13,13 @@ function setupOpen() {
   const open = fixture('typical');
   open.state.setup = { ...open.state.setup!, statusLine: 'none' };
   return open;
+}
+
+/** The same with the adopt/own question asked: another tool left findings in ~/.claude/findings. */
+function findingsAsked() {
+  const asked = setupOpen();
+  asked.state.guide = { ...asked.state.guide, findings: { dir: '~/.claude/findings', count: 3 } };
+  return asked;
 }
 
 const STEPS = [
@@ -30,7 +37,8 @@ for (const width of ['phone', 'tablet', 'desktop'] as const) {
       const kept = (width === 'desktop' && scheme === 'dark') || (width === 'phone' && scheme === 'light');
       for (const step of STEPS) {
         await test.step(step.heading, async () => {
-          if (step.id !== 'agent') await page.locator('#guide-steps').getByRole('button', { name: step.label }).evaluate((el: HTMLElement) => el.click());
+          // The guide opens on the first step not done (Connect to Claude Code here): each step is opened from the list.
+          await page.locator('#guide-steps').getByRole('button', { name: step.label }).evaluate((el: HTMLElement) => el.click());
           await expect(page.locator('#guide-body h3')).toHaveText(step.heading);
           await settle(page);
           if (step.id === 'agent') {
@@ -53,15 +61,19 @@ for (const width of ['phone', 'tablet', 'desktop'] as const) {
   }
 }
 
-/** All six steps, each with the heading its body opens with. */
+/** Every step (Findings you have shows while it is asked), each with the heading its body opens with. */
 const ALL_STEPS = [
-  { label: /^1\. Choose your agent/, heading: 'Choose your agent' },
-  { label: /^2\. Sign in/, heading: 'Sign in' },
-  { label: /^3\. You and your repos/, heading: 'You and your repos' },
-  { label: /^4\. Connect to Claude Code/, heading: 'Connect to Claude Code' },
-  { label: /^5\. The orchestrator/, heading: 'The orchestrator' },
-  { label: /^6\. How it works/, heading: 'How it works' },
+  { id: 'agent', label: /^1\. Choose your agent/, heading: 'Choose your agent' },
+  { id: 'signin', label: /^2\. Sign in/, heading: 'Sign in' },
+  { id: 'you', label: /^3\. You and your repos/, heading: 'You and your repos' },
+  { id: 'findings', label: /^4\. Findings you have/, heading: 'Findings you have' },
+  { id: 'connect', label: /^5\. Connect to Claude Code/, heading: 'Connect to Claude Code' },
+  { id: 'start', label: /^6\. The app and start at login/, heading: 'The app and start at login' },
+  { id: 'orchestrator', label: /^7\. The orchestrator/, heading: 'The orchestrator' },
+  { id: 'how', label: /^8\. How it works/, heading: 'How it works' },
 ] as const;
+/** The new steps' screenshots for the report (not baselines): narrow light and dark, and desktop dark. */
+const REPORTED = new Set(['you', 'findings', 'start']);
 
 /** Boxes of the guide that stick out or overlap: a step off the screen, a check row's label over its value. */
 async function guideBoxProblems(page: Page): Promise<string[]> {
@@ -96,14 +108,14 @@ async function guideBoxProblems(page: Page): Promise<string[]> {
   });
 }
 
-// all six steps at 320, 375, 768 and 1440 px, light and dark: the layout rules with nothing known,
+// every step at 320, 375, 768 and 1440 px, light and dark: the layout rules with nothing known,
 // no step off the screen, no check row's label over its value.
 for (const size of [{ width: 320, height: 640 }, { width: 375, height: 667 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`all six steps at ${size.width} px, ${scheme}: nothing sticks out or overlaps`, async ({ page }, info) => {
+    test(`every step at ${size.width} px, ${scheme}: nothing sticks out or overlaps`, async ({ page }, info) => {
       await page.setViewportSize(size);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      await openPage(page, { fixture: setupOpen(), view: 'setup' as View });
+      await openPage(page, { fixture: findingsAsked(), view: 'setup' as View });
       await expect(page.getByRole('heading', { name: 'Set up Bulbboard' })).toBeVisible();
       const width = size.width <= 375 ? 'phone' : size.width === 768 ? 'tablet' : 'desktop';
       for (const step of ALL_STEPS) {
@@ -112,6 +124,16 @@ for (const size of [{ width: 320, height: 640 }, { width: 375, height: 667 }, { 
         await settle(page);
         expect.soft(await guideBoxProblems(page), step.heading).toEqual([]);
         await checkRules(page, { state: 'typical', view: `setup guide, ${step.heading} (${scheme})`, width });
+        if (REPORTED.has(step.id) && (size.width === 320 || (size.width === 1440 && scheme === 'dark'))) {
+          const path = info.outputPath(`guide-${step.id}-${size.width}-${scheme}.png`);
+          // The step itself on a phone; the whole page at 1440 px.
+          if (size.width === 320) {
+            // A tall window, so the phone's sticky bars stay off the step while it is shot.
+            await page.setViewportSize({ width: 320, height: 3000 });
+            await page.locator('#guide-body').screenshot({ path });
+            await page.setViewportSize(size);
+          } else await page.screenshot({ path, fullPage: true });
+        }
       }
       // Kept for the report: the sign-in step (it has the check rows) on a phone.
       if (size.width === 320) {
@@ -132,6 +154,26 @@ test('Run the setup guide draws the guide at once', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('#settings-dialog [data-section="help"] > .disclosure-head > button').click(); // Help is folded at the start
   await page.getByRole('button', { name: 'Run the setup guide' }).click();
-  await expect(page.locator('#guide-steps li')).toHaveCount(6);
-  await expect(page.locator('#guide-body h3')).toHaveText('Choose your agent');
+  await expect(page.locator('#guide-steps li')).toHaveCount(7);
+  // The first step not done, never the agent choice that is made already.
+  await expect(page.locator('#guide-body h3')).toHaveText(/\S/);
+  await expect(page.locator('#guide-body h3')).not.toHaveText('Choose your agent');
+});
+
+// The guide in the Mac app's window (1440 x 900, as mac/Bulbboard.swift opens it), dark: the app's script message
+// handler is there, so The app and start at login says the app is built and lists only start at login. Kept for the report.
+test('in the Mac app’s window, dark: The app and start at login and Add folder', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    (window as unknown as { webkit: unknown }).webkit = { messageHandlers: { bulbboardApp: { postMessage: () => Promise.resolve(null) } } };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await openPage(page, { fixture: setupOpen(), view: 'setup' as View });
+  for (const step of [{ id: 'start', label: /^5\. The app and start at login/ }, { id: 'you', label: /^3\. You and your repos/ }]) {
+    await page.locator('#guide-steps').getByRole('button', { name: step.label }).evaluate((el: HTMLElement) => el.click());
+    await settle(page);
+    if (step.id === 'start') await expect(page.locator('#guide-body [data-key="guide-app-built"]')).toBeVisible();
+    await checkRules(page, { state: 'typical', view: `setup guide in the app, ${step.id} (dark)`, width: 'desktop' });
+    await page.screenshot({ path: info.outputPath(`guide-app-window-${step.id}-dark.png`) });
+  }
 });

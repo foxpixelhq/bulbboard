@@ -49,6 +49,21 @@ async function askApp(message) {
   }
 }
 
+/** Whether this page runs in the Mac app (the setup guide then says the app is built already). */
+export const inMacApp = () => appBridge() !== null;
+
+/**
+ * The app's folder window (NSOpenPanel): `{ outcome: 'chosen', path }` or `{ outcome: 'cancelled' }`. Null in a
+ * browser, and from an app built before it had one: the server's window (folders.choose) stands in then.
+ * @returns {Promise<{ outcome: 'chosen', path: string } | { outcome: 'cancelled' } | null>}
+ */
+export async function chooseFolderInApp() {
+  const answer = await askApp({ kind: 'chooseFolder' });
+  if (answer?.outcome === 'chosen' && typeof answer.path === 'string') return { outcome: 'chosen', path: answer.path };
+  if (answer?.outcome === 'cancelled') return { outcome: 'cancelled' };
+  return null;
+}
+
 const QUIT_CHOICES = [
   { value: 'ask', label: 'Ask each time' },
   { value: 'keep', label: 'Keep the server running in the background' },

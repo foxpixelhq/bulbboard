@@ -7,7 +7,33 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- The setup guide asks, in a step of its own, whether to adopt findings another tool left in `~/.claude/findings`
+  (the Inbox then shows them) or to keep a folder of Bulbboard's own. It shows only when that folder holds files
+  Bulbboard did not create; until you pick, Bulbboard reads its own folder, so the Inbox lists none of them, and
+  the question stays after a restart.
+- The setup guide's new step The app and start at login builds the Mac app (in a browser; in the app it says the
+  app is built already; on a Mac without the Command Line Tools it says how to get them) and sets start at login,
+  each with its own button, the change shown first, and Undo. Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of
+  `bulbboard setup`.
+- Add folder opens the system's folder window: Choose folder… in the guide and under Settings › Repo folders,
+  the app's own window in the Mac app and macOS's in a browser. It says when a folder was chosen, the window was
+  cancelled or could not open; typing the path stays under "Type a path instead".
+- Settings › Merge pull requests when CI is green (off by default): the orchestrator may turn on GitHub's
+  auto-merge for your own pull request with `bulbboard auto-merge`, once a milestone gate the orchestrator or you
+  started reviewed its head commit with no MUST, bound to that commit, so GitHub merges it when CI is green. The
+  command refuses a fork's or another author's pull request, a draft, a base branch that requires no status check,
+  and one that changes `.github/`, `scripts/`, a `package.json`, `package-lock.json`, `tsconfig*.json` or
+  `CODEOWNERS`. A pull request behind main gets main merged in; new commits from `bulbboard push-branch` turn
+  auto-merge off until a gate saw them. Each step is logged (`bulbboard auto-merge --list`), and turning the setting
+  off turns auto-merge off where Bulbboard turned it on.
+
 ### Changed
+
+- The setup guide opens on the first step not done, not on Choose your agent, and the Setup chip counts its new
+  steps. Every button of a change list names its item for screen readers, and the guide points to Undo or
+  `bulbboard setup --remove` instead of `npm run setup -- --remove`.
 
 - A worker's shell command that Bulbboard could not check (it could not run, or not finish in 4 s) no longer
   asks you: it goes back to the worker, which runs it again in a moment and stops and reports after 3 refusals

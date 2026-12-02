@@ -334,6 +334,7 @@ demoTest.describe('the Bulbboard app group on the demo', () => {
     await settings.assertQuit(null); // what Quit does is the app's, so a browser does not show it
     await settings.assertAppGroupSays([/Start at login[\s\S]*kept running by launchd; applies at your next login/]);
     await settings.assertChoiceIn('syncMain', 'sessions', 'off', ['off', 'on']);
+    await settings.assertChoiceIn('autoMerge', 'sessions', 'off', ['off', 'on']);
     await settings.assertNoField('turnedOffSkills');
     await app.demo.reply('login.set', { ok: true, body: { ok: true, message: 'Bulbboard no longer starts at login.' } });
     await settings.clickStartAtLogin();

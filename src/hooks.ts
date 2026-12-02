@@ -100,8 +100,8 @@ export const CORE_COMMANDS = [
   'sessions', 'start', 'stop', 'wake', 'send', 'ask-person', 'read', 'listen', 'model', 'waiting-on', 'hold', 'handoff', 'guardrail', 'guardrails', 'anchor', 'decision', 'decisions',
   'review', 'reviews', 'reviewers', 'council-review', 'council-analysis', 'legal', 'law-check', 'tasks', 'ideas', 'agents', 'skills', 'checkup', 'limits', 'url', 'token', 'help',
   'modules', 'module', CLI, 'state', 'refresh', 'hello', 'version', 'menubar', 'commands', 'api',
-  'findings', 'guide', 'setup', 'orchestrator', 'access', 'repos', 'queue', 'cleanup', 'fleet', 'notify', 'settings', 'login', 'terminals',
-  'tabs', 'updates', 'health', 'agent', 'packages', 'awake', 'trust', 'config',
+  'findings', 'folders', 'guide', 'setup', 'orchestrator', 'access', 'repos', 'queue', 'cleanup', 'fleet', 'notify', 'settings', 'login', 'terminals',
+  'tabs', 'updates', 'health', 'agent', 'packages', 'awake', 'trust', 'config', 'auto-merge', 'automerge',
   // Last and with no comma after it: test/launch.test.ts takes the name followed by a comma for code that runs open(1).
   'open'
 ];

@@ -77,7 +77,7 @@ test.describe('the three looks on every surface', () => {
     await app.page.goto(app.url('setup'));
     await app.page.locator('#guide-steps .lamp').first().waitFor();
     await app.page.locator('#guide-steps button').nth(1).click();
-    await assertGuideSteps(app, ['ok', 'warn', 'ok', 'ok', 'ok', 'ok']); // the step you are on is the one that is not done: Sign in
+    await assertGuideSteps(app, ['ok', 'warn', 'ok', 'ok', 'ok', 'ok', 'ok']); // the step you are on is the one that is not done: Sign in
     await assertThreeLooks(app, '#guide-steps');
   });
 
