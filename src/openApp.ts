@@ -163,8 +163,17 @@ export function startInBackground(root: string, env: NodeJS.ProcessEnv, spawner:
   }
 }
 
-/** Whether `bulbboard` with no command opens Bulbboard: only for a person at a terminal; a script or a session's tool gets the usage. */
-export const bareCommandOpens = (o: { stdinTerminal: boolean; stdoutTerminal: boolean }): boolean => o.stdinTerminal && o.stdoutTerminal;
+/**
+ * Where `bulbboard` alone and `bulbboard open` go, the same for both: 'app' is openBulbboard (the Mac app, or the
+ * page with a server in the background); 'url' the page of the server BULBBOARD_URL names, in the browser, as
+ * before the app; 'usage' for `bulbboard` alone without a person at a terminal (a script or a session's tool);
+ * null for any other command.
+ */
+export function openRoute(o: { command: string | undefined; urlSet: boolean; stdinTerminal: boolean; stdoutTerminal: boolean }): 'app' | 'url' | 'usage' | null {
+  if (o.command !== undefined && o.command !== 'open') return null;
+  if (o.command === undefined && !(o.stdinTerminal && o.stdoutTerminal)) return 'usage';
+  return o.urlSet ? 'url' : 'app';
+}
 
 /** The real machine for the install at `root`. */
 export function openDeps(root: string, env: NodeJS.ProcessEnv = process.env): OpenDeps {

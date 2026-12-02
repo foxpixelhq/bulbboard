@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { InstallContext } from '../src/install.ts';
 import { NO_TOOLS, appBundle, sourceHash } from '../src/macApp.ts';
-import { BACKGROUND_LOG, type OpenDeps, SAID, bareCommandOpens, openBulbboard, rememberRuntime, startInBackground } from '../src/openApp.ts';
+import { BACKGROUND_LOG, type OpenDeps, SAID, openBulbboard, openRoute, rememberRuntime, startInBackground } from '../src/openApp.ts';
 import type { Runner } from '../src/run.ts';
 import { result, scratch } from './helpers.ts';
 
@@ -191,14 +191,22 @@ describe('bulbboard, alone or as open', () => {
     }
   });
 
-  it('opens by itself only for a person at a terminal: a script or a session’s tool gets the usage', () => {
-    for (const [stdinTerminal, stdoutTerminal, opens] of [
-      [true, true, true],
-      [false, true, false],
-      [true, false, false],
-      [false, false, false],
-    ] as const) {
-      assert.equal(bareCommandOpens({ stdinTerminal, stdoutTerminal }), opens, `stdin ${stdinTerminal}, stdout ${stdoutTerminal}`);
+  it('alone and as open take one route: BULBBOARD_URL’s page for both, and alone only for a person at a terminal', () => {
+    const rows: Array<[string | undefined, boolean, boolean, boolean, ReturnType<typeof openRoute>]> = [
+      // command, BULBBOARD_URL set, stdin a terminal, stdout a terminal, the route
+      [undefined, false, true, true, 'app'],
+      ['open', false, true, true, 'app'],
+      ['open', false, false, false, 'app'],
+      [undefined, true, true, true, 'url'],
+      ['open', true, true, true, 'url'],
+      ['open', true, false, false, 'url'],
+      [undefined, false, false, true, 'usage'],
+      [undefined, false, true, false, 'usage'],
+      [undefined, true, false, false, 'usage'],
+      ['sessions', true, true, true, null],
+    ];
+    for (const [command, urlSet, stdinTerminal, stdoutTerminal, route] of rows) {
+      assert.equal(openRoute({ command, urlSet, stdinTerminal, stdoutTerminal }), route, `${command ?? '(alone)'}, URL ${urlSet}, stdin ${stdinTerminal}, stdout ${stdoutTerminal}`);
     }
   });
 });

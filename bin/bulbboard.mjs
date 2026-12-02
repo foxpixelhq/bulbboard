@@ -2011,8 +2011,17 @@ const commands = {
 
 const [command, ...rest] = process.argv.slice(2);
 // Alone, from a person's terminal, it opens Bulbboard as `open` does; a script or a session's tool gets the usage.
-const opensBare = !command && (await code('openApp')).bareCommandOpens({ stdinTerminal: Boolean(process.stdin.isTTY), stdoutTerminal: Boolean(process.stdout.isTTY) });
-if (!opensBare && (!command || command === 'help' || command === '--help' || command === '-h')) {
+// `bulbboard` alone and `bulbboard open` take one route (src/openApp.ts openRoute): the app, BULBBOARD_URL's page, or the usage.
+const route =
+  !command || command === 'open'
+    ? (await code('openApp')).openRoute({
+        command,
+        urlSet: envSource(process.env, 'URL') !== null,
+        stdinTerminal: Boolean(process.stdin.isTTY),
+        stdoutTerminal: Boolean(process.stdout.isTTY),
+      })
+    : null;
+if (route === 'usage' || command === 'help' || command === '--help' || command === '-h') {
   console.log(USAGE);
   process.exit(command ? 0 : 2);
 }
@@ -2112,7 +2121,7 @@ if (command === 'serve') {
   // Without a server: a worker pushes its own branch and opens or updates its pull request (src/pushBranch.ts).
   const { pushBranchCli } = await code('pushBranch');
   process.exitCode = await pushBranchCli(rest);
-} else if (opensBare || (command === 'open' && !envSource(process.env, 'URL'))) {
+} else if (route === 'app') {
   // Without a server: the Mac app, built when missing or out of date, or the page in the browser (src/openApp.ts).
   const { openCli } = await code('openApp');
   process.exitCode = await openCli(rest, root);
@@ -2122,10 +2131,12 @@ if (command === 'serve') {
 } else if (command === 'setup') {
   const { runSetup } = await code('setupCli');
   process.exitCode = await runSetup(rest, root);
-} else if (command !== undefined) {
-  const handler = Object.hasOwn(commands, command) ? commands[command] : /^[a-z][a-z0-9-]{0,39}$/.test(command) ? (/** @type {string[]} */ args) => moduleCommand(command, args) : undefined;
+} else {
+  // BULBBOARD_URL's page (route 'url') is the command open of the map, also for `bulbboard` alone.
+  const name = route === 'url' ? 'open' : /** @type {string} */ (command);
+  const handler = Object.hasOwn(commands, name) ? commands[name] : /^[a-z][a-z0-9-]{0,39}$/.test(name) ? (/** @type {string[]} */ args) => moduleCommand(name, args) : undefined;
   if (!handler) {
-    console.error(`Unknown command "${command}".\n\n${USAGE}`);
+    console.error(`Unknown command "${name}".\n\n${USAGE}`);
     process.exit(2);
   }
   try {
