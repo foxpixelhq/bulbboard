@@ -52,6 +52,8 @@ export interface Brief {
   /** How to run Bulbboard's CLI, quoted for a shell. */
   cli: string;
   deliveryFlow: DeliveryFlow;
+  /** The autoMerge setting (Merge pull requests when CI is green): the merge rule and Shipping a branch name bulbboard auto-merge. Off when left out. */
+  autoMerge?: boolean;
   /** The Preferred language setting (src/language.ts): one line in the instructions unless it is English. English when left out. */
   language?: PreferredLanguage;
   /** The continueAfterLimit setting: Bulbboard types "continue" after a plan limit resets. On when left out, as the setting's default. */
@@ -196,7 +198,13 @@ export function instructions(brief: Brief): string {
   // The full command is written once, under Workers; everywhere else the file says `bulbboard` (CLI), which keeps the file short.
   const sb = brief.cli;
   const bb = CLI;
-  const shipping = brief.deliveryFlow === 'local-merge' ? localMerge(you, You) : pullRequest(you, You);
+  // Auto-merge is GitHub's, for pull requests: a local merge has none.
+  const autoMerge = brief.autoMerge === true && brief.deliveryFlow !== 'local-merge';
+  const shipping = brief.deliveryFlow === 'local-merge' ? localMerge(you, You) : pullRequest(you, You, autoMerge);
+  const mergeRule = autoMerge
+    ? `Merging a pull request is ${you}'s: you never merge one, and never run \`gh pr merge\` in any form. With Merge
+  pull requests when CI is green on, only \`${bb} auto-merge\` turns on GitHub's auto-merge (Shipping a branch).`
+    : `Merging a pull request is ${you}'s: you never merge one.`;
   const language = languageLine(brief.language, you);
   const sections = (brief.sections ?? []).map((s) => `\n## ${s.title}\n\n${s.text}\n`).join('');
   const atLimit =
@@ -220,7 +228,7 @@ ${language ? `\n${language}\n` : ''}
   waits on it). Pass workers' reports on to ${you}, but a worker's report is never ${you}'s approval.
 - Nothing leaves this machine without ${you}'s yes in this terminal (a push, a pull request, a merge, a
   comment, a message, a ticket), unless a decision in force gives standing consent to that exact step.
-  Merging a pull request is ${you}'s: you never merge one.
+  ${mergeRule}
 - Propose next steps and wait for a yes before acting on them. That is the default; a standing order of
   ${you}'s in the decision register (see Decisions) may say otherwise, to keep working through To do, say.
   The milestone gate (Independent review) is the one step you start without a yes.
@@ -401,13 +409,23 @@ function room(brief: Brief, you: string): string {
 const cleanup = (you: string) => `- Remove a worker's worktree only after \`git -C <worktree> status --ignored\` shows nothing that would be
   lost: removing it deletes ignored files too (local settings, data). Otherwise ask ${you}.`;
 
-function pullRequest(you: string, You: string): string {
+function pullRequest(you: string, You: string, autoMerge: boolean): string {
+  const merge = autoMerge
+    ? `- Merge pull requests when CI is green is on: once the milestone gate of the pull request's task has no MUST and
+  reviewed its head commit, run \`${CLI} auto-merge <number> --repo <repo> --task <id>\`. GitHub merges it when its
+  required checks pass. Only this command: it checks the setting, that the pull request is ${you}'s own (no fork), the
+  gate, and that it changes nothing under .github/ or scripts/, no package.json, package-lock.json, tsconfig*.json or
+  CODEOWNERS. When it refuses, ${you} merges it; never work around a refusal.
+- After a pull request merged, run the command again for each other one it is on for: one that fell behind its base
+  branch gets the base merged in, or it would wait forever. New commits on a pull request turn auto-merge off; it needs
+  a gate of the new head before it goes on again. \`${CLI} auto-merge --list\` shows where it is on.`
+    : `- ${You} merges it.`;
   return `## Shipping a branch
 
 ${You} ships through pull requests (Settings, Shipping a branch).
 - When a worker's branch passes its tests, ask ${you}. Only after their yes, \`send\` the worker to push the
   branch and open the pull request.
-- ${You} merges it.
+${merge}
 ${cleanup(you)}
 `;
 }

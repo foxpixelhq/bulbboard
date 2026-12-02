@@ -121,7 +121,8 @@ import { INBOX_PATH, type NotificationsSeen, seenAfter } from './appChannel.ts';
 import { AppWatch } from './macApp.ts';
 import { childEnv } from './sessionEnv.ts';
 import { clearWait, readWaits } from './waits.ts';
-import { LOG_CAP_BYTES, LOG_CHECK_MS, installCrashHandlers, keepLogTrimmed, log, trimLog } from './log.ts';
+import { type AutoMergeDeps, disableAll, disabledWords } from './autoMerge.ts';
+import { LOG_CAP_BYTES, LOG_CHECK_MS, describeReason, installCrashHandlers, keepLogTrimmed, log, trimLog } from './log.ts';
 
 // A rejection or an exception nothing caught ends the server with its reason and a time in server.log.
 installCrashHandlers();
@@ -163,7 +164,7 @@ const guideAuto = (): boolean => firstStart && guide.status === null;
 const settings = await SettingsStore.load(paths.settings);
 let token = await loadToken(paths.token);
 // The token and the logs rely on these modes; a folder made earlier, or a log launchd made, may be looser.
-await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log']);
+await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log', 'auto-merge.jsonl']);
 const port = settings.get('port');
 for (const problem of settings.report().problems) console.warn(problem);
 
@@ -176,6 +177,7 @@ const brief = (): Brief => ({
   maxBackground: settings.get('maxBackground'),
   cli,
   deliveryFlow: settings.get('deliveryFlow'),
+  autoMerge: settings.get('autoMerge') === 'on',
   language: settings.get('preferredLanguage'),
   continueAfterLimit: settings.get('continueAfterLimit') === 'on',
   adaptToMac: settings.get('adaptToMac') === 'on',
@@ -1259,8 +1261,25 @@ async function dashboardState(): Promise<DashboardState> {
   });
 }
 
+/** `bulbboard auto-merge` and its setting (src/autoMerge.ts): gh, the setting read now, the reviews as the gate reads them, the log. */
+const autoMerge: AutoMergeDeps = {
+  run,
+  on: () => settings.get('autoMerge') === 'on',
+  reviews: () => readReviews(paths.reviews, Number.POSITIVE_INFINITY, reviewAuthorship),
+  logFile: paths.autoMerge,
+  say: (message) => log('auto-merge', message),
+};
+// The setting off at the start (changed in the file while Bulbboard was not running): auto-merge goes off wherever Bulbboard turned it on.
+if (settings.get('autoMerge') === 'off') {
+  void disableAll(autoMerge, 'start').then((r) => {
+    const words = disabledWords(r);
+    if (words) log('auto-merge', words);
+  }, (err: unknown) => log('auto-merge', `turning auto-merge off at the start failed: ${describeReason(err)}`));
+}
+
 const actionContext: ActionContext = {
   platform,
+  autoMerge,
   home,
   projectRoot,
   paths,

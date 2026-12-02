@@ -10,6 +10,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type RunResult, type Runner, run as realRun } from '../src/run.ts';
 import { PUSH_EXIT, githubRepo, prText, pushBranchCli } from '../src/pushBranch.ts';
+import { readLog } from '../src/autoMerge.ts';
 import { scratch } from './helpers.ts';
 
 /** Git with no global or system config of the person running the tests (hooks, signing, a default branch). */
@@ -74,7 +75,7 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
 }
 
 /** gh and origin's URLs stood in for; every other command is real. `prs` is what gh pr list answers. */
-function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult; auth?: RunResult } = {}) {
+function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create?: RunResult; edit?: RunResult; auth?: RunResult; disable?: RunResult } = {}) {
   const gh: string[][] = [];
   const pushes: string[][] = [];
   const run: Runner = async (command, args, options) => {
@@ -84,6 +85,7 @@ function fakes(o: { prs?: unknown[] | RunResult; urls?: [string, string]; create
       gh.push(args);
       if (args[1] === 'list') return Array.isArray(o.prs) || o.prs === undefined ? ok(JSON.stringify(o.prs ?? [])) : o.prs;
       if (args[1] === 'create') return o.create ?? ok('Creating pull request\nhttps://github.com/ada/demo/pull/7\n');
+      if (args[1] === 'merge') return o.disable ?? ok('');
       return o.edit ?? ok('https://github.com/ada/demo/pull/5\n');
     }
     if (command === 'git' && args[0] === 'remote' && args[1] === 'get-url') {
@@ -166,7 +168,7 @@ describe('bulbboard push-branch', () => {
     // To the URL it checked, not to the name origin, which a command left running could point elsewhere meanwhile.
     assert.deepEqual(f.pushes, [['push', '--no-follow-tags', '--recurse-submodules=no', REPO, 'refs/heads/work:refs/heads/work']]);
     assert.deepEqual(f.gh, [
-      ['pr', 'list', '--repo=github.com/ada/demo', '--head=work', '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository'],
+      ['pr', 'list', '--repo=github.com/ada/demo', '--head=work', '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository,autoMergeRequest'],
       ['pr', 'create', '--repo=github.com/ada/demo', '--base=main', '--head=work', '--title=[Tasks] Make it', '--body=## What changes\nAll of it.'],
     ]);
     assert.equal(answer.out, 'push-branch: pushed work to origin and opened a pull request into main: https://github.com/ada/demo/pull/7');
@@ -180,16 +182,40 @@ describe('bulbboard push-branch', () => {
       ['no file: the push alone', null, null, /^push-branch: pushed work to origin; pull request #5 has it: https:\/\/github\.com\/ada\/demo\/pull\/5$/],
       ['a file: its title and body too', 'New title\nNew body\n', ['pr', 'edit', '5', '--repo=github.com/ada/demo', '--title=New title', '--body=New body'], /pull request #5 has it, with the title and body of .*pull-request\.md: https:/],
     ];
+    let f0: ReturnType<typeof fakes> | null = null;
     for (const [name, text, edit, said] of cases) {
       const r = setup(t);
       if (text !== null) r.text(text);
       const f = fakes({ prs: [fork, open] });
+      f0 = f;
       const answer = await cli(r, f.run);
       assert.equal(answer.code, PUSH_EXIT.pushed, `${name}: ${answer.note}`);
       assert.equal(refAt(r.origin, 'refs/heads/work'), git(r.wt, 'rev-parse', 'HEAD'), name);
       assert.deepEqual(f.gh.slice(1), edit === null ? [] : [edit], name);
       assert.match(answer.out, said, name);
     }
+    // Auto-merge on for the open pull request (src/autoMerge.ts): off before the push, written in the log; when gh cannot turn it off, nothing is pushed.
+    const merging = { ...open, autoMergeRequest: { enabledAt: '2026-12-02T00:00:00Z' } };
+    for (const [name, disable, code] of [['turned off', ok(''), PUSH_EXIT.pushed], ['gh failing', failed('GraphQL: no'), PUSH_EXIT.refused]] as const) {
+      const r = setup(t);
+      const f = fakes({ prs: [merging], disable });
+      const answer = await cli(r, f.run);
+      assert.equal(answer.code, code, `${name}: ${answer.note}`);
+      assert.deepEqual(f.gh[1], ['pr', 'merge', '5', '--repo=github.com/ada/demo', '--disable-auto'], name);
+      const log = path.join(r.home, '.config', 'bulbboard', 'auto-merge.jsonl');
+      if (code === PUSH_EXIT.pushed) {
+        assert.match(answer.note, /^push-branch: turned auto-merge off on pull request #5: the new commits need a milestone gate before it goes on again\.$/, name);
+        assert.equal(refAt(r.origin, 'refs/heads/work'), git(r.wt, 'rev-parse', 'HEAD'), name);
+        assert.deepEqual((await readLog(log)).map((l) => [l.event, l.pr, l.by]), [['disabled', 5, 'push-branch']], name);
+      } else {
+        assert.match(answer.note, /auto-merge is on for pull request #5, and gh pr merge --disable-auto failed: GraphQL: no\./, name);
+        assert.deepEqual(f.pushes, [], `${name}: no push`);
+        assert.deepEqual(await readLog(log), [], name);
+      }
+    }
+    // Without it on, no gh pr merge at all.
+    assert.ok(!f0!.gh.some((a) => a[1] === 'merge'), 'auto-merge off: nothing turned off');
+
     // Only a fork's pull request of the same name, closed: none of its own, so it opens one.
     const r = setup(t);
     r.text('Title\n');

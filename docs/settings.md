@@ -16,6 +16,7 @@ environment is shown locked.
 | Compact at (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) | Claude Code's | | new sessions |
 | Hand off at (`handoffAt`) | 300k tokens (0 = never asks) | | now |
 | Shipping a branch (`deliveryFlow`) | pull request; or local merge, then push | | new sessions (the orchestrator reads it when it starts) |
+| Merge pull requests when CI is green (`autoMerge`) | off; or on: the orchestrator may turn on GitHub's auto-merge with `bulbboard auto-merge` ([below](#merge-pull-requests-when-ci-is-green)) | | now (the command reads it each time; the orchestrator's rules when it starts) |
 | Work pace | Balanced; or Light, Full speed, Custom. Not a setting of its own: the level is read from the five below and never stored; picking one sets all five in one save ([how it works](#work-pace)) | | now (Subagents per worker: new sessions) |
 | Trunks (sessions at once) | 6 | | now |
 | Adapt to the Mac (`adaptToMac`) | on; or off: only Trunks counts | | now |
@@ -321,6 +322,24 @@ Code.
 How the orchestrator ships a worker's finished branch, always after your yes: push it and open a pull
 request, or merge it into the default branch here (tested first in a throwaway clone) and push that. The
 orchestrator reads it when it starts.
+
+### Merge pull requests when CI is green
+
+Off (the default), you merge every pull request. On, the orchestrator may turn on GitHub's auto-merge for a pull
+request with `bulbboard auto-merge`, and GitHub merges it once its required checks pass. The command checks
+everything itself, each time: the setting; that the caller is the orchestrator; that the pull request is open, not a
+draft, opened by the account `gh` is logged in as, from a branch of the same repo (no fork, no outside
+contributor); that it changes nothing under `.github/` or `scripts/`, no `package.json`, `package-lock.json`,
+`tsconfig*.json` or `CODEOWNERS`; and that the milestone gate of its task reviewed exactly its head commit with no
+MUST. A pull request that is behind its base branch gets the base merged in (`gh pr update-branch`), so a ruleset
+that wants branches up to date does not hold it forever; the orchestrator runs the command again after each merge.
+New commits pushed with `bulbboard push-branch` turn auto-merge off until a gate saw them.
+
+Each step is a line of `auto-merge.jsonl` in Bulbboard's folder and of `server.log` (the pull request, its commit,
+the gate's reviews and verdicts); `bulbboard auto-merge --list` prints them. Turning the setting off turns
+auto-merge off at once on every pull request Bulbboard turned it on for, and Settings says how many; a start of
+Bulbboard with the setting off does the same. Only for pull requests (Shipping a branch, Pull request); the repo
+needs Allow auto-merge in its settings on GitHub, a step that is yours. Details in [the cli](cli.md#merge-a-pull-request-when-ci-is-green).
 
 ### Merge main without asking
 

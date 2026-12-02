@@ -120,6 +120,10 @@ bulbboard sync-main                        a worker merges the default branch in
                                              permission prompt, when Settings allows it (below)
 bulbboard push-branch                      a worker pushes its own branch and opens or updates its pull request
                                              without a permission prompt, when Settings allows it (below)
+bulbboard auto-merge <pr> --repo <repo> --task <id>
+                                           the orchestrator turns on GitHub's auto-merge for your own pull
+                                             request whose milestone gate has no MUST, when Settings allows it;
+                                             --list prints every pull request it turned it on or off for (below)
 bulbboard setup [--dry-run] [--yes] [--remove] [--no-login] [--no-statusline] [--no-skill] [--no-cli]
   [--no-guardrails] [--no-app] [--agent claude]   every change setup would make, then made with your yes;
                                              --remove takes them back (install.md); --help (-h) lists the options
@@ -326,6 +330,39 @@ Merging stays with you; it never merges. Exit 0: pushed, and the pull request op
 push or gh failed on the way (a push origin rejects is never forced); the line says which, and whether the
 branch was pushed. Exit 2: refused, or given an argument; nothing was pushed. The limits and what they do not
 hold are in [the security model](security-model.md#push-and-pull-request-without-asking-a-setting-off-by-default).
+
+An open pull request with GitHub's auto-merge on gets it turned off (`gh pr merge --disable-auto`) before the push:
+the gate that let it merge by itself saw the commit before this one ([auto-merge](#merge-a-pull-request-when-ci-is-green)).
+When that fails, nothing is pushed.
+
+## Merge a pull request when CI is green
+
+`bulbboard auto-merge <pr> --repo <repo> --task <id>` turns on GitHub's auto-merge for one pull request
+(`gh pr merge --auto --merge`), so GitHub merges it once its required checks pass. Only the orchestrator may run
+it (a worker, and a command outside every session, are refused), only with Settings › Merge pull requests when CI is
+green on (off by default), and it is the only way Bulbboard turns auto-merge on. `<pr>` is the number (`12`, `#12`)
+or the address of a pull request of the repo's `origin` on github.com. It refuses, and says why, unless:
+
+- the pull request is open and not a draft;
+- its author is the account `gh` is logged in as, and its head branch is in the same repo (not a fork);
+- no file it changes, or renames away from, is under `.github/` or `scripts/`, or is a `package.json`,
+  `package-lock.json`, `tsconfig*.json` or `CODEOWNERS` (GitHub's own list of the files, page by page, which must
+  hold as many as the pull request changes);
+- the milestone gate of the task (`bulbboard review <branch> --repo <repo> --task <id>`) reviewed exactly the pull
+  request's head commit, and every review of that task at that commit is finished with no MUST, and none says
+  changes-required or blocked.
+
+Then it reads the head commit once more: when it moved meanwhile, auto-merge goes off again. When the pull request
+is behind its base branch, it runs `gh pr update-branch` (GitHub merges the base into it), as a ruleset that wants
+branches up to date would otherwise hold it forever. Run again on a pull request it is already on for, it only does
+that update: the orchestrator runs it for each such pull request after another one merged. New commits pushed with
+`bulbboard push-branch` turn auto-merge off, and the new head needs a gate before it goes on again.
+
+The repo needs Allow auto-merge in its settings on GitHub; without it, gh's refusal is passed on. Every enable,
+update and disable is a line of `~/.config/bulbboard/auto-merge.jsonl` (the pull request, its head commit, the task
+and the gate's reviews with their verdicts) and of `server.log`; `bulbboard auto-merge --list` prints them. Turning
+the setting off turns auto-merge off on every pull request the log holds as on, and so does a start of Bulbboard with
+the setting off.
 
 ## What sessions may do
 

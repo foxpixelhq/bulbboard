@@ -16,12 +16,15 @@
 // tags, no submodules. A pull request of this branch that is open gets the push, and the title and body of
 // `$CLAUDE_JOB_DIR/tmp/pull-request.md` when the worker wrote it (first line the title, the rest the body);
 // with none open, one is opened into the default branch with that text, and without the file nothing is pushed.
+// An open pull request with GitHub's auto-merge on (src/autoMerge.ts) has it turned off before the push: the gate that
+// let it merge by itself saw the commit before this one.
 // No argument: the worker is the session it runs in. No server needed.
 import { readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import path from 'node:path';
 import { chooseAppDir } from './brand.ts';
 import { claudeConfigDir } from './claudeConfig.ts';
+import { appendLog } from './autoMerge.ts';
 import { appPathsIn } from './paths.ts';
 import { ghAdvice } from './ghReady.ts';
 import { ownBranch } from './refGuard.ts';
@@ -124,6 +127,8 @@ interface Listed {
   url: string;
   state: string;
   isCrossRepository: boolean;
+  /** Set while GitHub's auto-merge is on for it (src/autoMerge.ts); null or missing otherwise. */
+  autoMergeRequest?: unknown;
 }
 
 /** The pull requests whose head is this repo's branch (not a fork's of the same name), from `gh pr list --json`; null when it is not that JSON. */
@@ -212,7 +217,7 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
   const notReady = await ghAdvice(run);
   if (notReady !== null) return refuse(`${notReady} Until then ${PUSH_WORDS.ask(operator).replace(/^L/, 'l')}`);
 
-  const listed = await gh(['pr', 'list', `--repo=${repo}`, `--head=${branch}`, '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository']);
+  const listed = await gh(['pr', 'list', `--repo=${repo}`, `--head=${branch}`, '--state=all', '--limit=20', '--json=number,url,state,isCrossRepository,autoMergeRequest']);
   const prs = listed.code === 0 ? ownPullRequests(listed.stdout) : null;
   if (prs === null) return refuse(`gh pr list failed: ${said(listed)}`);
   const open = prs.find((p) => p.state === 'OPEN');
@@ -247,6 +252,15 @@ export async function pushBranchCli(words: string[], io: SyncIo = {}): Promise<n
     return prefixes.some((p) => url.startsWith(p)) ? `a url.*.insteadOf or pushInsteadOf rule of git's config would rewrite ${shown([url])[0]} again when it is pushed to. ${PUSH_WORDS.ask(operator)}` : null;
   };
   const pushTo = [...new Set(urls.push)];
+
+  // Auto-merge on for the open pull request (src/autoMerge.ts): its gate saw the commit it has now, not the one this
+  // pushes, so it goes off before the push, and the orchestrator asks for a gate of the new commit. Not off: no push.
+  if (open?.autoMergeRequest) {
+    const off = await gh(['pr', 'merge', String(open.number), `--repo=${repo}`, '--disable-auto']);
+    if (off.code !== 0) return refuse(`auto-merge is on for pull request #${open.number}, and gh pr merge --disable-auto failed: ${said(off)}. ${PUSH_WORDS.ask(operator)}`);
+    await appendLog(paths.autoMerge, { at: Date.now(), event: 'disabled', repo: repoName, pr: open.number, url: open.url, sha: null, task: null, gate: null, by: 'push-branch', why: `a new push of ${branch}, which no gate has seen` }).catch(() => {});
+    note(`push-branch: turned auto-merge off on pull request #${open.number}: the new commits need a milestone gate before it goes on again.`);
+  }
 
   // That branch only, to the same name, to each push URL checked above, by the URL itself and not by the name origin:
   // a change of origin while this runs (a command the worker left running) moves nothing. No `+`, no --force, no tags

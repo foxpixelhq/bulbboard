@@ -1,4 +1,5 @@
 // The settings dialog: saving settings, start at login, a test notification.
+import { disableAll, disabledWords } from '../autoMerge.ts';
 import { setStartAtLogin } from '../install.ts';
 import { prepareWorkspace } from '../orchestrator.ts';
 import { paceMessage } from '../workPace.ts';
@@ -33,11 +34,14 @@ export function settingActions(ctx: ActionContext): Record<string, Action> {
         if (changed('configHold') && after.configHold === 'off') await ctx.configWatch?.release();
         // Push and open pull requests without asking needs gh logged in to github.com: turned on, it says so when it is not.
         const gh = changed('pushBranch') && after.pushBranch === 'on' ? await ctx.ghReady?.() : null;
+        // Merge pull requests when CI is green turned off: auto-merge goes off on every pull request Bulbboard turned it on for (src/autoMerge.ts).
+        const merges = changed('autoMerge') && after.autoMerge === 'off' && ctx.autoMerge ? await disableAll(ctx.autoMerge, 'setting') : null;
         await prepareWorkspace(paths.orchestrator, brief());
         const restart = settings.report().restartNeeded.length > 0;
         const saved = restart ? 'Saved. The port changes when Bulbboard restarts.' : 'Saved.';
+        const off = merges === null ? null : disabledWords(merges);
         // The level the saved values read as: the page shows it, it never works it out itself.
-        return respond({ ok: true, message: gh ? `${saved} ${gh}` : saved, data: { level: settings.report().workPace.level } });
+        return respond({ ok: true, message: [saved, gh, off].filter((s) => s).join(' '), data: { level: settings.report().workPace.level } });
       },
     },
     /** Work pace in the settings: a level sets all its knobs in one update (src/workPace.ts); Custom keeps the values. */

@@ -219,6 +219,14 @@ const USAGE = `Usage: bulbboard <command>
                                    list says how many) and older ones move to history by age (the answer to
                                    decision says which), so a decision is never refused for room;
                                    the user pins a standing order on the page and it never ages out
+  auto-merge <pr> --repo <repo> --task <id>
+                                   the orchestrator only, with Merge pull requests when CI is green on:
+                                   turn on GitHub's auto-merge for your own pull request (not a fork's, not
+                                   a draft) once the milestone gate of its task reviewed its head commit
+                                   and has no MUST, and it changes nothing under .github/ or scripts/, no
+                                   package.json, package-lock.json, tsconfig*.json or CODEOWNERS; run again
+                                   on one it is on for, it brings the base branch in when the pull request
+                                   is behind. --list: every pull request it was turned on or off for
   anchor [--hook]                  the anchor for the orchestrator: the user's decisions, what waits on them,
                                    the board, the workers, and your first and latest commands, from Bulbboard's records
                                    (about 4000 characters). --hook is how the SessionStart hook runs it: JSON
@@ -1669,6 +1677,17 @@ const commands = {
       throw new CliError('Usage: bulbboard decision "<the standing order or decision>" [--quote "<their words>"] [--repo R] [--replaces <id>], or bulbboard decision ["<your note>"] --reply "<their reply>" --shown "<your words they answered>" [--repo R] [--replaces <id>]', 2);
     }
     console.log((await action('decisions.add', { text: words.join(' '), quote: options.quote, reply: options.reply, shown: options.shown, repo: options.repo, replaces: options.replaces })).message);
+  },
+
+  /** `auto-merge <pr> --repo <repo> --task <id>`: the orchestrator turns GitHub's auto-merge on (src/autoMerge.ts); `--list`: the log. */
+  async 'auto-merge'(args) {
+    const { words, options } = parseArgs(args, ['repo', 'task'], ['list']);
+    if (options.list) {
+      if (words.length > 0 || options.repo || options.task) throw new CliError('Usage: bulbboard auto-merge --list', 2);
+      return console.log((await action('automerge.list', {})).message);
+    }
+    if (words.length !== 1 || !options.repo || !options.task) throw new CliError('Usage: bulbboard auto-merge <pull request number or address> --repo <repo> --task <id>, or bulbboard auto-merge --list', 2);
+    console.log((await action('automerge.enable', { pr: words[0], repo: options.repo, task: options.task })).message);
   },
 
   async decisions(args) {

@@ -729,6 +729,30 @@ where you look, and the merge is yours: the command never merges, nor runs `gh p
 pre-push hook runs with the push, as any code in the repo the worker runs. Off, nothing changes from
 before: a push and a pull request ask.
 
+### Merge when CI is green (a setting, off by default)
+
+With Merge pull requests when CI is green on, `bulbboard auto-merge` (src/autoMerge.ts) turns on GitHub's
+auto-merge for a pull request, and GitHub merges it once the repo's required checks pass: a merge without your
+look at that moment. Who may merge is decided in code, each time, never by the orchestrator's prompt:
+
+- **The caller**: the orchestrator (proved by its process, as for the task board) or the page; a worker, and a
+  command outside every session, are refused. A worker's own `gh pr merge` still asks you (the outward hook).
+- **The pull request**: open, not a draft, its author the account `gh` is logged in as, its head branch in the same
+  repo (not a fork): an outside contributor's pull request never merges by itself.
+- **The files**: none it changes, or renames away from, is under `.github/` (workflows, CODEOWNERS, the files that
+  build and publish) or `scripts/` (the release scripts), or is a `package.json`, `package-lock.json`,
+  `tsconfig*.json` or `CODEOWNERS`, by GitHub's own list, which must be complete.
+- **The gate**: the milestone gate of its task reviewed exactly the pull request's head commit, and no review of
+  the task at that commit has a MUST or rejects the work. The head is read again right after auto-merge goes on,
+  and a moved head turns it off again. `bulbboard push-branch` turns it off before it pushes new commits.
+
+What it does not hold: a pull request's head can still move after that last read by a push that is not
+push-branch's (your own, or one you allowed), and auto-merge stays on, since GitHub keeps it on for a push by
+someone with write access. GitHub merges the base into a pull request that is behind (`gh pr update-branch`); that
+merge commit is GitHub's, and no gate reviews it. The required checks are the repo's ruleset: Bulbboard does not read
+or change it. Every step is a line of `auto-merge.jsonl` and `server.log`; turning the setting off turns auto-merge
+off on every pull request Bulbboard turned it on for.
+
 ### Ask, deny, and what the hook cannot see
 
 The hook gives one of three answers (src/outwardCommand.ts, `checkCommand`):
