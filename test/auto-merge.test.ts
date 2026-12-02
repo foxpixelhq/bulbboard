@@ -58,38 +58,45 @@ const view = (o: Record<string, unknown> = {}) =>
     ...o,
   });
 
-/** gh stood in for: `views` answers gh pr view in turn (the last one again after that), `files` the file list's lines. */
+/** A file of a git tree as GitHub's git/trees lists it: [path, mode, type, object]. */
+type Entry = [string, string, string, string];
+const blob = (file: string, object: string, mode = '100644'): Entry => [file, mode, 'blob', object];
+const FORK = '9'.repeat(40);
+const BASE = 'd'.repeat(40);
+/** The trees of a pull request's update: where it forked from main, its head, main now, and GitHub's clean merge of main into the head. */
+const TREES: Record<string, Entry[]> = {
+  [FORK]: [['src', '040000', 'tree', 't0'], blob('src/a.ts', 'a0'), blob('shared.txt', 's0')],
+  [SHA]: [['src', '040000', 'tree', 't1'], blob('src/a.ts', 'aP'), blob('shared.txt', 's0')],
+  [BASE]: [['src', '040000', 'tree', 't2'], blob('src/a.ts', 'a0'), blob('shared.txt', 's1'), blob('new.txt', 'n1')],
+  [OTHER]: [['src', '040000', 'tree', 't3'], blob('src/a.ts', 'aP'), blob('shared.txt', 's1'), blob('new.txt', 'n1')],
+};
+/** A tree's id for a commit: made-up 40 hex characters of its own. */
+const treeOf = (commit: string) => `0${commit.slice(1)}`;
+
 /**
  * gh stood in for: `views` answers gh pr view in turn (the last one again after that), `files` the file list's lines,
- * `compare` GitHub's compare status of a commit against the base (ahead: the commit is on the base), `commit` a commit's
- * parents and what it changes: `merged` the files of the compare from its first parent to it, `base` those the base side
- * brought (the compare to its second parent); each a [file, status, blob]. By default a clean merge: what the base brought.
+ * `compare` GitHub's compare status of a commit against the base (ahead: the commit is on the base), `parents` those of
+ * the head commit, `merged` its tree (by default GitHub's clean merge of main), `truncated` a tree GitHub cut short.
  */
-interface Commit {
-  parents: string[];
-  merged?: string[][];
-  base?: string[][];
-}
-const BROUGHT = [['shared.txt', 'modified', 'b1'], ['new.txt', 'added', 'b2']];
-function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; commit?: Commit } = {}) {
+function fakeGh(o: { views?: string[]; files?: string; login?: string; merge?: RunResult; update?: RunResult; auth?: RunResult; compare?: string; parents?: string[]; merged?: Entry[]; truncated?: boolean } = {}) {
   const calls: string[][] = [];
   const views = [...(o.views ?? [view()])];
+  const trees: Record<string, Entry[]> = { ...TREES, ...(o.merged ? { [OTHER]: o.merged } : {}) };
   const run: Runner = async (command, args) => {
     assert.equal(command, 'gh');
     if (args[0] === 'auth') return o.auth ?? ok('gho_made_up\n');
     calls.push(args);
+    const route = args[1] ?? '';
     if (args[0] === 'pr' && args[1] === 'view') return ok(views.length > 1 ? views.shift()! : views[0]!);
-    if (args[0] === 'api' && args[1] === 'user') return ok(`${o.login ?? 'ada'}\n`);
-    if (args[0] === 'api' && args[1]!.includes('/compare/') && args.at(-1) === '.status') return ok(`${o.compare ?? 'ahead'}\n`);
-    if (args[0] === 'api' && args[1]!.includes('/compare/')) {
-      const c = o.commit ?? { parents: [] };
-      const toBase = c.parents[1] !== undefined && args[1]!.endsWith(`...${c.parents[1]}`);
-      return ok(((toBase ? c.base : c.merged) ?? BROUGHT).map((f) => `${JSON.stringify(f)}\n`).join(''));
-    }
-    if (args[0] === 'api' && args[1] === '-X') return o.update ?? ok('{"message":"Updating pull request branch."}\n');
-    if (args[0] === 'api' && args[1]!.includes('/commits/')) {
-      const c = o.commit ?? { parents: [] };
-      return ok(`${JSON.stringify(c.parents)}\n`);
+    if (args[0] === 'api' && route === 'user') return ok(`${o.login ?? 'ada'}\n`);
+    if (args[0] === 'api' && route === '-X') return o.update ?? ok('{"message":"Updating pull request branch."}\n');
+    if (args[0] === 'api' && route.includes('/compare/') && args.at(-1) === '.status') return ok(`${o.compare ?? 'ahead'}\n`);
+    if (args[0] === 'api' && route.includes('/compare/') && args.at(-1) === '.merge_base_commit.sha') return ok(`${FORK}\n`);
+    if (args[0] === 'api' && route.includes('/commits/') && args.at(-1) === '.commit.tree.sha') return ok(`${treeOf(route.slice(route.lastIndexOf('/') + 1))}\n`);
+    if (args[0] === 'api' && route.includes('/commits/')) return ok(`${JSON.stringify(o.parents ?? [])}\n`);
+    if (args[0] === 'api' && route.includes('/git/trees/')) {
+      const commit = Object.keys(trees).find((c) => route.endsWith(`/git/trees/${treeOf(c)}?recursive=1`));
+      return ok(`${JSON.stringify({ truncated: o.truncated ?? false, tree: commit ? trees[commit] : [] })}\n`);
     }
     if (args[0] === 'api') return ok(o.files ?? '["src/a.ts",null]\n["docs/b.md",null]\n');
     if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--auto')) return o.merge ?? ok('');
@@ -203,33 +210,41 @@ describe('bulbboard auto-merge', () => {
 
     // Run again later, its head now GitHub's merge of main into the commit it was turned on at, behind again: that head
     // is written down, then only the update; no second enable.
-    const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })], commit: { parents: [SHA, 'd'.repeat(40)] } });
+    const again = fakeGh({ views: [view({ headRefOid: OTHER, mergeStateStatus: 'BEHIND', autoMergeRequest: { enabledAt: 'x' } })], parents: [SHA, BASE] });
     const a2 = await enableAutoMerge(INPUT, { ...d1, run: again.run });
     assert.match(a2.message, /^Auto-merge is already on for ada\/demo#7: https:\/\/github\.com\/ada\/demo\/pull\/7\. It was behind main/);
-    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${'d'.repeat(40)}...main`], ['api', `repos/ada/demo/compare/${SHA}...${OTHER}`], ['api', `repos/ada/demo/compare/${SHA}...${'d'.repeat(40)}`], ['api', '-X']]);
+    // Its parents, main's commit on main, where the two forked, and the whole tree of each of the four commits.
+    const trees = [OTHER, SHA, BASE, FORK].flatMap((c) => [['api', `repos/ada/demo/commits/${c}`], ['api', `repos/ada/demo/git/trees/${treeOf(c)}?recursive=1`]]);
+    assert.deepEqual(again.calls.map((a) => a.slice(0, 2)), [['pr', 'view'], ['api', `repos/ada/demo/commits/${OTHER}`], ['api', `repos/ada/demo/compare/${BASE}...main`], ['api', `repos/ada/demo/compare/${SHA}...${BASE}`], ...trees, ['api', '-X']]);
     assert.deepEqual((await readLog(d1.logFile)).map((l) => [l.event, l.sha]), [['enabled', SHA], ['updated', SHA], ['updated', OTHER], ['updated', OTHER]]);
     // Up to date at the head written down: nothing to do.
     const clean = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })] });
     assert.match((await enableAutoMerge(INPUT, { ...d1, run: clean.run })).message, /It is not behind main\.$/);
     assert.deepEqual(clean.calls.map((a) => a[1]), ['view']);
     // A head that is neither, however it got there (a push that was not push-branch's, a merge commit of anything else): off, and refused.
-    const other = 'e'.repeat(40);
-    const merge = [OTHER, 'd'.repeat(40)];
-    const pushes: Array<[string, Commit, string]> = [
-      ['a plain commit', { parents: [OTHER] }, 'ahead'],
-      ['a merge whose first parent is another commit', { parents: ['f'.repeat(40), 'd'.repeat(40)] }, 'ahead'],
-      ['a merge of a commit that is not on main', { parents: merge }, 'diverged'],
-      // The shape of GitHub's merge, with content the base did not bring: by content, not by who signed it.
-      ['a merge with one more change of its own', { parents: merge, merged: [...BROUGHT, ['src/a.ts', 'modified', 'b9']] }, 'ahead'],
-      ['a merge that changed a file the base brought otherwise', { parents: merge, merged: [['shared.txt', 'modified', 'b9']] }, 'ahead'],
-      ['a merge that removed a file the base kept', { parents: merge, merged: [['shared.txt', 'removed', 'b1']] }, 'ahead'],
+    // The log says it was turned on at SHA; the head is OTHER, by default GitHub's clean merge of main (BASE) into SHA.
+    const clean3 = TREES[OTHER]!;
+    const without = (file: string) => clean3.filter((e) => e[0] !== file);
+    type Push = [string, Parameters<typeof fakeGh>[0]];
+    const pushes: Push[] = [
+      ['a plain commit', { parents: [SHA] }],
+      ['a merge whose first parent is another commit', { parents: ['f'.repeat(40), BASE] }],
+      ['a merge of a commit that is not on main', { parents: [SHA, BASE], compare: 'diverged' }],
+      // The shape of GitHub's merge, with content a clean merge would not have: judged by the whole trees, not by who signed it.
+      ['a merge with one more file of its own', { parents: [SHA, BASE], merged: [...clean3, blob('extra.ts', 'x1')] }],
+      ['a merge that changed a file neither side has so', { parents: [SHA, BASE], merged: [...without('shared.txt'), blob('shared.txt', 's9')] }],
+      ['a merge that kept the head’s copy of a file main changed (a revert of main)', { parents: [SHA, BASE], merged: [...without('shared.txt'), blob('shared.txt', 's0')] }],
+      ['a merge that removed a file main kept', { parents: [SHA, BASE], merged: without('shared.txt') }],
+      ['a merge that renamed a file away', { parents: [SHA, BASE], merged: [...without('src/a.ts'), blob('src/b.ts', 'aP')] }],
+      ['a merge that made a file executable', { parents: [SHA, BASE], merged: [...without('src/a.ts'), blob('src/a.ts', 'aP', '100755')] }],
+      ['a tree GitHub cut short', { parents: [SHA, BASE], truncated: true }],
     ];
-    for (const [name, commit, compare] of pushes) {
-      const pushed = fakeGh({ views: [view({ headRefOid: other, autoMergeRequest: { enabledAt: 'x' } })], commit, compare });
+    for (const [name, fake] of pushes) {
+      const pushed = fakeGh({ views: [view({ headRefOid: OTHER, autoMergeRequest: { enabledAt: 'x' } })], ...fake });
       const d4 = deps(t, pushed.run);
-      await appendLog(d4.logFile, { at: 1, event: 'enabled', repo: 'ada/demo', pr: 7, url: 'https://github.com/ada/demo/pull/7', sha: OTHER, task: 't5', gate: null, by: 'orchestrator', why: null });
+      await appendLog(d4.logFile, { at: 1, event: 'enabled', repo: 'ada/demo', pr: 7, url: 'https://github.com/ada/demo/pull/7', sha: SHA, task: 't5', gate: null, by: 'orchestrator', why: null });
       const a4 = await enableAutoMerge(INPUT, d4);
-      assert.deepEqual(a4, { ok: false, code: 'forbidden', message: `Auto-merge not turned on: its head ${other.slice(0, 12)} is neither the commit Bulbboard turned it on at (${OTHER.slice(0, 12)}) nor GitHub's merge of main into it, so it was turned off: the new commits need a gate.` }, name);
+      assert.deepEqual(a4, { ok: false, code: 'forbidden', message: `Auto-merge not turned on: its head ${OTHER.slice(0, 12)} is neither the commit Bulbboard turned it on at (${SHA.slice(0, 12)}) nor GitHub's merge of main into it, so it was turned off: the new commits need a gate.` }, name);
       assert.deepEqual(pushed.calls.at(-1), ['pr', 'merge', '7', '--repo=github.com/ada/demo', '--disable-auto'], name);
       assert.ok(!pushed.calls.some((a) => a[1] === '-X'), `${name}: not updated`);
       assert.deepEqual(stillEnabled(await readLog(d4.logFile)), [], `${name}: the log holds it as off`);

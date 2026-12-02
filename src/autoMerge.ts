@@ -267,28 +267,36 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     const r = await gh(['api', `repos/${input.repo}/compare/${sha}...${pr.baseRefName}`, '--jq', '.status']);
     return r.code === 0 && (r.stdout.trim() === 'ahead' || r.stdout.trim() === 'identical');
   };
-  /** The files GitHub's compare `from...to` lists (from the merge base of the two to `to`): path → its blob there, or `removed`; null when it cannot be read. */
-  const changed = async (from: string, to: string): Promise<Map<string, string> | null> => {
-    const r = await gh(['api', `repos/${input.repo}/compare/${from}...${to}`, '--jq', '.files[] | [.filename, .status, .sha] | @json']);
+  /**
+   * Every file of a commit, from its whole git tree: path → mode, type and object (a blob, a link, a submodule), folders
+   * left out; null when it cannot be read whole (GitHub cut the tree short, or gh failed).
+   */
+  const filesOf = async (commit: string): Promise<Map<string, string> | null> => {
+    const t = await gh(['api', `repos/${input.repo}/commits/${commit}`, '--jq', '.commit.tree.sha']);
+    const tree = t.stdout.trim();
+    if (t.code !== 0 || !SHA.test(tree)) return null;
+    const r = await gh(['api', `repos/${input.repo}/git/trees/${tree}?recursive=1`, '--jq', '{truncated: .truncated, tree: [.tree[] | [.path, .mode, .type, .sha]]} | @json']);
     if (r.code !== 0) return null;
-    const out = new Map<string, string>();
     try {
-      for (const text of r.stdout.split('\n')) {
-        if (text.trim() === '') continue;
-        const [file, status, blob] = JSON.parse(text) as [unknown, unknown, unknown];
-        if (typeof file !== 'string') return null;
-        out.set(file, status === 'removed' ? 'removed' : String(blob));
+      const v = JSON.parse(r.stdout) as { truncated?: unknown; tree?: unknown };
+      if (v.truncated !== false || !Array.isArray(v.tree)) return null;
+      const out = new Map<string, string>();
+      for (const entry of v.tree as unknown[]) {
+        if (!Array.isArray(entry) || entry.length !== 4 || entry.some((x) => typeof x !== 'string')) return null;
+        const [p, mode, type, object] = entry as string[];
+        if (type !== 'tree') out.set(p!, `${mode} ${type} ${object}`);
       }
+      return out;
     } catch {
       return null;
     }
-    return out;
   };
   /**
    * Whether `sha` is a merge of the base branch into `before` that brings nothing of its own, as update-branch makes:
-   * first parent `before`, second a commit of the base, and every file it changes from `before` holds exactly what the
-   * base brought (the same blob, or removed as there). Proved by the content, not by who signed it: a merge pushed by
-   * hand with one more change, or a file both sides changed, fails, and counts as a push no gate saw.
+   * first parent `before`, second a commit of the base, and every file whose entry differs from `before` (added,
+   * removed, renamed, its content or its mode changed) is exactly that file of the base commit, or absent from both.
+   * Proved by the whole trees, not by who signed it: a merge with one more change, or a file both sides changed,
+   * fails, and counts as a push no gate saw.
    */
   const baseMergeOf = async (sha: string, before: string): Promise<boolean> => {
     if (!SHA.test(sha) || !SHA.test(before)) return false;
@@ -302,10 +310,20 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     }
     if (!Array.isArray(parents) || parents.length !== 2 || parents[0] !== before || typeof parents[1] !== 'string' || !SHA.test(parents[1])) return false;
     if (!(await onBase(parents[1]))) return false;
-    const merged = await changed(before, sha);
-    const brought = await changed(before, parents[1]);
-    if (merged === null || brought === null) return false;
-    return [...merged].every(([file, blob]) => brought.get(file) === blob);
+    // Where the two sides parted: the merge base of the head and the base commit.
+    const mb = await gh(['api', `repos/${input.repo}/compare/${before}...${parents[1]}`, '--jq', '.merge_base_commit.sha']);
+    const forkedAt = mb.stdout.trim();
+    if (mb.code !== 0 || !SHA.test(forkedAt)) return false;
+    const [merged, head, base, fork] = [await filesOf(sha), await filesOf(before), await filesOf(parents[1]), await filesOf(forkedAt)];
+    if (merged === null || head === null || base === null || fork === null) return false;
+    // Each file as a clean merge has it: the base's where only the base changed it, the head's where only the head did;
+    // one both sides changed is no clean merge, and fails.
+    const paths = new Set([...merged.keys(), ...head.keys(), ...base.keys(), ...fork.keys()]);
+    return [...paths].every((p) => {
+      const [h, b, o] = [head.get(p), base.get(p), fork.get(p)];
+      const want = h === o ? b : b === o || b === h ? h : null;
+      return want !== null && merged.get(p) === want;
+    });
   };
 
   // Already turned on by Bulbboard and still on at GitHub: only keep it from waiting behind its base branch. Its head must be
