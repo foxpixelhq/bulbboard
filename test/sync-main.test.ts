@@ -26,7 +26,8 @@ const SESSION = 'sess-0001';
 const PID = process.ppid;
 
 /**
- * A clone with origin/HEAD, its main checkout on main and a linked worktree on `work`, each a commit ahead;
+ * A clone with origin/HEAD, its main checkout on main and a linked worktree on `work` a commit ahead, and origin's
+ * main a commit ahead of the clone's;
  * a made-up home folder beside them with Bulbboard's default data folder (settings, worker-kinds.json) and
  * ~/.claude (sessions/<pid>.json).
  */
@@ -40,7 +41,8 @@ function setup(t: { after(fn: () => void): void }, o: { settings?: Record<string
   const clone = path.join(base, 'clone');
   const wt = path.join(base, 'wt');
   git(clone, 'worktree', 'add', '-q', '-b', 'work', wt);
-  commit(clone, 'main.txt', 'from main\n');
+  // Finished work is merged on origin: its main is ahead of the clone's.
+  commit(origin, 'main.txt', 'from main\n');
   commit(wt, 'work.txt', 'from work\n');
   const home = path.join(base, 'home');
   const data = path.join(home, '.config', 'bulbboard');
@@ -191,18 +193,32 @@ describe('bulbboard sync-main', () => {
     assert.equal(git(off.wt, 'rev-parse', 'HEAD'), head, 'nothing merged');
 
     const r = setup(t);
+    // A local branch named like the remote one is never what is merged.
+    git(r.clone, 'branch', 'origin/main', 'main');
+    git(r.origin, 'tag', 'v9.9.9');
     const ran: string[] = [];
     const merged = await cli(r, r.wt, { run: (command, args, options) => (ran.push(command), run(command, args, options)) });
     assert.equal(merged.code, SYNC_EXIT.merged, merged.note);
     assert.deepEqual(ran.filter((c) => c.endsWith('ps')), [['/bin/ps', '/usr/bin/ps'].find((p) => existsSync(p))], 'the system’s ps, by its path');
-    assert.match(merged.out, /^sync-main: merged main into work: /);
-    assert.equal(isAncestor(r.wt, 'main'), true, 'main is in the branch');
+    assert.match(merged.out, /^sync-main: merged origin\/main into work: /);
+    assert.equal(isAncestor(r.wt, git(r.origin, 'rev-parse', 'main')), true, "origin's main as it is now is in the branch");
+    assert.equal(existsSync(path.join(r.wt, 'main.txt')), true, 'with the commit the clone did not have');
     assert.equal(git(r.wt, 'rev-parse', '--abbrev-ref', 'HEAD'), 'work', 'still on its own branch');
-    assert.equal(git(r.clone, 'log', '-1', '--format=%s', 'main'), 'main.txt: from main', 'main itself did not move');
-    assert.equal(existsSync(path.join(r.wt, 'main.txt')), true);
+    assert.equal(git(r.clone, 'log', '-1', '--format=%s', 'main'), 'shared.txt: one', 'the local main did not move');
+    assert.equal(git(r.clone, 'rev-parse', 'refs/remotes/origin/main'), git(r.origin, 'rev-parse', 'main'), 'origin/main is fetched');
+    assert.equal(git(r.clone, 'tag', '--list'), '', 'no tag fetched');
     const again = await cli(r, r.wt);
     assert.equal(again.code, SYNC_EXIT.merged);
     assert.match(again.out, /Already up to date/);
+
+    // Without an origin, the local default branch.
+    const local = setup(t);
+    git(local.clone, 'remote', 'remove', 'origin');
+    commit(local.clone, 'local.txt', 'from the local main\n');
+    const alone = await cli(local, local.wt);
+    assert.equal(alone.code, SYNC_EXIT.merged, alone.note);
+    assert.match(alone.out, /^sync-main: merged main into work: /);
+    assert.equal(isAncestor(local.wt, 'main'), true, 'the local main is in the branch');
   });
 
   it('refuses a read-only worker, another worktree, a main checkout, other folders named by the caller and any argument, with nothing merged', async (t) => {
@@ -229,13 +245,13 @@ describe('bulbboard sync-main', () => {
     }
   });
 
-  it('leaves a conflict in the merge, lists its files, and tells the worker to finish with git commit --no-edit; after a merge stopped by time, to check the worktree', async (t) => {
+  it('leaves a conflict in the merge, lists its files, and tells the worker to finish with git commit --no-edit; after a merge stopped by time, to check the worktree; with no fetch, merges nothing', async (t) => {
     const r = setup(t);
-    commit(r.clone, 'shared.txt', 'main says\n');
+    commit(r.origin, 'shared.txt', 'main says\n');
     commit(r.wt, 'shared.txt', 'work says\n');
     const answer = await cli(r, r.wt);
     assert.equal(answer.code, SYNC_EXIT.stopped);
-    assert.match(answer.note, /merging main into work stopped at a conflict.*\n {2}shared\.txt\n/);
+    assert.match(answer.note, /merging origin\/main into work stopped at a conflict.*\n {2}shared\.txt\n/);
     assert.match(answer.note, /git add it, then finish with git commit --no-edit \(git merge --continue and git merge --abort ask/);
     const gitDir = git(r.wt, 'rev-parse', '--absolute-git-dir');
     assert.equal(existsSync(path.join(gitDir, 'MERGE_HEAD')), true, 'the worktree is in the merge');
@@ -243,7 +259,7 @@ describe('bulbboard sync-main', () => {
     writeFileSync(path.join(r.wt, 'shared.txt'), 'both\n');
     git(r.wt, 'add', 'shared.txt');
     git(r.wt, 'commit', '--no-edit', '-q');
-    assert.equal(isAncestor(r.wt, 'main'), true, 'git commit --no-edit finishes the merge');
+    assert.equal(isAncestor(r.wt, 'origin/main'), true, 'git commit --no-edit finishes the merge');
 
     // A merge that runs past its time (a slow hook) is stopped, and the worker is told to check the worktree.
     const slow = setup(t);
@@ -255,7 +271,17 @@ describe('bulbboard sync-main', () => {
     };
     const stopped = await cli(slow, slow.wt, { run: timedOut });
     assert.equal(stopped.code, SYNC_EXIT.stopped);
-    assert.match(stopped.note, /^sync-main: git merge main failed: it did not finish in 30 minutes and was stopped, so the worktree may be in the middle of the merge .*check git status before you go on$/);
+    assert.match(stopped.note, /^sync-main: git merge origin\/main failed: it did not finish in 30 minutes and was stopped, so the worktree may be in the middle of the merge .*check git status before you go on$/);
     assert.equal(mergeLimit, 30 * 60_000, 'the merge gets 30 minutes, not the 2 a read gets');
+
+    // An origin it cannot fetch from: nothing is merged, not even the local main, which may be behind.
+    const gone = setup(t);
+    git(gone.clone, 'remote', 'set-url', 'origin', path.join(gone.base, 'no-such-origin'));
+    commit(gone.clone, 'local.txt', 'from the local main\n');
+    const head = git(gone.wt, 'rev-parse', 'HEAD');
+    const unfetched = await cli(gone, gone.wt);
+    assert.equal(unfetched.code, SYNC_EXIT.stopped);
+    assert.match(unfetched.note, /^sync-main: nothing was merged: git fetch origin main failed: .*\. Run it again in a moment; if it keeps failing, report it\.$/);
+    assert.equal(git(gone.wt, 'rev-parse', 'HEAD'), head, 'nothing merged');
   });
 });

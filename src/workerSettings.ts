@@ -39,7 +39,7 @@ import { readFileSync } from 'node:fs';
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { BRIEF_MARK, literalCli, READ_ONLY_MARK, readableCommands } from './workerBrief.ts';
+import { BRIEF_MARK, literalCli, READ_ONLY_MARK, UNCHECKED_RETRY, readableCommands } from './workerBrief.ts';
 import { HOOK_TIMEOUT_S, forSubagent } from './anchorHook.ts';
 import { CONFIG_DIR, envSource, expandHomeIn } from './brand.ts';
 import { claudeConfigDir, claudeConfigFile } from './claudeConfig.ts';
@@ -223,11 +223,15 @@ export function outwardReason(answer: OutwardAnswer, what: string): string {
     : `This is a read-only task: no push, merge, pull request or commit, and this command may do one (${what}).`;
 }
 
-/** Why a shell command is held when Bulbboard could not check it. */
-export function outwardUnchecked(answer: OutwardAnswer): string {
-  return answer === 'ask'
-    ? 'Bulbboard could not check this command, so it asks you first: a worker asks before a push, a merge or a pull request.'
-    : 'Bulbboard could not check this command, so it is refused: this is a read-only task.';
+/**
+ * Why a shell command is refused back to the session when Bulbboard could not check it (it could not run, or not
+ * finish in OUTWARD_BUDGET_MS): never a question to the person, who may not be there, and nothing a rewrite would
+ * fix, so the session runs it again and stops after a few in a row (UNCHECKED_RETRY, the briefs say the same).
+ * No single quote: the hook's command line prints it inside one.
+ */
+export function outwardUnchecked(answer: OutwardAnswer, what?: string): string {
+  const after = answer === 'ask' ? 'A push, a merge or a pull request still asks the person.' : 'This is a read-only task: no push, merge, pull request or commit.';
+  return `Bulbboard could not check this command${what ? ` (${what})` : ''}, so it did not run and nobody was asked. ${UNCHECKED_RETRY} ${after}`;
 }
 
 /**
@@ -248,14 +252,11 @@ export function refusedReason(what: string): string {
   );
 }
 
-/** The hook's answer to what the check found: the person is asked only for an outward command, or a check that could not finish. */
+/** The hook's answer to what the check found: the person is asked only for an outward command; a check that could not finish goes back to the session. */
 export function outwardAnswer(found: Finding, answer: OutwardAnswer, cli?: string): string {
   if (found.kind === 'refused') return outwardOutput('deny', refusedReason(found.what));
   if (found.kind === 'unreadable') return outwardOutput('deny', unreadableReason(answer, found.what, cli));
-  if (found.kind === 'unchecked') {
-    const reason = answer === 'ask' ? `Bulbboard could not finish checking this command (${found.what}), so it asks you first: a worker asks before a push, a merge or a pull request.` : outwardReason(answer, found.what);
-    return outwardOutput(answer, reason);
-  }
+  if (found.kind === 'unchecked') return outwardOutput('deny', outwardUnchecked(answer, found.what));
   const also = found.kind === 'outward' && found.unreadable ? ` Bulbboard could not read all of it (${found.unreadable}).` : '';
   return outwardOutput(answer, `${outwardReason(answer, found.what)}${also}`);
 }
@@ -267,10 +268,11 @@ export function outwardOutput(answer: OutwardAnswer, reason: string): string {
 
 /**
  * The command of the outward hook. When Bulbboard cannot run, the shell prints the same answer itself, so a
- * hook that fails asks (or refuses) and never lets the command through. The reason has no single quote.
+ * hook that fails refuses the command back to the session, never lets it through and never asks the person.
+ * The reason has no single quote.
  */
 export function outwardHookCommand(node: string, script: string, answer: OutwardAnswer, findingsDir?: string): string {
-  const fallback = outwardOutput(answer, outwardUnchecked(answer));
+  const fallback = outwardOutput('deny', outwardUnchecked(answer));
   return `${quote(node)} ${quote(script)} anchor --outward ${answer}${findingsArg(findingsDir)} || echo ${quote(fallback)}`;
 }
 
@@ -311,7 +313,7 @@ export function outwardHookOutput(
   const command = toolInput?.command;
   // Monitor can open a WebSocket instead of running a command: nothing to check then.
   if (input.tool_name === 'Monitor' && toolInput && command === undefined) return '';
-  if (typeof command !== 'string') return outwardOutput(answer, outwardUnchecked(answer));
+  if (typeof command !== 'string') return outwardOutput('deny', outwardUnchecked(answer));
   const cwd = typeof input.cwd === 'string' && path.isAbsolute(input.cwd) ? input.cwd : null;
   const claudeDir = claudeConfigDir(env);
   const shell = sessionShell(path.join(claudeDir, 'shell-snapshots'), sessionStart(claudeDir, env.CLAUDE_PID), deadline);

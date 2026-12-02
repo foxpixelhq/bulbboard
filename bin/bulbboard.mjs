@@ -1386,9 +1386,9 @@ async function protectHook(findingsDir) {
  * bulbboard anchor --outward ask|deny, a worker's PreToolUse hook on the shell tools (src/workerSettings.ts):
  * answers ask (a worker) or deny (a read-only one) for a command that may push, merge or open or merge a pull
  * request, in any form the shell takes (src/outwardCommand.ts), deny with how to write it for a command it cannot
- * read, and nothing for any other. It never lets a
- * command through it could not check: an error or a stuck read gives the same answer, before Claude Code's
- * own timeout, and the hook's command line prints it too when this cannot run at all.
+ * read, and nothing for any other. It never lets a command through it could not check, and never asks the
+ * person about one: an error or a stuck read refuses it back to the session (deny, run it again in a moment),
+ * before Claude Code's own timeout, and the hook's command line prints that too when this cannot run at all.
  * @param {string} answer
  * @param {string | undefined} findingsDir the findings folder, which a worker may write even inside Claude Code's folder
  */
@@ -1398,7 +1398,9 @@ async function outwardHook(answer, findingsDir) {
     process.exit(2);
   }
   /** @type {string} */
-  let unchecked = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: answer, permissionDecisionReason: 'Bulbboard could not check this command.' } });
+  let unchecked = JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Bulbboard could not check this command, so it did not run and nobody was asked. Run it again in a moment.' },
+  });
   let finished = false;
   /** @param {string} text */
   const finish = (text) => {
@@ -1410,7 +1412,7 @@ async function outwardHook(answer, findingsDir) {
   setTimeout(() => finish(unchecked), 4500).unref();
   try {
     const { outwardHookOutput, outwardOutput, outwardUnchecked } = await code('workerSettings');
-    unchecked = outwardOutput(answer, outwardUnchecked(answer));
+    unchecked = outwardOutput('deny', outwardUnchecked(answer));
     // The refusal names the CLI by the pair this hook runs from, the one the worker's settings and brief name.
     finish(outwardHookOutput(await hookInput(), answer, process.env, undefined, { node: process.execPath, script: process.argv[1] ?? '' }, findingsDir));
   } catch {

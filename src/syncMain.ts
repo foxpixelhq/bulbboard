@@ -7,8 +7,9 @@
 //   branch, main or master), the tree clean, and the default branch known: what origin/HEAD names, else
 //   the one local branch of main and master (with both or neither it refuses).
 // It runs the repo's git hooks as any merge does: a commit, which a worker makes without a prompt, runs them too.
-// It takes no argument: the worker is the session it runs in. It merges the local default branch, the one
-// the orchestrator merges finished work into; nothing is fetched or pushed. No server needed.
+// It takes no argument: the worker is the session it runs in. It fetches the default branch from origin and
+// merges it as origin has it now (finished work is merged there, so the local one is often behind); without an
+// origin, the local default branch. Only that branch is fetched, and nothing is pushed. No server needed.
 import { existsSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { userInfo } from 'node:os';
@@ -134,14 +135,16 @@ export async function gitFacts(cwd: string, run: Runner = realRun): Promise<Pick
   // symbolic-ref --quiet exits 1, silently, for a detached HEAD or a ref that is not there.
   const head = await git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (head.code !== 0 && head.code !== 1) return failed('git symbolic-ref HEAD', head);
-  const origin = await git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+  // The full name: --short gives remotes/origin/main when a local branch is named origin/main.
+  const origin = await git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
   if (origin.code !== 0 && origin.code !== 1) return failed('git symbolic-ref origin/HEAD', origin);
   const mains = await git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/main', 'refs/heads/master']);
   if (mains.code !== 0) return failed('git for-each-ref', mains);
   const status = await git(['status', '--porcelain', '--untracked-files=no']);
   if (status.code !== 0) return failed('git status', status);
 
-  const defaultName = origin.code === 0 ? origin.stdout.trim().replace(/^origin\//, '') : '';
+  const named = origin.code === 0 ? /^refs\/remotes\/origin\/(.+)$/.exec(origin.stdout.trim()) : null;
+  const defaultName = named?.[1] ?? '';
   return {
     top: await real(top),
     linked: (await real(gitDir)) !== (await real(commonDir)),
@@ -226,6 +229,27 @@ function underProcess(pid: number, self: number, parents: ReadonlyMap<number, nu
 export type MergeOutcome = { result: 'merged'; said: string } | { result: 'conflict'; files: string[] } | { result: 'failed'; said: string };
 
 /**
+ * What to merge: the default branch as origin has it now. With an origin, its default branch is fetched into
+ * refs/remotes/origin/<base> (that one ref: no tags, no submodules, no prompt for a password) and the full ref is
+ * merged, so a local branch named `origin/<base>` is never taken for it; finished work is merged on origin, so the
+ * local default branch is often behind. Without an origin, the local default branch. `failed` when git could not
+ * list the remotes or fetch: nothing is merged then, as a stale default branch is what this fetch is for.
+ */
+export async function baseToMerge(cwd: string, base: string, run: Runner = realRun): Promise<{ ref: string; shown: string } | { failed: string }> {
+  const remotes = await run('git', ['remote'], { cwd, timeoutMs: GIT_TIMEOUT_MS });
+  if (remotes.code !== 0) return { failed: `git remote failed: ${said(remotes)}` };
+  if (!remotes.stdout.split('\n').includes('origin')) return { ref: base, shown: base };
+  const tracking = `refs/remotes/origin/${base}`;
+  const fetch = await run('git', ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', 'origin', `+refs/heads/${base}:${tracking}`], {
+    cwd,
+    timeoutMs: GIT_TIMEOUT_MS,
+    env: { GIT_TERMINAL_PROMPT: '0' },
+  });
+  if (fetch.code !== 0) return { failed: `git fetch origin ${base} failed: ${said(fetch)}` };
+  return { ref: tracking, shown: `origin/${base}` };
+}
+
+/**
  * Merges `base` into the branch checked out in `cwd`. A conflict leaves the worktree in the merge, as git
  * does, with the files in conflict listed; any other failure says what git said.
  */
@@ -305,18 +329,23 @@ export async function syncMainCli(words: string[], io: SyncIo = {}): Promise<num
     note(decision.why);
     return SYNC_EXIT.refused;
   }
-  const outcome = await mergeBase(cwd, decision.base, run);
+  const base = await baseToMerge(cwd, decision.base, run);
+  if ('failed' in base) {
+    note(`sync-main: nothing was merged: ${base.failed}. Run it again in a moment; if it keeps failing, report it.`);
+    return SYNC_EXIT.stopped;
+  }
+  const outcome = await mergeBase(cwd, base.ref, run);
   if (outcome.result === 'merged') {
-    out(`sync-main: merged ${decision.base} into ${decision.branch}: ${outcome.said}`);
+    out(`sync-main: merged ${base.shown} into ${decision.branch}: ${outcome.said}`);
     return SYNC_EXIT.merged;
   }
   if (outcome.result === 'failed') {
-    note(`sync-main: git merge ${decision.base} failed: ${outcome.said}`);
+    note(`sync-main: git merge ${base.shown} failed: ${outcome.said}`);
     return SYNC_EXIT.stopped;
   }
   note(
     [
-      `sync-main: merging ${decision.base} into ${decision.branch} stopped at a conflict; the worktree is in the middle of the merge. Files in conflict:`,
+      `sync-main: merging ${base.shown} into ${decision.branch} stopped at a conflict; the worktree is in the middle of the merge. Files in conflict:`,
       ...outcome.files.map((f) => `  ${f}`),
       'Resolve each, git add it, then finish with git commit --no-edit (git merge --continue and git merge --abort ask for permission).',
     ].join('\n'),

@@ -658,9 +658,14 @@ on 2.1.314 to 2.1.322 `env git push` was probably not held.
   commands it cannot read (below). `git pull` asks too, as it
   merges, and so do `git send-pack`, `git subtree push|pull|merge`, `git lfs push`, hub's `pull-request`,
   `gh repo create --push`, `gh repo sync`, and a `gh api` call that changes something (another method than GET,
-  or fields; GraphQL only for a mutation). For an interpreter (`node`, `python3`, `perl`, `ruby`, `awk` and
-  others) every argument is searched for the words of an outward command, so `perl -le '…'`, `python3 -Bc '…'`
-  and `node --eval='…'` are held like `-e` and `-c`.
+  or fields; GraphQL only for a mutation). A release is yours too: `gh release create|edit|delete|upload|delete-asset`
+  (`gh release create` makes the tag on GitHub when it is not there) and `gh workflow run|enable|disable` ask, and a
+  push whose words send a tag (`--tags`, `--follow-tags`, `--mirror`, `refs/tags/…`, `tag <name>`,
+  `-c push.followTags=true`) asks as "git push of a tag", so the prompt says a release may start. For an
+  interpreter (`node`, `python3`, `perl`, `ruby`, `awk` and others) every argument is searched for the words of an
+  outward command, so `perl -le '…'`, `python3 -Bc '…'` and `node --eval='…'` are held like `-e` and `-c`; a git
+  config key there (`push.followTags`, `pull.rebase`: the word followed by a dot and a name) is not taken for the
+  command, while `perl -e 'system("git push")'` and `git -c push.followTags=true push` still ask.
   `bulbboard sync-main` gets no answer from the hook, so its exact allow rule still lets it run without a
   prompt; `bulbboard sync-main && git merge main` asks. `bulbboard push-branch` the same (below);
   `bulbboard push-branch && gh pr merge 7` asks.
@@ -740,8 +745,12 @@ The hook gives one of three answers (src/outwardCommand.ts, `checkCommand`):
   a variable or `$(…)` (Bulbboard as `bulbboard` or by its literal node and script path), files changed with
   the Edit tool rather than by a script written and run in the same command, output to a literal file path,
   one program per command. The worker brief says the same. A push in the rewritten command then asks.
-- **Ask, unchecked**: the check could not finish (its 4 s ran out, or the session's shell snapshots could not
-  be read in full). No rewrite of the command would help, so it asks you, as before.
+- **Deny, unchecked**: the check could not finish (its 4 s ran out, or the session's shell snapshots could not
+  be read in full), or Bulbboard could not run at all. You are not asked: a question while you are away would
+  hold the worker until you come back. The worker is told Bulbboard could not check the command, to run it
+  again in a moment, and to stop and report it after 3 such refusals in a row; the worker brief says the same.
+  The hook keeps no count (its fallback is a plain `echo`), so the worker does. A push in the command asks once
+  it is checked.
 - **Deny, for good**: the command starts a program outside the session or keeps one running after it, or
   writes Bulbboard's own files ([Only you](#only-you-the-layers-and-what-is-left) has the list). You are not
   asked, and no rewrite makes it pass: the worker is told what was refused and to do the task without it (a
@@ -750,8 +759,8 @@ The hook gives one of three answers (src/outwardCommand.ts, `checkCommand`):
   question to you. The same hook on a read-only worker refuses the same commands.
 
 Deny never lets more through than ask did. A refused command does not run at all, where an asked one ran once
-you said yes; every command the hook knows to be outward still asks; only commands it cannot read moved from
-asking you to being refused. It reads on past a part it cannot read, so a push later in the same line still
+you said yes; every command the hook knows to be outward still asks; only commands it cannot read, or could
+not check, moved from asking you to being refused. It reads on past a part it cannot read, so a push later in the same line still
 asks instead of being refused.
 
 What it cannot read: an open quote; a command name or git subcommand only known when it runs (`$(…) push`,
@@ -808,10 +817,11 @@ commits first, so the script it runs is not the one read here. A program bisect 
 only known when it runs is not taken to turn a program into a shell script: a compiled program or a node or
 python file run by its path (Bulbboard's own CLI, `~/.local/bin/bulbboard`, among them) still runs as
 itself after `npm test > $LOG`. A program a command of the line names (`cp x ./tool; ./tool`) or one after
-`curl` or `tar` is still refused. When the hook itself fails it does not let the command through: an error or input it cannot
-read asks (read-only: refuses); the check looks at the time as it reads the snapshot and the command and gives
-that answer once 4 s have passed; when Bulbboard cannot start at all, the hook's command line prints that
-answer itself (`… || echo '<ask>'`); and a hook that has not answered after 6 s is stopped by Claude Code,
+`curl` or `tar` is still refused. When the hook itself fails it does not let the command through, and does not
+ask you: an error or input it cannot read refuses the command back to the worker (Deny, unchecked, above); the
+check looks at the time as it reads the snapshot and the command and gives that answer once 4 s have passed;
+when Bulbboard cannot start at all, the hook's command line prints that answer itself (`… || echo '<deny>'`);
+and a hook that has not answered after 6 s is stopped by Claude Code,
 which then blocks the call (`onFailure: "block"`). `bulbboard checkup` times the check on `git status` (95 to
 110 ms per call on a 2026 Mac, node start included). A hook "ask" holds over allow rules of your own settings (checked on a live session,
 docs/claude-dependencies.md). A hook "deny" refuses the call with its reason as the tool result, which the
