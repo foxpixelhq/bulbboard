@@ -1135,6 +1135,12 @@ export interface ReviewRecord {
   settledAt?: number | null;
   /** The law step, when the legal advisor sits (src/lawResearch.ts); missing otherwise. */
   law?: LawState;
+  /**
+   * Who asked for it, as the server told the caller (taskAuthor): the person on the page, the orchestrator, another
+   * session, or the CLI outside any session. Missing in a record from before it was kept. Auto-merge counts a
+   * milestone gate only of the page or the orchestrator (src/autoMerge.ts gateOf).
+   */
+  startedBy?: 'page' | 'orchestrator' | 'session' | 'cli';
 }
 
 export const SECTIONS = ['MUST', 'SHOULD', 'CONSIDER'] as const;
@@ -1590,6 +1596,8 @@ export interface PrepareInput {
   taskKind?: string | null;
   /** Who asked for the review, named with its focus areas in the brief (reviewBrief). */
   focusBy?: FocusBy;
+  /** Who asked for it, kept in the record (ReviewRecord.startedBy); left out, not kept. */
+  startedBy?: ReviewRecord['startedBy'];
   /**
    * The jurisdiction of the legal advisor's law step (resolveJurisdiction), asked only when that seat sits.
    * Left out, there is none, and a review with the legal advisor stops.
@@ -1952,6 +1960,7 @@ export async function prepareReview(input: PrepareInput): Promise<Prepared> {
     kind: 'review',
     challenge,
     ...(law ? { law } : {}),
+    ...(input.startedBy ? { startedBy: input.startedBy } : {}),
   };
   await writeRecord(input.reviewsDir, record);
   return { ok: true, record, dir, name, prompt: startPrompt(id, dir), effort: EFFORT[request.depth], args: sandboxArgs(settingsFile), notes };

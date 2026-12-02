@@ -15,7 +15,7 @@ import { refuse, respond } from './respond.ts';
 
 export function reviewActions(ctx: ActionContext): Record<string, Action> {
   const { settings, startQueue, sessions, repos, pollers, paths, home, run, reviewDefaults, reviewCatalog, builtInReviewers, reviewStarted, drainQueue, tasks, platform } = ctx;
-  const { findRepo, sessionLimits, callerName } = helpers(ctx);
+  const { findRepo, sessionLimits, callerName, taskAuthor } = helpers(ctx);
   return {
     /**
      * An independent review: the work exported into its own folder under paths.reviews, then one
@@ -53,6 +53,9 @@ export function reviewActions(ctx: ActionContext): Record<string, Action> {
           weeklyOnly: limits?.weeklyOnly === true,
           costGate: !caller.fromPage,
           focusBy: caller.fromPage ? ({ fromPage: true, operator: settings.operator() } as const) : ({ fromPage: false, who: callerName(caller) } as const),
+          // Who asked, as the server can tell (proved, never what the body says): a milestone gate counts for auto-merge
+          // only from the page or the orchestrator (src/autoMerge.ts). Not told yet: not kept, so it counts for nothing.
+          startedBy: taskAuthor(caller)?.kind,
           // Asked only when the legal advisor sits: the setting, else this computer's region plus the EU.
           jurisdiction: async () => resolveJurisdiction(settings.get('reviewJurisdiction'), await platform.region()),
           lawSandbox: ctx.lawSandbox,
