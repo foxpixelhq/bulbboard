@@ -98,6 +98,8 @@ export const EXCHANGE: Mutation[] = [
   ...forModule('src/updateCommand.ts', ['test/terminals.test.ts', 'test/updates-package.test.ts'], [
     ['release-path-brew-no-update', 'the Homebrew update runs brew upgrade without brew update', `export const BREW_SCRIPT = '"$0" update && "$0" upgrade foxpixelhq/tap/bulbboard';`, `export const BREW_SCRIPT = '"$0" upgrade foxpixelhq/tap/bulbboard';`],
     ['release-path-said-last-line', "the manager's last line is quoted, not its Error or Warning", 'lines.findLast((line) => /^(?:Error:|Warning:|npm error\\b|npm ERR!)/.test(line)) ?? ', ''],
+    ['release-path-brew-not-given', "the script's brew ($0) is not passed, so sh runs no brew", "args: ['-c', BREW_SCRIPT, spec.bin]", "args: ['-c', BREW_SCRIPT]"],
+    ['release-path-path-dir', "the manager's folder is not first on PATH (sh's is)", 'const dir = path.dirname(spec.bin);', "const dir = '/bin';"],
   ]),
   ...forModule('src/terminals.ts', ['test/terminals.test.ts'], [
     ['release-path-end-output', 'onEnd gets no output, so a failed update cannot say why', 'terminal.scrollback.text().slice(-END_OUTPUT)', "''"],
@@ -109,6 +111,9 @@ export const EXCHANGE: Mutation[] = [
   ]),
   ...forModule('scripts/formula.rb.tmpl', ['test/package-release.test.ts'], [
     ['release-path-formula-sleep', "the formula's test sleeps 3 s instead of waiting for the server", '    30.times do\n', '    sleep 3\n    1.times do\n'],
+    ['release-path-formula-refused', "a refused connection while the server starts fails the formula's test", '/ || true")', '/")'],
+    ['release-path-formula-asks-again', "the formula's test asks once more after the wait instead of using what it read", 'assert_match "Bulbboard", page', 'assert_match "Bulbboard", shell_output("curl -s http://127.0.0.1:#{port}/")'],
+    ['release-path-formula-port', "the formula's test server is not told its port", '    ENV["BULBBOARD_PORT"] = port.to_s\n', ''],
   ]),
   ...forModule('scripts/release.ts', ['test/release.test.ts'], [
     ['release-path-worktree-any-commit', 'a worktree off origin\'s main is released with its own commits', '    if (start !== originMain) {\n      return fail(\n', '    if (false) {\n      return fail(\n'],
