@@ -120,7 +120,7 @@ describe('the Mac app step of setup', () => {
     const step = (await planInstall(ctx, APP_ONLY)).find((s) => s.id === 'app')!;
     assert.equal(step.label, 'Mac app');
     assert.equal(step.apply, undefined);
-    assert.match(step.detail, /^Skipped: swiftc is not on your PATH\. Install the command line tools \(xcode-select --install\)/);
+    assert.match(step.detail, /^Skipped: The Xcode Command Line Tools are not installed, so the Bulbboard app cannot be built\. Install the command line tools \(xcode-select --install\)/);
   });
 
   it('with a swiftc builds into ~/Applications through mac/build-app.sh, and only with a stable root', async () => {

@@ -9,7 +9,7 @@ import { readTurnedOff } from './builtinSkills.ts';
 import { copySkill, copyState } from './skillCopy.ts';
 import { type InstallInfo, installInfo, installPrefix } from './installKind.ts';
 import { FOLDER_ADVICE, folderKind, proposeRoots, readFolderRisks, riskNote } from './macAccess.ts';
-import { SWIFTC_ADVICE, appBundle, appState, buildApp, builtFrom, findSwiftc, removeApp } from './macApp.ts';
+import { appBundle, appState, buildApp, builtFrom, removeApp, toolsProblem } from './macApp.ts';
 import { DEFAULT_FINDINGS_DIR, appPaths } from './paths.ts';
 import { isRecord } from './parsers/errors.ts';
 import { SETTINGS } from './settings.ts';
@@ -594,7 +594,8 @@ async function appStep(ctx: InstallContext): Promise<Step> {
   const label = 'Mac app';
   const stable = stableOf(ctx, 'the Mac app');
   if (!stable.ok) return { id: 'app', label, detail: stable.reason };
-  if (!findSwiftc(ctx.env)) return { id: 'app', label, detail: `Skipped: swiftc is not on your PATH. ${SWIFTC_ADVICE}` };
+  const tools = await toolsProblem(ctx.env, runnerOf(ctx));
+  if (tools) return { id: 'app', label, detail: `Skipped: ${tools}` };
   const state = await appState(ctx.home, stable.root);
   if (state.installed && !state.stale) return { id: 'app', label, detail: `${bundle} is up to date.` };
   return {
@@ -607,6 +608,35 @@ async function appStep(ctx: InstallContext): Promise<Step> {
       if (!built.ok) throw new Error(built.message);
     },
   };
+}
+
+/**
+ * The runtime step on its own: `bulbboard` (src/openApp.ts) records it before it opens the app, whose server
+ * starts with it, and changes nothing else.
+ */
+export async function runtimeStep(ctx: InstallContext): Promise<Step> {
+  // The kind, node and root this setup ran with, for the Mac app: it starts the server without a terminal, so
+  // it cannot know where an nvm node or a moved clone is. The stable pair (opt for Homebrew, never /Cellar/);
+  // a new setup run after an upgrade or a move sets it. An entry of the older form ({node, root}, no kind) is
+  // written again once, in this form.
+  const app = appPaths(ctx.env);
+  const runtimeStable = stableOf(ctx, 'the Mac app’s record');
+  if (!runtimeStable.ok) return { id: 'runtime', label: 'Runtime', detail: runtimeStable.reason };
+  const want = { kind: runtimeStable.info.kind, node: runtimeStable.cli.node, root: runtimeStable.root, path: serverPathFor(ctx.env, runtimeStable.cli.node) };
+  let saved: unknown = null;
+  try {
+    saved = JSON.parse((await readText(app.runtime)) ?? 'null');
+  } catch {
+    // Unreadable: written again.
+  }
+  const pinned = pinnedNote(runtimeStable.info);
+  return isRecord(saved) && saved.kind === want.kind && saved.node === want.node && saved.root === want.root && saved.path === want.path
+    ? { id: 'runtime', label: 'Runtime', detail: `${app.runtime} names this node, install and PATH.${pinned}` }
+    : {
+        id: 'runtime', label: 'Runtime',
+        detail: `Remember ${want.kind} install ${want.root} with ${want.node}, and this terminal's PATH with the folder of claude first, in ${app.runtime}: the Mac app starts the server with them, and finds an install that moved.${pinned}`,
+        apply: () => writeAtomically(app.runtime, `${JSON.stringify(want, null, 2)}\n`, 0o600),
+      };
 }
 
 /** Everything `npm run setup` would do, in order. Nothing is changed until a step's apply runs. */
@@ -807,32 +837,7 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     }
   }
 
-  // The kind, node and root this setup ran with, for the Mac app: it starts the server without a terminal, so
-  // it cannot know where an nvm node or a moved clone is. The stable pair (opt for Homebrew, never /Cellar/);
-  // a new setup run after an upgrade or a move sets it. An entry of the older form ({node, root}, no kind) is
-  // written again once, in this form.
-  const runtimeStable = stableOf(ctx, 'the Mac app’s record');
-  if (!runtimeStable.ok) {
-    steps.push({ id: 'runtime', label: 'Runtime', detail: runtimeStable.reason });
-  } else {
-    const want = { kind: runtimeStable.info.kind, node: runtimeStable.cli.node, root: runtimeStable.root, path: serverPathFor(ctx.env, runtimeStable.cli.node) };
-    let saved: unknown = null;
-    try {
-      saved = JSON.parse((await readText(app.runtime)) ?? 'null');
-    } catch {
-      // Unreadable: written again.
-    }
-    const pinned = pinnedNote(runtimeStable.info);
-    steps.push(
-      isRecord(saved) && saved.kind === want.kind && saved.node === want.node && saved.root === want.root && saved.path === want.path
-        ? { id: 'runtime', label: 'Runtime', detail: `${app.runtime} names this node, install and PATH.${pinned}` }
-        : {
-            id: 'runtime', label: 'Runtime',
-            detail: `Remember ${want.kind} install ${want.root} with ${want.node}, and this terminal's PATH with the folder of claude first, in ${app.runtime}: the Mac app starts the server with them, and finds an install that moved.${pinned}`,
-            apply: () => writeAtomically(app.runtime, `${JSON.stringify(want, null, 2)}\n`, 0o600),
-          },
-    );
-  }
+  steps.push(await runtimeStep(ctx));
 
   const login = options.login ? platformOf(ctx).startAtLogin : null;
   const loginStable = stableOf(ctx, 'start at login');

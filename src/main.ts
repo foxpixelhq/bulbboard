@@ -1243,6 +1243,7 @@ async function dashboardState(): Promise<DashboardState> {
     leftovers: leftovers.view(),
     operator: settings.operator(),
     updates: updater.view(),
+    macApp: appWatch?.macAppView() ?? null,
     lawResearch: lawSandboxTile(lawSandbox.view()),
     personOnly: personGate.tile(),
     configChange: configWatch.holds() ? configTile(configWatch.pending()) : null,

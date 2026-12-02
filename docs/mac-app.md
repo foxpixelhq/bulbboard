@@ -6,8 +6,12 @@ open ~/Applications/Bulbboard.app
 bulbboard app --remove # takes it away again
 ```
 
-`bulbboard setup` builds it too (the **Mac app** step; `--no-app` leaves it out) and `setup --remove` removes it.
-Without `swiftc` that step is skipped with the advice to run `xcode-select --install`. Nothing is
+`bulbboard` builds it when it is missing or was built from another `mac/Bulbboard.swift` (after an
+update), then opens it; when it is current, `bulbboard` only brings it to the front
+([install.md](install.md#what-bulbboard-does)). `bulbboard setup --yes` builds it too (the **Mac app**
+step; `--no-app` leaves it out) and `setup --remove` removes it. Without the Xcode Command Line Tools
+(told by `xcode-select -p`, never by running the stand-in `/usr/bin/swiftc`) the build is skipped with
+the advice to run `xcode-select --install`, and `bulbboard` opens the page in your browser. Nothing is
 downloaded. In a clone, `npm run app` builds `dist/Bulbboard.app` instead (the same script, `mac/build-app.sh`).
 
 A window with the page, and a lamp on the menu bar; the program is about 350 KB. It shows the Bulbboard that is
