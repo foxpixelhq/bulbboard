@@ -26,16 +26,18 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
      * Health's I have seen it, or the person's yes in the chat: what Claude Code loads now becomes what the person saw
      * (src/configWatch.ts), and held workers may be resumed again. From the page; or from the orchestrator with the
      * person's yes to its message that showed the change (`bulbboard config ack --reply ... --shown ...`), checked as a
-     * decision's reply is (personWords, replyProof): `--shown` holds every line of the change that waits, word for word,
-     * and is whole sentences of the orchestrator's last message before the person's reply, which is a plain yes and their
-     * first message after it, typed after the change was found (ConfigWatch.acknowledgeChat). So the yes is about this
-     * change. A worker, or the CLI outside any session, never acknowledges a change for the person.
+     * decision's reply is (personWords, replyProof): `--shown` is whole sentences of the orchestrator's last message
+     * before the person's reply, which is a plain yes and their first message after it; that message, written after the
+     * change last changed, names every line of it word for word (ConfigWatch.acknowledgeChat). A line names a file and
+     * whether it changed, was added or was removed, not what changed in it: the yes vouches for the files, and what
+     * changed in them is on Health; the answer says so. A worker, or the CLI outside any session, never acknowledges a
+     * change for the person.
      */
     'config.acknowledge': {
       run: async (body, caller) => {
         if (!ctx.configWatch) return refuse('invalid', "Bulbboard does not watch Claude Code's configuration here.");
-        const seen = (lines: number, how: string) =>
-          respond({ ok: true, message: lines > 0 ? `Seen${how}: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.` : 'Nothing was waiting; what is there now counts as seen.' });
+        const seen = (lines: number, how: string, after = '') =>
+          respond({ ok: true, message: lines > 0 ? `Seen${how}: ${lines} ${lines === 1 ? 'change' : 'changes'}. Held workers can be resumed again.${after}` : 'Nothing was waiting; what is there now counts as seen.' });
         if (caller.fromPage) return seen(await ctx.configWatch.acknowledge({ how: 'page' }), '');
         const by = taskAuthor(caller);
         if (!by) return notYet(caller);
@@ -58,11 +60,12 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
         if (typeof acked !== 'number') {
           const why =
             'before' in acked
-              ? `${you()} replied at ${utc(found.at)}, before the change was found at ${utc(acked.before)}, so it is not about it`
+              ? `the message ${you()} answered ${found.saidAt === null ? 'has no time in your transcript' : `was written at ${utc(found.saidAt)}`}, and the change last changed at ${utc(acked.before)}, so it may show an earlier version; show ${you()} the change again and relay their yes to that`
               : `your message that ${you()} answered does not name ${acked.missing.length === 1 ? 'this line' : 'these lines'} of the change word for word, so the yes may be about something else: ${acked.missing.join('; ')}`;
           return refuse('invalid', `Not acknowledged: ${why}. ${wait}`);
         }
-        return seen(acked, ` on ${you()}'s yes typed at ${utc(found.at)} (Health lists it with it)`);
+        // Their yes vouches for the files the message named, not for what changed in them: that is on Health.
+        return seen(acked, ` on ${you()}'s yes typed at ${utc(found.at)} (Health lists it with it)`, ` Their yes vouches for the files your message named; what changed in each is on Health, under What changed.`);
       },
     },
     /** Opens System Settings at Files and Folders, the one fixed pane; never at Full Disk Access (NO_FULL_DISK_ACCESS). */

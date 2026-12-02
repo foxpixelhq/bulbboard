@@ -397,19 +397,19 @@ describe('a reply confirms a decision only when it is the person’s first messa
       const options = { now: NOW };
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine, other, old, path.join(dir, 'gone.jsonl')], options), { found: false, why: 'not-found' });
       await writeFile(mine, `${showing}\n${typed('tak')}\n`);
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING }, 'with the message it answered, as written');
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR }, 'with the message it answered, as written');
       assert.deepEqual(await shownReplyInTranscripts('tak, ale', SHOWN, [mine], options), { found: false, why: 'condition' }, 'refused before any file is read');
       // Read as it streams: tool calls between are dropped, and only the last text before the reply counts.
       const toolCall = line({ type: 'assistant', timestamp: iso(NOW - 2 * HOUR), message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } });
       await writeFile(mine, `${said('Najpierw coś innego.')}\n${toolCall}\n${showing}\n${toolCall}\n${typed('tak')}\n`);
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING }, 'with the message it answered, as written');
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR }, 'with the message it answered, as written');
       await writeFile(mine, `${showing}\n${toolCall}\n${said('Najpierw coś innego.')}\n${typed('tak')}\n`);
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], options), { found: false, why: 'not-shown' });
       // Words shown that also stand in a worker's text never confirm: they become the decision.
       await writeFile(mine, `${showing}\n${typed('tak')}\n`);
       const workerText = () => [`Raport: **Porzucamy stary eksport** z plikiem i idziemy tą drogą!`];
       assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText }), { found: false, why: 'worker-text' });
-      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText: () => ['Inny raport.'] }), { found: true, at: NOW - HOUR, said: SHOWING });
+      assert.deepEqual(await shownReplyInTranscripts('tak', SHOWN, [mine], { ...options, workerText: () => ['Inny raport.'] }), { found: true, at: NOW - HOUR, said: SHOWING, saidAt: NOW - 2 * HOUR });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

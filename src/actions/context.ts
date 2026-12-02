@@ -142,7 +142,7 @@ export interface ActionContext {
    */
   configWatch?: {
     acknowledge(by: ConfigSeenBy): Promise<number>;
-    acknowledgeChat(quote: string, found: { at: number; said: string }): Promise<number | { before: number } | { missing: string[] }>;
+    acknowledgeChat(quote: string, found: { at: number; said: string; saidAt: number | null }): Promise<number | { before: number } | { missing: string[] }>;
     release(): Promise<void>;
   };
   /** Whether law research may run on the installed Claude Code (src/lawProof.ts SandboxProof.peek), for a review's notes. */

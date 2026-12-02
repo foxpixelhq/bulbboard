@@ -16,20 +16,19 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Changed
 
-- The config guard no longer holds workers for what Claude Code changes by itself: a model switch (`model`,
-  `modelSettings`), the account's skill sync updating a skill it had (`skills/synced/`; a new synced skill
-  still waits for you) and an update of a plugin from the official
-  marketplace. Any other change still holds them, and Health now shows what changed in each file (lines gone and
-  new, secrets hidden) under What changed, not only that something did. The last 10 changes that passed show on
-  a quiet Health tile, with their time and what changed, counted nowhere. Right after the update a file that
-  changed before Bulbboard kept a copy of it can still hold once, saying that no earlier copy was kept.
 - A change of Claude Code's configuration no longer holds worker starts, wakes or resumes: there is no I have
-  seen it to press. Health lists the last 10 changes on a quiet tile, each with what changed in each file, and
-  `server.log` keeps every one, each acknowledgement too; a check that could not run shows there and on Health.
-  Settings › Hold worker starts after a change to Claude Code's configuration until I look (off by default) brings
-  the hold and I have seen it back. With it on, the orchestrator can acknowledge a change with your yes in the chat
-  to its message that named each line of it (`bulbboard config ack --reply --shown`), checked as a decision's reply
-  is and typed after the change was found.
+  seen it to press. Health lists the last 10 changes on a quiet tile, each with what changed in each file (lines
+  gone and new, secrets hidden) under What changed, and `server.log` keeps every one, each acknowledgement too; a
+  check that could not run shows there and on Health. Settings › Hold worker starts after a change to Claude
+  Code's configuration until I look (off by default) brings the hold and I have seen it back. With it on, what
+  Claude Code changes by itself still holds nothing: a model switch (`model`, `modelSettings`), the account's
+  skill sync updating a skill it had (`skills/synced/`; a new synced skill still waits for you) and an update of a
+  plugin from the official marketplace pass, and the last 10 that passed show on another quiet Health tile. Right
+  after the update a file that changed before Bulbboard kept a copy of it can still hold once, saying that no
+  earlier copy was kept. Also with it on, the orchestrator can acknowledge a change with your yes in the chat to
+  its message that named each file of it (`bulbboard config ack --reply --shown`), checked as a decision's reply
+  is, the message written after the change last changed; your yes vouches for the files, and what changed in them
+  is on Health.
 - A guardrail the orchestrator records with your own words from the chat (`bulbboard guardrail ... --quote`) is
   active at once, a global one too, and `--global` with them makes a repo one global: nothing waits for Approve on
   the page. Your words become its rule and none of the orchestrator's own text is kept, also when they approve a
@@ -39,6 +38,10 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Security
 
+- Workers are no longer held after a change to Claude Code's configuration unless you turn Hold worker starts on in
+  Settings, also if you used Bulbboard before: a program a worker runs can change what later workers load, and you
+  see it on Health afterwards. This is an accepted risk, described in
+  [docs/security-model.md](docs/security-model.md) ("The accepted risk of that default").
 - A release is published to npm by GitHub Actions alone, from the tag's own workflow, with npm's trusted publishing:
   no npm token exists anywhere, and the package carries a provenance statement that ties it to the commit and the
   workflow run that built it (`npm audit signatures` checks it). It goes out only for a `v*` tag on `main` that only

@@ -954,10 +954,15 @@ back to the worker with the reason; you are not asked.
   orchestrator relays your yes from the chat (`bulbboard config ack --reply ... --shown ...`), checked as a decision's
   reply is: `--shown` is whole sentences of the orchestrator's last message before your reply, that message as
   Bulbboard finds it in the orchestrator's transcript names every line of the change word for word (looked for there,
-  not in `--shown`, which is matched on letters alone), and your reply is a plain yes and your first message after it,
-  typed after the change was found. A worker, the CLI outside any session, a
-  reply that is not yours or not to a message that named the change, and one from before the change are refused, and
-  nothing changes. Every acknowledgement, on Health or in the chat (with your words, scrubbed of anything like a
+  not in `--shown`, which is matched on letters alone), that message was written after the change last changed (a
+  file that changes again after it shows the same line, so the message's own time is what tells), and your reply is a
+  plain yes and your first message after it. A worker, the CLI outside any session, a
+  reply that is not yours or not to a message that named the change, and one to a message from before the change, or
+  from before the file changed again, are refused, and nothing changes. **What a yes in the chat vouches for:** a line
+  names a file and whether it changed, was added or was removed, not what changed in it. Your yes vouches for those
+  files; what changed in each is on Health, under What changed, and the answer to `config ack` says so. An
+  orchestrator that describes a change as harmless can get a yes to that description; look at Health when it matters.
+  This applies only with the hold on. Every acknowledgement, on Health or in the chat (with your words, scrubbed of anything like a
   secret, and when you typed them), and every change that was not held, is one `[config]` line in `server.log`.
   Turning the setting off releases a change that waits. The start
   or resume is refused with the reason, to whoever asked for it. What you acknowledge is what Health showed, and a
