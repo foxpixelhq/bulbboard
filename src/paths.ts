@@ -86,6 +86,8 @@ export interface AppPaths {
   moduleCalls: string;
   /** The Claude Code version `bulbboard law-check` last proved the law-research sandbox on (src/lawProof.ts). */
   lawProof: string;
+  /** Every pull request Bulbboard turned GitHub's auto-merge on or off for, one JSON line each (src/autoMerge.ts). */
+  autoMerge: string;
 }
 
 /**
@@ -141,6 +143,7 @@ export function appPathsIn(dir: string): AppPaths {
     moduleData: path.join(dir, 'module-data'),
     moduleCalls: path.join(dir, 'module-calls.jsonl'),
     lawProof: path.join(dir, 'law-sandbox-proof.json'),
+    autoMerge: path.join(dir, 'auto-merge.jsonl'),
   };
 }
 

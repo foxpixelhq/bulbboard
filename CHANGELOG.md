@@ -7,6 +7,17 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- Settings › Merge pull requests when CI is green (off by default): the orchestrator may turn on GitHub's
+  auto-merge for your own pull request with `bulbboard auto-merge`, once a milestone gate the orchestrator or you
+  started reviewed its head commit with no MUST, bound to that commit, so GitHub merges it when CI is green. The
+  command refuses a fork's or another author's pull request, a draft, a base branch that requires no status check,
+  and one that changes `.github/`, `scripts/`, a `package.json`, `package-lock.json`, `tsconfig*.json` or
+  `CODEOWNERS`. A pull request behind main gets main merged in; new commits from `bulbboard push-branch` turn
+  auto-merge off until a gate saw them. Each step is logged (`bulbboard auto-merge --list`), and turning the setting
+  off turns auto-merge off where Bulbboard turned it on.
+
 ### Changed
 
 - A worker's shell command that Bulbboard could not check (it could not run, or not finish in 4 s) no longer

@@ -20,8 +20,10 @@ const WHO = 'the author of the project, named as the licence holder';
 const ALLOWED: Record<string, { found: string[]; reason: string }> = {
   'docs/review.md': { found: ['t12'], reason: TASK },
   'public/app.js': { found: ['t12'], reason: TASK },
+  'src/actions/autoMerge.ts': { found: ['t12'], reason: TASK },
   'src/demo.ts': { found: ['t10', 't11'], reason: TASK },
   'src/review.ts': { found: ['t12'], reason: TASK },
+  'test/auto-merge.test.ts': { found: ['t99'], reason: TASK },
   'test/cli-decisions.test.ts': { found: ['t26'], reason: TASK },
   'test/cli-details-reviews.test.ts': { found: ['t12'], reason: TASK },
   'test/decisions-server.test.ts': { found: ['d42', 'd77', 'd99'], reason: DECISION },
