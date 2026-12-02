@@ -18,9 +18,14 @@ export type TourState = 'due' | 'seen' | null;
 
 /**
  * The guide's answer for findings another tool left in ~/.claude/findings (src/install.ts foreignFindings):
- * 'adopt' reads them in the Inbox, 'own' keeps a folder of Bulbboard's own. Null until it is answered.
+ * 'adopt' reads them in the Inbox, 'own' keeps a folder of Bulbboard's own. 'pending' from the start that found
+ * them until the person answers, so the question outlives a restart (Bulbboard reads its own folder meanwhile).
+ * Null when nothing was asked.
  */
-export type FindingsChoice = 'adopt' | 'own' | null;
+export type FindingsChoice = 'adopt' | 'own' | 'pending' | null;
+
+/** The guide holds an answer to adopt or own. */
+export const findingsAnswered = (guide: Pick<GuideFile, 'findings'>): boolean => guide.findings === 'adopt' || guide.findings === 'own';
 
 export interface GuideFile {
   status: GuideStatus;
@@ -35,7 +40,7 @@ export async function readGuide(file: string): Promise<GuideFile> {
     return {
       status: raw.status === 'finished' || raw.status === 'skipped' ? raw.status : null,
       tour: raw.tour === 'due' || raw.tour === 'seen' ? raw.tour : null,
-      findings: raw.findings === 'adopt' || raw.findings === 'own' ? raw.findings : null,
+      findings: raw.findings === 'adopt' || raw.findings === 'own' || raw.findings === 'pending' ? raw.findings : null,
     };
   } catch {
     return { status: null, tour: null, findings: null };

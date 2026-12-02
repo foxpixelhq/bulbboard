@@ -113,8 +113,9 @@ export const ownFindingsDir = (home: string, env: NodeJS.ProcessEnv): string => 
 /**
  * Whether the setup guide asks adopt or own, decided once when the server starts (before anything reads the
  * settings): the default findings folder holds files Bulbboard did not create, and nobody answered yet. That is
- * a first start with no settings file (foreignFindings), or a first `bulbboard setup` that kept its own folder
- * (own is its default) while the guide has not ended. Null once the guide holds an answer.
+ * a first start with no settings file (foreignFindings), a first `bulbboard setup` that kept its own folder
+ * (own is its default) while the guide has not ended, or a question an earlier start left pending. Null once the
+ * guide holds an answer.
  */
 export async function findingsOffer(o: {
   home: string;
@@ -123,6 +124,8 @@ export async function findingsOffer(o: {
   savedFindingsDir: string | undefined;
   guide: { status: string | null; findings: string | null };
 }): Promise<ForeignFindings | null> {
+  // Asked at an earlier start and not answered yet: still asked, whatever was saved since.
+  if (o.guide.findings === 'pending') return findingsIn(o.home);
   if (o.guide.findings !== null) return null;
   if (o.savedFindingsDir === undefined) return foreignFindings(o);
   if (o.guide.status !== null || expandIn(o.home, o.savedFindingsDir) !== expandIn(o.home, ownFindingsDir(o.home, o.env))) return null;

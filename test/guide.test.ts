@@ -97,6 +97,11 @@ describe('the guided tour state, kept in guide.json beside the setup guide', () 
     assert.deepEqual(await writeGuideStatus(g, 'finished'), { status: 'finished', tour: null, findings: 'adopt' });
     assert.deepEqual(await writeGuide(g, { tour: 'seen' }), { status: 'finished', tour: 'seen', findings: 'adopt' });
     assert.deepEqual(await readGuide(g), { status: 'finished', tour: 'seen', findings: 'adopt' });
+    // Asked and not answered yet: pending, read back as such, until the answer replaces it.
+    const p = file();
+    await writeGuide(p, { findings: 'pending' });
+    assert.deepEqual(await readGuide(p), { status: null, tour: null, findings: 'pending' });
+    assert.deepEqual(await writeGuide(p, { findings: 'own' }), { status: null, tour: null, findings: 'own' });
   });
 
   it('a first start is a guide that never ended and whose tour never ran, whatever findings answer it holds', () => {
@@ -104,6 +109,7 @@ describe('the guided tour state, kept in guide.json beside the setup guide', () 
       [{}, true],
       [{ findings: 'own' }, true],
       [{ findings: 'adopt' }, true],
+      [{ findings: 'pending' }, true],
       [{ status: 'skipped' }, false],
       [{ status: 'finished', findings: 'own' }, false],
       [{ tour: 'seen' }, false],

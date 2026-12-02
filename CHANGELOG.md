@@ -10,8 +10,9 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 ### Added
 
 - The setup guide asks, in a step of its own, whether to adopt findings another tool left in `~/.claude/findings`
-  (the Inbox then shows them) or to keep a folder of Bulbboard's own, which is chosen until you pick. It shows
-  only when that folder holds files Bulbboard did not create.
+  (the Inbox then shows them) or to keep a folder of Bulbboard's own. It shows only when that folder holds files
+  Bulbboard did not create; until you pick, Bulbboard reads its own folder, so the Inbox lists none of them, and
+  the question stays after a restart.
 - The setup guide's new step The app and start at login builds the Mac app (in a browser; in the app it says the
   app is built already) and sets start at login, each with its own button, the change shown first, and Undo.
   Connect to Claude Code also offers the trust for Bulbboard's own folders, so the guide covers every change of

@@ -186,6 +186,7 @@ describe('planInstall', () => {
       assert.deepEqual(await offer(open), row.findings === 'adopt' ? null : asked, JSON.stringify(row));
       assert.equal(await offer({ status: 'finished', findings: null }), null, 'a guide that ended asks no more');
       assert.equal(await offer({ status: null, findings: 'own' }), null, 'answered in the guide');
+      assert.deepEqual(await offer({ status: 'skipped', findings: 'pending' }), row.names?.length ? asked : null, 'asked at an earlier start and not answered: still asked, whatever was saved since');
       if (row.names) assert.deepEqual(readdirSync(path.join(home, '.claude', 'findings')).sort(), [...row.names].sort(), 'the other tool’s folder is not touched');
     }
   });
