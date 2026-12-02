@@ -127,9 +127,14 @@ worker, a new task, a review, wake, stop, Keep awake, Restart to update. Ctrl+K 
 
 ### The setup guide
 
-Six short steps on a first start: your agent, sign-in, your name and repo folders, the changes
-`npm run setup` makes (each with its own button, the exact change shown first, and an undo), the
-orchestrator's folder trust, and how it works. It can run again any time.
+Short steps on a first start, opening on the first one not done: your agent, sign-in, your name and repo
+folders, what to do with findings another tool left in `~/.claude/findings` (only when there are some:
+adopt them into the Inbox, or keep a folder of Bulbboard's own, which is chosen until you pick), the
+changes `bulbboard setup` makes to Claude Code, the Mac app and start at login (each change with its own
+button, the exact change shown first, and an Undo), the orchestrator, and how it works. Nothing changes
+before you press a button, and it can run again any time. The Mac app item shows only in a browser; in the
+app the step says it is built already. Add folder opens the system's folder window (Choose folder…, in the
+guide and in Settings › Repo folders); typing the path stays under "Type a path instead".
 
 The first step is the choice of agent: Claude Code works; ChatGPT / OpenAI (Codex) and OpenCode are shown
 as planned, not supported yet, and cannot be picked. For each it says whether its program is on your
