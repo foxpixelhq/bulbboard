@@ -331,7 +331,7 @@ everything itself, each time: the setting; that the caller is the orchestrator; 
 draft, opened by the account `gh` is logged in as, from a branch of the same repo (no fork, no outside
 contributor); that it changes nothing under `.github/` or `scripts/`, no `package.json`, `package-lock.json`,
 `tsconfig*.json` or `CODEOWNERS`; and that the milestone gate of its task reviewed exactly its head commit, against
-the base branch, with no MUST. A pull request that is behind its base branch gets the base merged in (`gh pr update-branch`), so a ruleset
+the base branch, with no MUST. A pull request that is behind its base branch gets the base merged in (GitHub's update-branch), so a ruleset
 that wants branches up to date does not hold it forever; the orchestrator runs the command again after each merge.
 New commits pushed with `bulbboard push-branch` turn auto-merge off until a gate saw them.
 

@@ -15,7 +15,7 @@
 // (the activity log: the pull request, the commit, the gate's reviews and verdicts) and one line of server.log.
 // Turning the setting off disables auto-merge on every pull request the log holds as enabled (disableAll), and so
 // does a start of the server with the setting off. A pull request that falls behind its base branch is brought up to
-// date with `gh pr update-branch` (GitHub merges the base into it), as a ruleset that wants branches up to date
+// date with GitHub's update-branch, only of the head it read (GitHub merges the base into it), as a ruleset that wants branches up to date
 // would otherwise hold it forever; the orchestrator runs the command again after another pull request merged.
 import { appendFile, readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
@@ -253,8 +253,9 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
   /** Brings a pull request that fell behind its base branch up to date: GitHub merges the base into it. */
   const update = async (state: string, sha: string): Promise<string> => {
     if (state !== 'BEHIND') return '';
-    const r = await gh(['pr', 'update-branch', String(pr.number), repoArg]);
-    if (r.code !== 0) return ` It is behind ${pr.baseRefName}, and gh pr update-branch failed: ${said(r)}. Run the command again later.`;
+    // GitHub's own update, and only of the head read here: one that moved meanwhile is not updated.
+    const r = await gh(['api', '-X', 'PUT', `repos/${input.repo}/pulls/${pr.number}/update-branch`, '-f', `expected_head_sha=${sha}`]);
+    if (r.code !== 0) return ` It is behind ${pr.baseRefName}, and GitHub's update-branch failed: ${said(r)}. Run the command again later.`;
     await appendLog(deps.logFile, line('updated', sha, { why: `merged ${pr.baseRefName} into the pull request` }));
     say(`auto-merge: brought ${name} up to date with ${pr.baseRefName}`);
     return ` It was behind ${pr.baseRefName}: GitHub merged ${pr.baseRefName} into it, and the checks run again.`;
@@ -266,13 +267,19 @@ export async function enableAutoMerge(input: EnableInput, deps: AutoMergeDeps): 
     const r = await gh(['api', `repos/${input.repo}/compare/${sha}...${pr.baseRefName}`, '--jq', '.status']);
     return r.code === 0 && (r.stdout.trim() === 'ahead' || r.stdout.trim() === 'identical');
   };
-  /** Whether `sha` is a merge of the base branch into `before`, as gh pr update-branch makes: first parent `before`, second a commit of the base. */
+  /**
+   * Whether `sha` is GitHub's own merge of the base branch into `before`, as its update-branch makes: first parent
+   * `before`, second a commit of the base, committed and signed by GitHub (a verified signature, committer
+   * noreply@github.com), which a commit pushed by hand cannot be. Anything else counts as a push no gate saw.
+   */
   const baseMergeOf = async (sha: string, before: string): Promise<boolean> => {
     if (!SHA.test(sha)) return false;
-    const r = await gh(['api', `repos/${input.repo}/commits/${sha}`, '--jq', '[.parents[].sha] | @json']);
+    const r = await gh(['api', `repos/${input.repo}/commits/${sha}`, '--jq', '{parents: [.parents[].sha], verified: .commit.verification.verified, committer: .commit.committer.email} | @json']);
     if (r.code !== 0) return false;
     try {
-      const parents = JSON.parse(r.stdout) as unknown;
+      const c = JSON.parse(r.stdout) as { parents?: unknown; verified?: unknown; committer?: unknown };
+      const parents = c.parents;
+      if (c.verified !== true || c.committer !== 'noreply@github.com') return false;
       return Array.isArray(parents) && parents.length === 2 && parents[0] === before && typeof parents[1] === 'string' && (await onBase(parents[1]));
     } catch {
       return false;
