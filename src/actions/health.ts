@@ -52,13 +52,14 @@ export function healthActions(ctx: ActionContext): Record<string, Action> {
         const found = await replyProof(reply, shown);
         if (!found.found) return refuse('invalid', `Not acknowledged: ${whyNot(found.why, true)}. ${wait}`);
         const utc = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
-        // The yes is about this change only when typed after it was found, to a message that named every line of it.
-        const acked = await ctx.configWatch.acknowledgeChat(reply, found.at, shown);
+        // The yes is about this change only when typed after it was found, to a message that named every line of it,
+        // looked for in the message Bulbboard found (ConfigWatch.acknowledgeChat), never in --shown.
+        const acked = await ctx.configWatch.acknowledgeChat(reply, found);
         if (typeof acked !== 'number') {
           const why =
             'before' in acked
               ? `${you()} replied at ${utc(found.at)}, before the change was found at ${utc(acked.before)}, so it is not about it`
-              : `--shown does not name ${acked.missing.length === 1 ? 'this line' : 'these lines'} of the change, so the yes may be about something else: ${acked.missing.join('; ')}`;
+              : `your message that ${you()} answered does not name ${acked.missing.length === 1 ? 'this line' : 'these lines'} of the change word for word, so the yes may be about something else: ${acked.missing.join('; ')}`;
           return refuse('invalid', `Not acknowledged: ${why}. ${wait}`);
         }
         return seen(acked, ` on ${you()}'s yes typed at ${utc(found.at)} (Health lists it with it)`);

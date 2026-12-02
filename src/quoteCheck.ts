@@ -318,8 +318,9 @@ export function conversationOf(lines: Iterable<string>): Said[] {
   return said;
 }
 
+/** `said`: the orchestrator's message the reply answered, as it wrote it, so a caller checks its own words against it. */
 export type ShownReplyCheck =
-  | { found: true; at: number }
+  | { found: true; at: number; said: string }
   | { found: false; why: Exclude<ReplyCheck, { found: true }>['why'] | 'not-assent' | 'shown-too-short' | 'not-shown' | 'worker-text' };
 
 /**
@@ -385,7 +386,7 @@ export function findShownReply(
   if (letters.length < MIN_QUOTE_CHARS) return { found: false, why: 'shown-too-short' };
   const byBulbboard = options.typedByBulbboard ?? (() => false);
   const inWindow = (at: number | null): at is number => at !== null && at >= options.now - QUOTE_WINDOW_MS && at <= options.now + 60_000;
-  let best: number | null = null;
+  let best: { at: number; said: string } | null = null;
   let answered = false;
   let waiting = false;
   for (const conversation of conversations) {
@@ -403,17 +404,18 @@ export function findShownReply(
       // A queued message comes again as a typed one right after it: still the one typed while the orchestrator worked.
       const queued = m.queued === true || (previous?.queued === true && previous.text === m.text);
       previous = m;
+      const answers = last;
       const showed = last !== null && showsAsSentences(last, letters);
       last = null;
       if (!showed || !inWindow(m.at)) continue;
       answered = true;
       const parts = typedParts(m.text);
       const whole = parts.length === 1 && parts[0]!.trim() === m.text.trim();
-      if (!queued && whole && unmarked(foldQuote(m.text)) === wanted && (best === null || m.at > best)) best = m.at;
+      if (!queued && whole && unmarked(foldQuote(m.text)) === wanted && (best === null || m.at > best.at)) best = { at: m.at, said: answers! };
     }
     if (last !== null && showsAsSentences(last, letters)) waiting = true;
   }
-  if (best !== null) return { found: true, at: best };
+  if (best !== null) return { found: true, ...best };
   return { found: false, why: answered ? 'not-first' : waiting ? 'not-found' : 'not-shown' };
 }
 

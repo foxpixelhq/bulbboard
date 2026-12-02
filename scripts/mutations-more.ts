@@ -422,8 +422,9 @@ export const MORE: Mutation[] = [
     ['start-ignores-hold', "a worker's start is held with the hold off", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') }", "lines.length > 0 ? { refused: held(name, lines, 'started', 'start') }"],
     ['resume-ignores-hold', "a worker's resume is held with the hold off", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'resumed', 'resume') }", "lines.length > 0 ? { refused: held(name, lines, 'resumed', 'resume') }"],
     ['start-never-held', "a worker's start is never held with the hold on", "lines.length > 0 && watch.holds() ? { refused: held(name, lines, 'started', 'start') }", "false ? { refused: held(name, lines, 'started', 'start') }"],
-    ['chat-any-time', 'a yes typed before the change was found acknowledges it', '    if (this.#pending && quoteAt < this.#pending.at) return { before: this.#pending.at };\n', ''],
+    ['chat-any-time', 'a yes typed before the change was found acknowledges it', '    if (this.#pending && found.at < this.#pending.at) return { before: this.#pending.at };\n', ''],
     ['chat-any-message', 'a yes to a message that did not name the change acknowledges it', '    if (missing.length > 0) return { missing };\n', ''],
+    ['chat-marks-kept', 'a line in code marks is not found in the message the person read', "const read = found.said.replace(/[*`]+/g, '');", 'const read = found.said;'],
     ['failure-silent', 'a check that could not run with the hold off leaves no trace', '    this.#inputs.problem?.(`${who}: ${line}`);\n    if (this.#hold()) return;\n', '    return;\n'],
   ]),
   // What passes the config guard without the person (src/configCopy.ts): each rule that keeps anything else held.

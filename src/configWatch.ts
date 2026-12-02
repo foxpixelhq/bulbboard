@@ -735,17 +735,21 @@ export class ConfigWatch {
   }
 
   /**
-   * The person's yes from the chat, relayed by the orchestrator and found in what they typed (`quoteAt`), acknowledges
-   * the change that waits only when typed after it was found: a yes from before says nothing about it, so it is refused
-   * with the time it was found (`before`) and the change still waits. So does a yes to a message (`shown`) that did not
-   * name every line of the change word for word (`missing`): it may be about something else. Else as acknowledge, with
-   * the words scrubbed of anything like a secret before they are kept or shown.
+   * The person's yes from the chat, relayed by the orchestrator: `found` is where Bulbboard found it (replyProof), when
+   * they typed it (`at`) and the orchestrator's message it answered, as written (`said`). It acknowledges the change
+   * that waits only when typed after it was found: a yes from before says nothing about it, so it is refused with the
+   * time it was found (`before`) and the change still waits. So does a yes to a message that did not name every line
+   * of the change word for word (`missing`), as written or with its bold and code marks out, as the person read it:
+   * it may be about something else. The lines are looked for in that message, never in the caller's own copy of it,
+   * which replyProof matched on letters alone. Else as acknowledge, with the words scrubbed of anything like a secret
+   * before they are kept or shown.
    */
-  async acknowledgeChat(quote: string, quoteAt: number, shown: string): Promise<number | { before: number } | { missing: string[] }> {
-    if (this.#pending && quoteAt < this.#pending.at) return { before: this.#pending.at };
-    const missing = (this.#pending?.lines ?? []).filter((l) => !shown.includes(l));
+  async acknowledgeChat(quote: string, found: { at: number; said: string }): Promise<number | { before: number } | { missing: string[] }> {
+    if (this.#pending && found.at < this.#pending.at) return { before: this.#pending.at };
+    const read = found.said.replace(/[*`]+/g, '');
+    const missing = (this.#pending?.lines ?? []).filter((l) => !found.said.includes(l) && !read.includes(l));
     if (missing.length > 0) return { missing };
-    return this.acknowledge({ how: 'chat', quote: scrub(quote).text, quoteAt });
+    return this.acknowledge({ how: 'chat', quote: scrub(quote).text, quoteAt: found.at });
   }
 
   /**

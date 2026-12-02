@@ -448,7 +448,8 @@ describe("the comparison of Claude Code's configuration", () => {
   // `logged`: the one [config] line server.log gets for it, how it became seen and what changed.
   const changed = "Claude Code's configuration changed: .*settings\\.json changed$";
   const rows: Array<{ what: string; hold: boolean; release?: (watch: ConfigWatch, holding: (on: boolean) => void) => Promise<unknown>; seen: RegExp; logged: RegExp }> = [
-    { what: 'with the hold off, as the setting is by default', hold: false, seen: /; not held: the hold is off$/, logged: new RegExp(`^w2: not held \\(the hold is off\\), ${changed}`, 'm') },
+    // With the hold off the resume meets the change first (w1), and goes on.
+    { what: 'with the hold off, as the setting is by default', hold: false, seen: /; not held: the hold is off$/, logged: new RegExp(`^w1: not held \\(the hold is off\\), ${changed}`, 'm') },
     { what: 'with the hold on, acknowledged on Health', hold: true, release: (w) => w.acknowledge(), seen: /; acknowledged on Health \d{4}-\d\d-\d\d \d\d:\d\d$/, logged: new RegExp(`^w2: acknowledged on Health, ${changed}`, 'm') },
     {
       what: 'with the hold on, acknowledged in the chat',
@@ -456,13 +457,17 @@ describe("the comparison of Claude Code's configuration", () => {
       release: async (w) => {
         // Words typed before the change was found are not about it: refused, and it still waits.
         const { at: found, lines } = w.pending()!;
-        const shown = `Claude Code's configuration changed: ${lines.join('; ')}. Did you make it?`;
-        assert.deepEqual(await w.acknowledgeChat('tak', found - 60_000, shown), { before: found });
-        // A yes to a message that did not name every line of the change may be about something else: refused.
-        assert.deepEqual(await w.acknowledgeChat('tak', found + 60_000, 'Shall I go on with the release?'), { missing: lines });
+        // The message the yes answered, as the orchestrator wrote it: code marks are what the person did not read.
+        const said = `Claude Code's configuration changed: ${lines.map((l) => `\`${l}\``).join('; ')}. Did you make it?`;
+        const after = found + 60_000;
+        assert.deepEqual(await w.acknowledgeChat('tak', { at: found - 60_000, said }), { before: found });
+        // A yes to a message that did not name every line of the change word for word may be about something else:
+        // refused, also when only its letters match (as replyProof compares the orchestrator's --shown).
+        const letters = `Claude Code's configuration changed: ${lines.map((l) => l.replace(/[^\p{L}\p{N}]+/gu, ' ')).join('; ')}.`;
+        for (const other of ['Shall I go on with the release?', letters]) assert.deepEqual(await w.acknowledgeChat('tak', { at: after, said: other }), { missing: lines });
         assert.notEqual(w.pending(), null, 'still waits');
         // What is kept and shown of the words is scrubbed, as a guardrail's quote is.
-        assert.equal(await w.acknowledgeChat('tak ghp_abcdefghijklmnopqrstuvwxyz0123', found + 60_000, shown), 1);
+        assert.equal(await w.acknowledgeChat('tak ghp_abcdefghijklmnopqrstuvwxyz0123', { at: after, said }), 1);
       },
       seen: /; acknowledged \d{4}-\d\d-\d\d \d\d:\d\d by the orchestrator on your words in the chat, typed \d{4}-\d\d-\d\d \d\d:\d\d: "tak \[redacted:github-token\]"$/,
       logged: new RegExp(`^w2: acknowledged in the chat on the person's words "tak \\[redacted:github-token\\]" typed \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z, ${changed}`, 'm'),
@@ -515,6 +520,10 @@ describe("the comparison of Claude Code's configuration", () => {
         assert.deepEqual(watch.seenChanges(), [], 'not listed as seen while it holds');
         await row.release!(watch, holding);
         assert.equal(watch.pending(), null);
+      } else {
+        // With the hold off the resume that meets the change goes on.
+        assert.equal(await resumeHold(watch, () => 'worker', { id: 'stopped1', sessionId: 'stopped1', name: 'w1', cwd: wt }), null, 'resumed with the change');
+        assert.equal(watch.pending(), null);
       }
       // Nothing holds the worker now: it starts and resumes, and the change is listed on Health, only to inform.
       assert.equal(await startHold(watch, 'w2', wt), null, 'started');
@@ -523,7 +532,7 @@ describe("the comparison of Claude Code's configuration", () => {
       assert.equal(watch.pending(), null, 'nothing waits on Health');
       const listed = configSeenTile(watch.seenChanges())!;
       assert.deepEqual([listed.informational, listed.action, listed.tone, listed.word], [true, undefined, 'warn', 'changed'], 'only informs');
-      assert.match(listed.details![0]!, /^\d{4}-\d\d-\d\d \d\d:\d\d {2}found when w2 started or resumed; /, "the last check that found it");
+      assert.match(listed.details![0]!, new RegExp(`^\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d  found when ${row.hold ? "w2" : "w1"} started or resumed; `), "the last check that found it");
       assert.match(listed.details![0]!, row.seen);
       assert.deepEqual(listed.details!.slice(1, 4), [`  ${path.join(claude, 'settings.json')}`, '    - (top) = {}', '    + hooks.PreToolUse = []'], 'what changed, under its file');
       assert.deepEqual(await watch.check('w2', [wt]), [], 'seen: it shows once');

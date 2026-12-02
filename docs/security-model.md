@@ -952,9 +952,10 @@ back to the worker with the reason; you are not asked.
   tooltip and, folded under What changed, each file's lines gone and new (secrets hidden as above) or a folder's
   files added, removed and changed, and no worker is started or resumed until you press I have seen it there, or the
   orchestrator relays your yes from the chat (`bulbboard config ack --reply ... --shown ...`), checked as a decision's
-  reply is: `--shown` names every line of the change word for word and is whole sentences of the orchestrator's last
-  message before your reply, your reply is a plain yes and your first message after it, typed after the change was
-  found, and Bulbboard finds both in the orchestrator's transcript itself. A worker, the CLI outside any session, a
+  reply is: `--shown` is whole sentences of the orchestrator's last message before your reply, that message as
+  Bulbboard finds it in the orchestrator's transcript names every line of the change word for word (looked for there,
+  not in `--shown`, which is matched on letters alone), and your reply is a plain yes and your first message after it,
+  typed after the change was found. A worker, the CLI outside any session, a
   reply that is not yours or not to a message that named the change, and one from before the change are refused, and
   nothing changes. Every acknowledgement, on Health or in the chat (with your words, scrubbed of anything like a
   secret, and when you typed them), and every change that was not held, is one `[config]` line in `server.log`.
