@@ -457,8 +457,8 @@ describe("the comparison of Claude Code's configuration", () => {
       release: async (w) => {
         // Words typed before the change was found are not about it: refused, and it still waits.
         const { at: found, lines } = w.pending()!;
-        // The message the yes answered, as the orchestrator wrote it: code marks are what the person did not read.
-        const said = `Claude Code's configuration changed: ${lines.map((l) => `\`${l}\``).join('; ')}. Did you make it?`;
+        // The message the yes answered, as the orchestrator wrote it: bold marks within a line are what the person did not read.
+        const said = `Claude Code's configuration changed: ${lines.map((l) => `**${l.replace(' ', '** ')}`).join('; ')}. Did you make it?`;
         const after = found + 60_000;
         assert.deepEqual(await w.acknowledgeChat('tak', { at: found - 60_000, said }), { before: found });
         // A yes to a message that did not name every line of the change word for word may be about something else:
