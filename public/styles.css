@@ -6863,9 +6863,14 @@ details.panel[open] > summary::after {
   border-top: 1px solid var(--line);
 }
 
-.setup-items .lamp,
 .check-rows .lamp {
   align-self: center;
+}
+
+/* A power's lamp sits on its title's line, beside its word, as the switch does: not in the middle of its sentence. */
+.setup-items .lamp {
+  align-self: start;
+  margin-top: calc((1lh - 10px) / 2);
 }
 
 /* Text in an item wraps inside its card, whatever it holds (a long word, a long reason from the system). */

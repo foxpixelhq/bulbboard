@@ -490,7 +490,7 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
     const fix = page.locator('#guide-body li[data-item="cli"]');
     await expect(fix).toContainText('An older copy hides the installed one.');
     await expect(fix.locator('.lamp')).toHaveAttribute('data-activity', 'warn');
-    await expect(fix.getByRole('button', { name: 'Remove the old command: The bulbboard command' })).toHaveClass(/action-button/);
+    await expect(fix.getByRole('button', { name: 'Remove the old command: The bulbboard command' })).toHaveClass(/quiet-button/); // outlined: Continue stays the step's one filled button
     await expect(guide.power('The bulbboard command')).toHaveCount(0);
     const overflows = (selector: string) =>
       page.evaluate((sel) => {
@@ -500,6 +500,10 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
         for (const li of card.querySelectorAll<HTMLElement>('.setup-items li')) {
           const liBox = li.getBoundingClientRect();
           if (liBox.left < cardBox.left - 1 || liBox.right > cardBox.right + 1) out.push(`item "${li.dataset.item}" leaves its card: ${Math.round(liBox.left)}..${Math.round(liBox.right)} of ${Math.round(cardBox.left)}..${Math.round(cardBox.right)}`);
+          // The lamp sits on the title's first line, beside its word, however many lines the sentence under it takes.
+          const lampBox = li.querySelector('.lamp')?.getBoundingClientRect();
+          const titleLine = li.querySelector('strong')?.getClientRects()[0];
+          if (lampBox && titleLine && ((lampBox.top + lampBox.bottom) / 2 < titleLine.top || (lampBox.top + lampBox.bottom) / 2 > titleLine.bottom)) out.push(`the lamp of "${li.dataset.item}" is not on its title's line`);
           for (const el of li.querySelectorAll<HTMLElement>('*')) {
             // The ink of the element's own text (an inline element has no box of its own width to compare), and its box.
             const range = document.createRange();

@@ -4972,7 +4972,7 @@ function setupItemList(title, items) {
           'div',
           { class: 'button-row' },
           item.fix && item.canApply
-            ? button(item.fix, () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `${item.fix}: ${item.label}` })
+            ? button(item.fix, () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, pending, name: `${item.fix}: ${item.label}` })
             : item.unavailable
             ? h('small', { class: 'quiet' }, 'Not available yet')
             : h(
