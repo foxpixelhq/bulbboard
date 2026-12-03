@@ -5,7 +5,7 @@
 // station's name reads at every width, on the board and clear of the other names and stations.
 
 import { expect, test } from '@playwright/test';
-import { type Width, WIDTHS, openPage } from './harness.ts';
+import { ORIGIN, type Width, WIDTHS, offPage, openPage } from './harness.ts';
 import { checkRules, checkScreenshot, checkTightScreenshot, keptScreenshot } from './check.ts';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -69,3 +69,42 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
     expect(found.plates, 'no plate or text element').toBe(0);
   });
 }
+
+// The Mac app's loading screen (public/loading.html, mac/Bulbboard.swift): the status screen of the page with the
+// map, alone, drawn from files and asking no server. With reduced motion it is the still map, the map is decoration
+// (hidden from screen readers) and the words say what happens; the app's words (the address, then say()) show in the
+// screen's looks: the map while Bulbboard starts, the dimmed map while it is not running, the lamps on an error.
+test('the Mac app’s loading screen: the page’s status screen with the map, no server asked', async ({ page }) => {
+  await page.setViewportSize(WIDTHS.desktop);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  await openPage(page, { hello: 'down', ready: false, file: 'loading.html' });
+  const screen = page.locator('#status-screen');
+  await expect(page.getByRole('heading', { name: 'One moment, please…' })).toBeVisible();
+  await expect(page.locator('#status-detail')).toHaveText('Starting Bulbboard…');
+  await expect(page.locator('#status-exchange[data-still] .metro-still')).toBeVisible();
+  await expect(page.locator('.status-exchange')).toHaveAttribute('aria-hidden', 'true');
+  await expect(screen).toHaveAttribute('data-mood', 'live');
+
+  const say = (words: { kind: string; title?: string; detail?: string }) =>
+    page.evaluate((w) => (window as unknown as { bulbboardLoading: { say: (w: object) => void } }).bulbboardLoading.say(w), words);
+  await say({ kind: 'offline', title: 'Bulbboard isn’t running', detail: 'This app does not know where Bulbboard is installed.' });
+  await expect(page.getByRole('heading', { name: 'Bulbboard isn’t running' })).toBeVisible();
+  await expect(page.locator('#status-detail')).toHaveText('This app does not know where Bulbboard is installed.');
+  await expect(screen).toHaveAttribute('data-mood', 'off');
+  await say({ kind: 'error', title: 'Bulbboard did not start', detail: 'Run npm start to see why.' });
+  await expect(page.getByRole('heading', { name: 'Bulbboard did not start' })).toBeVisible();
+  await expect(screen).toHaveAttribute('data-mood', 'alert');
+  await say({ kind: 'starting' });
+  await expect(page.getByRole('heading', { name: 'One moment, please…' })).toBeVisible();
+  await expect(screen).toHaveAttribute('data-mood', 'live');
+
+  // The words in the address, as the app opens the screen when it is not up yet.
+  await page.goto(`${ORIGIN}/loading.html?kind=error&title=${encodeURIComponent('The page stopped')}&detail=${encodeURIComponent('Use View, Reload.')}`);
+  await expect(page.getByRole('heading', { name: 'The page stopped' })).toBeVisible();
+  await expect(page.locator('#status-detail')).toHaveText('Use View, Reload.');
+
+  expect(asked.filter((pathname) => pathname.startsWith('/api/')), 'it asks no server').toEqual([]);
+  expect(offPage(page), 'it loads nothing from another origin').toEqual([]);
+});

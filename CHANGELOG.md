@@ -7,6 +7,13 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Changed
+
+- While Bulbboard's server starts, the Mac app's window shows the page's own loading screen, the world map of the
+  exchange with "One moment, please…", instead of the plain "Starting Bulbboard…" text. It comes from the installed
+  package's own files (no network, no server needed), gives way to the page as soon as the server answers, follows
+  reduced motion, and shows "not running" and "did not start" in the same screen. Rebuild the app (`bulbboard app`) to get it.
+
 ## [1.0.6] - 2026-12-03
 
 ### Changed
