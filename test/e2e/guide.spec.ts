@@ -462,9 +462,17 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
       await expect(main, `${label}: filled`).not.toHaveClass(/quiet/);
       await expect(main, `${label}: always enabled`).toBeEnabled();
       // Back on the left edge of the footer, the primary on its right edge, whichever is there.
-      const [navBox, mainBox] = [await nav.boundingBox(), await main.boundingBox()];
-      expect(Math.abs(navBox!.x + navBox!.width - (mainBox!.x + mainBox!.width)), `${label}: the primary on the right`).toBeLessThan(2);
-      if (label !== 'Choose your agent') expect(Math.abs((await nav.getByRole('button', { name: 'Back' }).boundingBox())!.x - navBox!.x), `${label}: Back on the left`).toBeLessThan(2);
+      // Measured in one go in the page: the guide may draw the footer again (a poll, the plan arriving) between two reads.
+      const edges = () =>
+        body.evaluate((el) => {
+          const footer = el.querySelector('.guide-nav')!;
+          const buttons = [...footer.querySelectorAll('button')];
+          const box = footer.getBoundingClientRect();
+          const last = buttons[buttons.length - 1]!.getBoundingClientRect();
+          const first = buttons[0]!.getBoundingClientRect();
+          return { primaryRight: Math.abs(box.right - last.right) < 2, firstLeft: buttons.length === 1 || Math.abs(first.left - box.left) < 2 };
+        });
+      await expect.poll(edges, `${label}: Back on the left, the primary on the right`).toEqual({ primaryRight: true, firstLeft: true });
       if (next === null) continue;
       const before = saves ? (await app.demo.sent(saves)).length : 0;
       await main.click();
@@ -624,7 +632,7 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
 
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'macOS did not open the folder window: Not authorized (-1743) Type the path instead.', outcome: 'blocked' } });
     await choose.click();
-    // Blocked: one sentence, no error code and no path field in the guide (d208); Settings, which takes a typed path, is
+    // Blocked: one sentence, no error code and no path field in the guide, which draws no path; Settings, which takes a typed path, is
     // one button away and has the focus.
     await expect(status).toHaveText('The folder window cannot open here. Settings can add a folder you name.');
     const inSettings = page.locator('#guide-body [data-key="guide-pick-settings"]');

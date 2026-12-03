@@ -4605,7 +4605,7 @@ function guideAgent() {
   const chosen = ui.state.settings.values.agent;
   const cards = setup?.agents ?? [];
   const key = 'guide:agent';
-  // In words, not a program name or a variable (d208): found where the server looks for programs, or not.
+  // In words, not a program name or a variable (the guide draws no command): found where the server looks for programs, or not.
   const where = (card) => {
     if (card.id === 'claude' && setup) return setup.claudeVersion ? `Found, version ${setup.claudeVersion.replace(/\s*\(.*\)$/, '')}.` : 'Not found on this computer.';
     return card.onPath ? 'Found on this computer.' : 'Not found on this computer.';
@@ -4845,7 +4845,7 @@ function addGuideFolder(you, found) {
 
 /**
  * Add folder in the guide: Choose folder… opens the system's folder window (the app's, or the server's in a browser),
- * with its outcome in a status line and the focus back on the button. The guide shows no path field (d208): where the
+ * with its outcome in a status line and the focus back on the button. The guide draws no path, so no path field: where the
  * window cannot open, Settings, which takes a typed path, is one button away and takes the focus.
  */
 function guideFolderPicker(you) {
