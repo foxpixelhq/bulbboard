@@ -219,12 +219,12 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
 /** The setup guide's change lists on a Mac with part of the setup done, in the made-up home of "ada". */
 const SETUP_PLAN = (
   [
-    ['statusline', 'connect', 'Plan usage and the pause', 'Bulbboard’s status line writes usage readings.', 'Set statusLine in /Users/ada/.claude/settings.json to Bulbboard’s.', true, false],
-    ['guardrails', 'connect', 'Guardrails in every new session', 'CLAUDE.md imports the guardrails you approved.', '/Users/ada/.claude/CLAUDE.md imports the guardrails already.', false, true],
+    ['statusline', 'connect', 'Plan usage and the pause', 'Shows how much of your plan is used and pauses work before the limit.', 'Set statusLine in /Users/ada/.claude/settings.json to Bulbboard’s.', true, false],
+    ['guardrails', 'connect', 'Guardrails in every new session', 'Every new session starts with the guardrails you approved.', '/Users/ada/.claude/CLAUDE.md imports the guardrails already.', false, true],
     ['skill', 'connect', 'Findings', 'Sessions park what they notice outside their task instead of fixing it there.', 'Copy bulbboard-park-finding to /Users/ada/.claude/skills.', true, false],
-    ['council', 'connect', 'Council review and analysis', 'Every session can ask a council of reviewers to review finished work or analyse a plan first.', 'Copy the council skills to /Users/ada/.claude/skills.', true, false],
-    ['cli', 'connect', `The ${CLI} command`, `${CLI} sessions, wait, read… in your own terminal.`, `/Users/ada/.local/bin/${CLI} runs this install.`, false, true],
-    ['trust', 'connect', 'Trust for Bulbboard’s own folders', 'The orchestrator and reviews start in them without Claude Code’s trust question.', 'Trust /Users/ada/.config/bulbboard/orchestrator and /Users/ada/.config/bulbboard/reviews in /Users/ada/.claude.json.', true, false],
+    ['council', 'connect', 'Council review and analysis', 'Any session can ask a council to review finished work or analyse a plan first.', 'Copy the council skills to /Users/ada/.claude/skills.', true, false],
+    ['cli', 'connect', `The ${CLI} command`, 'Run Bulbboard from your own terminal.', `/Users/ada/.local/bin/${CLI} runs this install.`, false, true],
+    ['trust', 'connect', 'Trust for Bulbboard’s own folders', 'The orchestrator and reviews start without Claude Code’s trust question.', 'Trust /Users/ada/.config/bulbboard/orchestrator and /Users/ada/.config/bulbboard/reviews in /Users/ada/.claude.json.', true, false],
     ['app', 'start', 'The Mac app', 'A window with the page and a lamp on the menu bar, so no browser tab is needed.', 'Build /Users/ada/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc. About 20 s, nothing is downloaded.', true, false],
     ['login', 'start', 'Start at login', 'Bulbboard runs whenever you are logged in.', '/Users/ada/Library/LaunchAgents/com.bulbboard.server.plist starts Bulbboard at login.', false, true],
   ] as const

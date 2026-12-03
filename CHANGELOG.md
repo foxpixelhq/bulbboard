@@ -20,6 +20,9 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   again). Each power is a switch with one sentence of what it gives you, beside its lamp and word: on is set up,
   switching off takes the change back (it replaces Undo). The guide no longer shows the change behind "Show the
   change", any file path or command, or the footer about the change log; those details are in the docs.
+- No step of the setup guide draws a folder path or a shell command any more: a folder is named by its last part
+  (Developer, not its path), and where a command was shown the step says in one short sentence what is missing or
+  what happens. In the guide a check that is fine (Claude Code, git, signed in) is lit gold like a done item.
 - Every step of the guide ends the same way: its own button that saves and goes on, or Continue, which is always
   enabled. Step 5 and the other steps with nothing to save had only Back and Skip this step.
 - On a Homebrew or npm install the `bulbboard` command is no longer a power and setup writes no `~/.local/bin/bulbboard`:
