@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItemState, setupItems, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -165,6 +165,22 @@ describe('the states of the guide’s items and steps have one owner', () => {
     for (const [what, it, statusLine, readAt, state] of rows) {
       assert.equal(setupItemState(it, statusLine ? { statusLine } : null, { readAt }), state, what);
     }
+    // A change that fixes something wrong (an old command that hides the installed one) needs you; it is not a power to switch on.
+    assert.equal(setupItemState({ ...item('cli', true), fix: 'Remove the old command' } as Any, null, { readAt: null }), 'needs-you');
+  });
+
+  it('a power’s switch is on when it is set up and flips to take the change back, off when it is not and flips to make it; where there is nothing to do it cannot be flipped', () => {
+    const power = (canApply: boolean, canUndo: boolean) => ({ canApply, canUndo, unavailable: null });
+    const rows: Array<[string, Any, string, { on: boolean; flip: string | null }]> = [
+      ['set up, can be taken back', power(false, true), 'done', { on: true, flip: 'undo' }],
+      ['done with nothing of Bulbboard’s to take back (your own status line that feeds plan usage)', power(true, false), 'done', { on: true, flip: null }],
+      ['to do', power(true, false), 'todo', { on: false, flip: 'apply' }],
+      ['to do, part of it set already', power(true, true), 'todo', { on: false, flip: 'apply' }],
+      ['needs you, and can be made (your own status line, a script that is gone)', power(true, true), 'needs-you', { on: false, flip: 'apply' }],
+      ['needs you, and nothing can be made here (settings.json unreadable)', power(false, false), 'needs-you', { on: false, flip: null }],
+      ['not available here', { canApply: true, canUndo: false, unavailable: 'Not on this system.' }, 'unavailable', { on: false, flip: null }],
+    ];
+    for (const [what, it, state, want] of rows) assert.deepEqual(setupSwitch(it, state as Any), want, what);
   });
 
   it('a step is what its items say, so its lamp and theirs never differ: needs you first, then to do, else done; none left to go by is no answer', () => {

@@ -27,6 +27,9 @@ export const guideActions = (app: App) => {
       await expect(plan.locator('li').first()).toBeVisible();
     },
 
+    /** The switch of a power of a step (its title is the switch's name). */
+    power: (title: string) => page.locator('#guide-body').getByRole('switch', { name: title, exact: true }),
+
     /** Opens a step from the list of steps on the left. */
     async openStep(label: string) {
       await page.locator('#guide-steps').getByRole('button', { name: new RegExp(label) }).click();

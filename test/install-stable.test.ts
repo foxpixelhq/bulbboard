@@ -84,8 +84,9 @@ function written(home: string): Record<string, string> {
     'CLAUDE.md': readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
     'settings.json': readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'),
     'runtime.json': readFileSync(path.join(home, '.config', 'bulbboard', 'runtime.json'), 'utf8'),
-    command: readFileSync(path.join(home, '.local', 'bin', 'bulbboard'), 'utf8'),
   };
+  // The command in ~/.local/bin: only a clone has one (Homebrew and npm put bulbboard on PATH themselves).
+  if (existsSync(path.join(home, '.local', 'bin', 'bulbboard'))) out.command = readFileSync(path.join(home, '.local', 'bin', 'bulbboard'), 'utf8');
   for (const file of readdirSync(plistDir)) out[file] = readFileSync(path.join(plistDir, file), 'utf8');
   return out;
 }
@@ -112,7 +113,10 @@ describe('planInstall writes the stable pair for every install kind', () => {
       // The server's PATH: the folder of node first (no claude on this PATH), then the PATH setup ran with.
       const serverPath = `${path.dirname(node)}:/usr/bin:${home}/.local/bin`;
       assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: info.kind, node, root, path: serverPath });
-      assert.deepEqual(wrapperPair(files.command!), { node, script }, 'the command runs the stable node and script');
+      // A clone has no other command, so setup writes one; Homebrew and npm already put bulbboard on PATH, and a command of
+      // Bulbboard's own in ~/.local/bin would come first and hide it (brew warns: "shadowed by commands in ~/.local/bin").
+      if (info.kind === 'clone') assert.deepEqual(wrapperPair(files.command!), { node, script }, 'the command runs the stable node and script');
+      else assert.equal(files.command, undefined, `${kind}: setup writes no ~/.local/bin/bulbboard`);
       assert.equal(JSON.parse(files['settings.json']!).statusLine.command, `'${node}' '${root}/bin/statusline.mjs'`);
       assert.ok(files['CLAUDE.md']!.includes(`record it once: '${node}' '${script}' guardrail "<what went wrong>"`));
       const plist = files['com.bulbboard.server.plist']!;
@@ -179,16 +183,17 @@ describe('a clone that became a brew install is repointed, not appended to', () 
     return { ctx: brew, home, root };
   }
 
-  it('plans a repoint for each entry (statusLine, guardrail line, command link, runtime, login item), none as a new one', async () => {
+  it('plans a repoint for each entry (statusLine, guardrail line, runtime, login item), none as a new one, and takes the clone’s command away, which would hide the installed one', async () => {
     const { ctx, home, root } = await fromClone();
     const steps = await planInstall(ctx, ALL);
     const by = (label: string) => steps.find((s) => s.label === label)!;
     assert.match(by('Status line').detail, /^Repoint /);
     assert.match(by('Guardrails').detail, /^Repoint /);
-    assert.match(by('Command').detail, /is the command of another install/);
+    assert.match(by('Command').detail, /Bulbboard's own copy of the command.*Homebrew already puts bulbboard on your PATH.*hides the installed version/);
+    assert.equal(by('Command').fix, 'Remove the old command');
+    assert.ok(by('Command').apply, 'the clone still exists, and its command is still ours: it goes');
     assert.ok(by('Runtime').apply);
     assert.ok(by('Start at login').apply);
-    assert.ok(by('Command').apply, 'the clone still exists, and its link is still ours');
     assert.ok(readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8').includes(root));
 
     await applyAll(steps);
@@ -199,7 +204,7 @@ describe('a clone that became a brew install is repointed, not appended to', () 
     assert.ok(memory.startsWith('# Mine\n- my own rule\n'), 'the user’s lines stay');
     assert.equal(JSON.parse(files['settings.json']!).statusLine.command, `'${BREW_OPT_NODE}' '${BREW_OPT_ROOT}/bin/statusline.mjs'`);
     assert.equal(JSON.parse(files['settings.json']!).model, 'opus');
-    assert.deepEqual(wrapperPair(files.command!), { node: BREW_OPT_NODE, script: `${BREW_OPT_ROOT}/bin/bulbboard.mjs` });
+    assert.equal(files.command, undefined, 'no ~/.local/bin/bulbboard is left beside the installed one');
     assert.deepEqual(JSON.parse(files['runtime.json']!), { kind: 'homebrew', node: BREW_OPT_NODE, root: BREW_OPT_ROOT, path: `${path.dirname(BREW_OPT_NODE)}:/usr/bin:${home}/.local/bin` });
     for (const [name, text] of Object.entries(files)) assert.ok(!text.includes(root) && !text.includes('/Cellar/'), `${name} still names the clone or Cellar`);
     assert.deepEqual(await pending(ctx), [], 'and a second run changes nothing');

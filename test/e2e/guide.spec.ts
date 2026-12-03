@@ -32,7 +32,9 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   app.demo.useState(linux);
   await guide.open();
   await guide.openPlanStep('The app and start at login', [item({ canApply: true, detail: 'Write /home/ada/.config/systemd/user/bulbboard.service and start Bulbboard with systemd.' })]);
-  await guide.assertPlan([/Start at login/, /Set it up/, /Show the change/], /Not available yet|LaunchAgent/);
+  await guide.assertPlan([/Start at login/], /Not available yet|LaunchAgent|systemd|Show the change|Set it up/);
+  await expect(guide.power('Start at login'), 'off, and it can be switched on').toHaveAttribute('aria-checked', 'false');
+  await expect(guide.power('Start at login')).toBeEnabled();
   await guide.assertPanel([/systemd user unit/], [/LaunchAgent/]);
 
   // macOS: the panel names the LaunchAgent.
@@ -42,6 +44,7 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   await guide.open();
   await guide.openPlanStep('The app and start at login', [item({ canApply: false })]);
   await guide.assertPlan([/Start at login\s+done/], /Set it up|Not available yet/);
+  await expect(guide.power('Start at login'), 'on; nothing of Bulbboard’s to take back here, so it stays').toHaveAttribute('aria-checked', 'true');
   await guide.assertPanel([/Bulbboard starts when you log in \(LaunchAgent\)/], [/systemd/]);
 
   // Elsewhere: "not available yet" with the platform's reason, not counted as left to set up.
@@ -67,7 +70,7 @@ function withSetup(change: (setup: Setup) => void = () => {}): DemoState {
   change(state.setup!);
   return state;
 }
-const STEPS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Add Bulbboard to Claude Code', '5. The app and start at login', '6. The orchestrator', '7. How it works'];
+const STEPS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Bulbboard powers', '5. The app and start at login', '6. The orchestrator', '7. How it works'];
 
 test.describe('the guide’s first steps on the demo', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -124,12 +127,12 @@ test.describe('the guide’s first steps on the demo', () => {
     // Sign in: the check, Model and Effort with the settings' own choices, locked when an environment variable sets
     // it, what each way to use Claude Code turns off with yours marked, and no key or token to type.
     await app.page.setViewportSize({ width: 1440, height: 900 });
-    // The setup is still open (Add Bulbboard to Claude Code is not done): the step has its fields, which a finished setup does not.
+    // The setup is still open (Bulbboard powers is not done): the step has its fields, which a finished setup does not.
     const env = withSetup((s) => (s.statusLine = 'none'));
     env.settings.sources.defaultModel = 'env';
     app.demo.useState(env);
     await guide.open();
-    await guide.assertSteps(STEPS, '4. Add Bulbboard to Claude Code');
+    await guide.assertSteps(STEPS, '4. Bulbboard powers');
     await guide.openStep('Sign in');
     await guide.assertSays(/Claude Code\s*ok\s*2\.1\.331/);
     await guide.assertSays(/Signed in\s*ok\s*claude\.ai · max · ada@example\.com/);
@@ -200,7 +203,7 @@ test.describe('the guide’s first steps on the demo', () => {
     app.demo.useState(first);
     await openPage(app, 'setup', { load: 'first' });
     const tour = tourActions(app);
-    for (const label of ['Sign in', 'You and your repos', 'Add Bulbboard to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    for (const label of ['Sign in', 'You and your repos', 'Bulbboard powers', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
     await guide.assertSteps(STEPS, '7. How it works');
     await tour.assertOpen(false);
     await app.demo.reply('guide.finish', { ok: true, body: { ok: true, message: 'Set up.', tour: 'due' } });
@@ -216,7 +219,7 @@ test.describe('the guide’s first steps on the demo', () => {
 // ---------------------------------------------------------------------------------------------------------
 
 /** The steps with Findings you have, which the guide shows while the server asks adopt or own. */
-const WITH_FINDINGS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Findings you have', '5. Add Bulbboard to Claude Code', '6. The app and start at login', '7. The orchestrator', '8. How it works'];
+const WITH_FINDINGS = ['1. Choose your agent', '2. Sign in', '3. You and your repos', '4. Findings you have', '5. Bulbboard powers', '6. The app and start at login', '7. The orchestrator', '8. How it works'];
 const planItem = (id: string, step: 'connect' | 'start', label: string, extra: Record<string, unknown> = {}) => ({
   id, step, label, why: `Why ${label}.`, detail: `The change of ${label}.`, unavailable: null, canApply: true, canUndo: false, undoDetail: '', ...extra,
 });
@@ -227,7 +230,7 @@ const PLAN = [
   planItem('app', 'start', 'The Mac app', { detail: 'Build ~/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc.' }),
   planItem('login', 'start', 'Start at login', { canApply: false, canUndo: true, undoDetail: 'Stop Bulbboard’s LaunchAgent and remove ~/Library/LaunchAgents/com.bulbboard.server.plist.' }),
 ];
-/** The setup not finished (Add Bulbboard to Claude Code is not done), so You and your repos keeps its fields. */
+/** The setup not finished (Bulbboard powers is not done), so You and your repos keeps its fields. */
 const unfinished = () => withSetup((s) => (s.statusLine = 'none'));
 
 /** The Mac app's script message handler, as the app adds it: its folder window waits until the test answers it. */
@@ -253,26 +256,31 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
     test.setTimeout(test.info().timeout * 3);
     const guide = guideActions(app);
     const page = app.page;
-    const item = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: false });
-    // What the server offers for a status line of your own and for one whose Bulbboard is gone: one change, named by what it does.
+    // Set up, and it can be taken back; nothing to make or to take back (settings.json unreadable, a run from npx, your own line that feeds it).
+    const item = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: true });
+    const nothing = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: false });
+    // What the server offers for a status line of your own and for one whose Bulbboard is gone: switching on makes the change.
     const offer = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: true, canUndo: false });
     const council = planItem('council', 'connect', 'Council review and analysis');
     const lamps = () => page.locator('#guide-steps li').evaluateAll((els) => els.map((el) => `${(el.textContent ?? '').trim()}|${el.querySelector('.lamp')?.getAttribute('data-activity')}`));
-    const needsYou = /^4\. Add Bulbboard to Claude Code needs you( · now)?\|warn$/;
-    const done = /^4\. Add Bulbboard to Claude Code done( · now)?\|busy$/;
+    const needsYou = /^4\. Bulbboard powers needs you( · now)?\|warn$/;
+    const done = /^4\. Bulbboard powers done( · now)?\|busy$/;
     const waiting = /Waiting for the first reading: it arrives with the next reply of any Claude Code session\./;
-    // [what, state, the plan's items, the item's lamp, sidebar, chip, the item's own words about plan usage, the step's lamp, the item's button]
-    const rows: Array<[string, (s: DemoState) => void, unknown[], string, string, string | null, RegExp, RegExp, string | null]> = [
-      ['your own status line, no reading, nothing to change (settings.json unreadable, a run from npx)', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [item], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, null],
-      ['your own status line, no reading: one button keeps it and adds the reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, 'Keep mine and add the reading'],
-      ['your own status line, readings arrive: nothing to press', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = Date.now(); }, [offer], 'busy', '46%', null, /Readings arrive through your own status line\./, done, null],
-      ['Bulbboard’s script is gone (a brew upgrade removed it): one button points it at this install', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line points at a Bulbboard that is gone/, needsYou, 'Point it at this install'],
-      ['Bulbboard’s status line around your own, no reading yet', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, null],
-      ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, null],
+    // [what, state, the plan's items, the item's lamp, sidebar, chip, the item's own words about plan usage, the step's lamp, its switch]
+    // The switch is on when set up (and then it takes the change back) and off when not (and then it makes it); it is
+    // disabled where there is nothing to make or to take back.
+    type Switch = ['on' | 'off', 'enabled' | 'disabled'];
+    const rows: Array<[string, (s: DemoState) => void, unknown[], string, string, string | null, RegExp, RegExp, Switch]> = [
+      ['your own status line, no reading, nothing to change (settings.json unreadable, a run from npx)', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [nothing], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, ['off', 'disabled']],
+      ['your own status line, no reading: switching on keeps it and adds the reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, ['off', 'enabled']],
+      ['your own status line, readings arrive: set up, and nothing of Bulbboard’s to take back', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = Date.now(); }, [offer], 'busy', '46%', null, /Readings arrive through your own status line\./, done, ['on', 'disabled']],
+      ['Bulbboard’s script is gone (a brew upgrade removed it): switching on points it at this install', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line points at a Bulbboard that is gone/, needsYou, ['off', 'enabled']],
+      ['Bulbboard’s status line around your own, no reading yet', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
+      ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
       // The setup report says every step is done, but an item of the step is still to do: the step’s lamp is the item’s.
-      ['a reading came, and another item is still to do', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = Date.now(); }, [item, council], 'busy', '46%', null, /Read from the status line\./, /^4\. Add Bulbboard to Claude Code to do( · now)?\|off$/, null],
+      ['a reading came, and another item is still to do', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = Date.now(); }, [item, council], 'busy', '46%', null, /Read from the status line\./, /^4\. Bulbboard powers to do( · now)?\|off$/, ['on', 'enabled']],
     ];
-    for (const [what, change, items, lamp, sidebar, chip, words, stepLamp, buttonWord] of rows) {
+    for (const [what, change, items, lamp, sidebar, chip, words, stepLamp, [switched, enabled]] of rows) {
       const demo = withSetup((s) => (s.statusLine = 'bulbboard'));
       change(demo);
       app.demo.useState(demo);
@@ -282,22 +290,25 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       if (chip) await expect(page.locator('#setup-chip'), what).toHaveText(chip);
       else await expect(page.locator('#setup-chip'), what).toBeHidden();
       await openPage(app, 'setup');
-      await guide.openPlanStep('Add Bulbboard to Claude Code', items);
-      expect((await lamps()).find((l) => l.includes('Add Bulbboard to Claude Code')), `${what}: step 4`).toMatch(stepLamp);
+      await guide.openPlanStep('Bulbboard powers', items);
+      expect((await lamps()).find((l) => l.includes('Bulbboard powers')), `${what}: step 4`).toMatch(stepLamp);
       const row = page.locator('#guide-body .setup-items li[data-item="statusline"]');
       await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', lamp);
       await expect(row.locator('strong .mark-word'), what).toHaveText(lamp === 'busy' ? 'done' : 'needs you');
       await expect(row.locator('[data-key="guide:item:statusline:usage"]'), `${what}: the item says where plan usage stands`).toContainText(words);
-      // The button says what it does to the status line that is there; where nothing can be made, there is none.
-      const change_ = row.getByRole('button', { name: /^(Set it up|Keep mine and add the reading|Point it at this install)/ });
-      if (buttonWord) await expect(change_, `${what}: the button`).toHaveAccessibleName(`${buttonWord}: Plan usage and the pause`);
-      else await expect(change_, `${what}: no button`).toHaveCount(0);
+      // One switch, named by its power: on when set up, and disabled where there is nothing to make or to take back.
+      const power = guide.power('Plan usage and the pause');
+      await expect(power, `${what}: the switch`).toHaveAttribute('aria-checked', switched === 'on' ? 'true' : 'false');
+      if (enabled === 'enabled') await expect(power, `${what}: can be flipped`).toBeEnabled();
+      else await expect(power, `${what}: cannot be flipped`).toBeDisabled();
+      // Plan usage has no other button: no Undo, no second way to the same change.
+      await expect(row.getByRole('button'), what).toHaveCount(0);
       // Said once: no second "Done" in the row, and no leftover "Done." line.
       await expect(row, what).not.toContainText(/Done/);
     }
 
     // A change that worked is announced (role=status, WCAG 4.1.3) and not said again on screen; a failed one is a line of its own.
-    const set = page.getByRole('button', { name: 'Set it up: Council review and analysis' });
+    const set = guide.power('Council review and analysis');
     await app.demo.reply('setup.apply', { ok: true, body: { ok: true, message: 'Council set up.' } });
     await set.click();
     const council_ = page.locator('#guide-body .setup-items li[data-item="council"]');
@@ -307,7 +318,7 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
     await set.click();
     await expect(council_.locator('.flash[data-tone="bad"]')).toContainText('Council could not be set up.');
 
-    // The word of a step is one unit: on one line at the desktop width (where "4. Add Bulbboard to Claude Code to do" is the longest) and at the
+    // The word of a step is one unit: on one line at the desktop width (where "4. Bulbboard powers to do" is the longest) and at the
     // width of a phone, never one word of it left behind on the next line.
     for (const width of [1440, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -330,9 +341,96 @@ test.describe('the Setup chip from the first paint', () => {
     await openPage(app, 'repos');
     await expect(app.page.locator('#setup-chip'), 'the report is all set up, an item is to do').toHaveText('Setup · 1 left');
     await openPage(app, 'setup');
-    const step = app.page.locator('#guide-steps li', { hasText: 'Add Bulbboard to Claude Code' });
+    const step = app.page.locator('#guide-steps li', { hasText: 'Bulbboard powers' });
     await expect(step.locator('.lamp'), 'step 4 says what the chip says').toHaveAttribute('data-activity', 'off');
     await expect(step.locator('.mark-word')).toContainText('to do');
+  });
+});
+
+test.describe('every step ends the same way, and no item overflows its card', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('a step ends with one primary button that goes on, Back before it: its own (Continue with Claude Code, Save and show my repos, Open the dashboard) or Continue, which is always enabled and goes to the next step', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    app.demo.useState(unfinished());
+    await guide.open();
+    await guide.openPlanStep('Bulbboard powers', PLAN);
+    // [step, its primary button, the step Continue goes to (null where the button is the step's own)]
+    const rows: Array<[string, string, string | null]> = [
+      ['Choose your agent', 'Continue with Claude Code', null],
+      ['Sign in', 'Continue', 'You and your repos'],
+      ['You and your repos', 'Save and show my repos', null],
+      ['Bulbboard powers', 'Continue', 'The app and start at login'],
+      ['The app and start at login', 'Continue', 'The orchestrator'],
+      ['The orchestrator', 'Continue', 'How it works'],
+      ['How it works', 'Open the dashboard', null],
+    ];
+    for (const [label, primary, next] of rows) {
+      await guide.openStep(label);
+      const body = page.locator('#guide-body');
+      const main = body.getByRole('button', { name: primary, exact: true });
+      await expect(main, `${label}: its primary button`).toHaveClass(/action-button/);
+      await expect(body.locator('.guide-nav'), `${label}: the buttons that go on end the step`).toHaveCount(1);
+      expect(await body.evaluate((el) => (el.lastElementChild as HTMLElement).className), `${label}: nothing after them`).toBe('guide-nav');
+      if (label !== 'Choose your agent') await expect(body.locator('.guide-nav').getByRole('button', { name: 'Back', exact: true }), `${label}: Back`).toBeVisible();
+      if (next === null) continue;
+      // Continue has nothing to save, so nothing keeps it from being pressed; there is no Skip or Next beside it.
+      await expect(main, `${label}: always enabled`).toBeEnabled();
+      await expect(body.getByRole('button', { name: /^(Skip this step|Next)$/ }), label).toHaveCount(0);
+      await main.click();
+      await guide.assertHeading(next);
+    }
+  });
+
+  test('no text of a power overflows its card from 320 to 1440 px, whatever it holds: a long title, a long reason, a long word', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    app.demo.useState(withSetup((s) => (s.statusLine = 'stale')));
+    await guide.open();
+    const long = 'A'.repeat(70);
+    const reason = `Not available here because ${'/Library/LaunchAgents/com.example.'.repeat(4)} cannot be written, and ${long}.`;
+    await guide.openPlanStep('Bulbboard powers', [
+      planItem('statusline', 'connect', `Plan usage and the pause ${long}`, { why: `${long} ${'shows how much of your plan is used and pauses work before the limit. '.repeat(3)}` }),
+      planItem('guardrails', 'connect', 'Guardrails in every new session', { canApply: false, canUndo: true }),
+      planItem('cli', 'connect', 'The bulbboard command', { fix: 'Remove the old command', why: 'An older copy hides the installed one.' }),
+      planItem('trust', 'connect', 'Trust for Bulbboard’s own folders', { canApply: false, canUndo: false, unavailable: reason }),
+    ]);
+    // An older copy of the command that hides the installed one is a fix, not a power: its own button, no switch, rose.
+    const fix = page.locator('#guide-body li[data-item="cli"]');
+    await expect(fix).toContainText('An older copy hides the installed one.');
+    await expect(fix.locator('.lamp')).toHaveAttribute('data-activity', 'warn');
+    await expect(fix.getByRole('button', { name: 'Remove the old command: The bulbboard command' })).toHaveClass(/action-button/);
+    await expect(guide.power('The bulbboard command')).toHaveCount(0);
+    const overflows = (selector: string) =>
+      page.evaluate((sel) => {
+        const out: string[] = [];
+        const card = document.querySelector<HTMLElement>(sel)!;
+        const cardBox = card.getBoundingClientRect();
+        for (const li of card.querySelectorAll<HTMLElement>('.setup-items li')) {
+          const liBox = li.getBoundingClientRect();
+          if (liBox.left < cardBox.left - 1 || liBox.right > cardBox.right + 1) out.push(`item "${li.dataset.item}" leaves its card: ${Math.round(liBox.left)}..${Math.round(liBox.right)} of ${Math.round(cardBox.left)}..${Math.round(cardBox.right)}`);
+          for (const el of li.querySelectorAll<HTMLElement>('*')) {
+            // The ink of the element's own text (an inline element has no box of its own width to compare), and its box.
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const ink = range.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            for (const r of [ink, box]) {
+              if (r.width > 0 && (r.right > liBox.right + 1 || r.left < liBox.left - 1)) out.push(`<${el.tagName.toLowerCase()}> "${(el.textContent ?? '').trim().slice(0, 30)}" runs out of its item: ${Math.round(r.left)}..${Math.round(r.right)} of ${Math.round(liBox.left)}..${Math.round(liBox.right)}`);
+            }
+          }
+        }
+        for (const word of card.querySelectorAll<HTMLElement>('.setup-items .mark-word')) {
+          if (word.getClientRects().length > 1) out.push(`the word "${word.textContent}" is split over two lines`);
+        }
+        if (document.documentElement.scrollWidth > window.innerWidth) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} of ${window.innerWidth} px`);
+        return out;
+      }, selector);
+    for (const width of [320, 390, 700, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await overflows('#guide-body'), `${width}px`).toEqual([]);
+    }
   });
 });
 
@@ -358,35 +456,40 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(own).toHaveAccessibleDescription('Your 3 files in ~/.claude/findings stay where they are.');
     await expect(adopt).toHaveAccessibleDescription('The Inbox shows them, and sessions add new ones there.');
     await guide.pressInStep('Save the findings choice');
-    await guide.assertHeading('Add Bulbboard to Claude Code');
-    // Not a second sign-in: its first line says sign-in was step 2 and what these changes are.
-    await expect(page.locator('#guide-body .guide-step > p').first()).toHaveText(/^Signing in was step 2; these changes add Bulbboard’s own pieces to every Claude Code session\./);
+    await guide.assertHeading('Bulbboard powers');
+    // Not a second sign-in: Bulbboard powers, each one switched on or off; its first line is one short sentence.
+    await expect(page.locator('#guide-body .guide-step > p').first()).toHaveText('Switch on what Bulbboard adds to every Claude Code session; switching off takes it back. The board works without any of them.');
     await guide.openStep('Findings you have');
     await adopt.check();
     await guide.pressInStep('Save the findings choice');
     expect((await app.demo.sent('guide.findings')).map((a) => a.body)).toEqual([{ choice: 'own' }, { choice: 'adopt' }]);
 
-    // The two change lists: every button and every Show the change names its item; nothing is the same twice.
-    await guide.openPlanStep('Add Bulbboard to Claude Code', PLAN);
-    const names = () => page.locator('#guide-body button, #guide-body summary').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? (el.textContent ?? '').trim()));
-    for (const label of ['Add Bulbboard to Claude Code', 'The app and start at login']) {
+    // The two lists of powers: every switch names its item and nothing is the same twice; an item is its title, one short
+    // sentence, its lamp and word and its switch. No Show the change, no Undo, no footer about files, and no path or command.
+    await guide.openPlanStep('Bulbboard powers', PLAN);
+    const names = () => page.locator('#guide-body button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? (el.textContent ?? '').trim()));
+    for (const label of ['Bulbboard powers', 'The app and start at login']) {
       await guide.openStep(label);
       const all = await names();
       expect(all.length, label).toBeGreaterThan(3);
       expect(new Set(all).size, `${label}: ${all.join(' | ')}`).toBe(all.length);
+      await expect(page.locator('#guide-body summary, #guide-body details'), `${label}: no change behind a disclosure`).toHaveCount(0);
+      await expect(page.locator('#guide-body .setup-items code'), `${label}: no command`).toHaveCount(0);
+      expect(await page.locator('#guide-body').innerText(), `${label}: no path, no file, no command, no Undo`).not.toMatch(/~\/|\/[\w.-]+\/|\.(json|md|mjs|log|plist|swift)\b|show the change|undo|changes\.log|setup --remove|npm run/i);
     }
     await expect(page.locator('#guide-body .setup-items li')).toHaveCount(2);
     const notice = page.locator('#guide-body [data-key="guide-app-notice"]');
     await expect(notice).toContainText('You are using Bulbboard in a browser');
-    await expect(notice.locator('code')).toHaveText('bulbboard');
+    await expect(notice.locator('code')).toHaveCount(0);
     await expect(page.locator('#guide-body [data-key="guide-app-built"]')).toHaveCount(0);
-    await page.locator('#guide-body summary[aria-label="Show the change: Start at login"]').click();
-    await guide.assertSays(/Undo: Stop Bulbboard’s LaunchAgent/);
-    await expect(page.getByRole('button', { name: 'Undo: Start at login' })).toBeVisible();
-    await page.getByRole('button', { name: 'Set it up: The Mac app' }).click();
+    // Start at login is on: switching it off takes the change back (the server's setup.undo), and the app is off: switching on makes it.
+    await expect(guide.power('Start at login')).toHaveAttribute('aria-checked', 'true');
+    await expect(guide.power('The Mac app')).toHaveAttribute('aria-checked', 'false');
+    await app.demo.reply('setup.undo', { ok: true, body: { ok: true, message: 'Taken back.' } });
+    await guide.power('Start at login').click();
+    expect((await app.demo.sent('setup.undo')).map((a) => a.body)).toEqual([{ id: 'login' }]);
+    await guide.power('The Mac app').click();
     expect((await app.demo.sent('setup.apply')).map((a) => a.body)).toEqual([{ id: 'app', detail: 'Build ~/Applications/Bulbboard.app from mac/Bulbboard.swift with swiftc.' }]);
-    await guide.assertSays(/Nothing changes before you press a button\..*bulbboard setup --remove takes them all back\./);
-    await expect(page.locator('#guide-body')).not.toContainText('npm run setup');
     expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === false), 'a browser asks for the app’s item').toBe(true);
 
     // A Mac without the Command Line Tools: the state's macApp as the server gives it (src/macApp.ts AppWatch), and the
@@ -398,8 +501,8 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await guide.open();
     await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: `Skipped: ${NO_TOOLS}` } : i)));
     await expect(page.locator('#guide-body [data-key="guide-app-problem"]')).toHaveText(NO_TOOLS);
-    await expect(notice).not.toContainText('Set it up below');
-    await expect(page.getByRole('button', { name: 'Set it up: The Mac app' })).toHaveCount(0);
+    await expect(notice).not.toContainText('Switch it on below');
+    await expect(guide.power('The Mac app'), 'no switch where the app cannot be built').toHaveCount(0);
   });
 
   test('Add folder in a browser: Choose folder… opens the server’s folder window, and its chosen, cancelled and blocked outcomes say so, with the focus back on the button or on the Folder path field under Type a path instead; Settings’ Repo folders has the same button', async ({ app }) => {
@@ -521,7 +624,7 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
     await guide.assertSelect('Effort', null, 'high');
 
     const tour = tourActions(app);
-    for (const label of ['You and your repos', 'Add Bulbboard to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    for (const label of ['You and your repos', 'Bulbboard powers', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
     await guide.assertSteps(STEPS, '7. How it works');
     await tour.assertOpen(false); // no tour while the guide runs
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
@@ -571,7 +674,7 @@ ownServerTest.describe('the first start after bulbboard setup (the documented in
     await tour.assertOpen(false); // no tour while the guide runs
     await guide.openStep('Choose your agent');
     await guide.pressInStepAnswered('Continue with Claude Code', 'settings.update');
-    for (const label of ['You and your repos', 'Add Bulbboard to Claude Code', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
+    for (const label of ['You and your repos', 'Bulbboard powers', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
     expect(done.status).toBe(200);
     await tour.waitOpen();

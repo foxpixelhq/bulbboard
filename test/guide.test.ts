@@ -1,13 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { type GuideFile, isFirstStart, readGuide, readGuideStatus, writeGuide, writeGuideStatus } from '../src/guide.ts';
 import { guideActions } from '../src/actions/guide.ts';
 import type { ActionContext } from '../src/actions/context.ts';
-import { type InstallContext, planInstall, planRemove } from '../src/install.ts';
+import { type InstallContext, cliWrapper, planInstall, planRemove } from '../src/install.ts';
+import { platformFor } from '../src/platform/index.ts';
 import { type SetupReport, parseAuth, setupIntervalMs } from '../src/setup.ts';
 import { TerminalManager } from '../src/terminals.ts';
 import { fakePtys, result, scratch } from './helpers.ts';
@@ -190,5 +191,62 @@ describe('install step ids', () => {
     assert.deepEqual(steps.map((s) => s.id), ['settings', 'skill', 'claude-md', 'council-skills', 'guardrails', 'statusline', 'cli', 'runtime', 'login', 'trust']);
     for (const step of steps) await step.apply?.();
     assert.deepEqual((await planRemove(ctx)).map((s) => s.id), ['login', 'statusline', 'skill', 'council-skills', 'guardrails', 'claude-md', 'cli', 'runtime', 'kept']);
+  });
+});
+
+describe('the bulbboard command as a power of the guide', () => {
+  type Item = { id: string; canApply: boolean; canUndo: boolean; fix: string | null; detail: string };
+  /** The guide's actions for an install whose package folder is `root`, in a scratch home that holds `wrapper` as ~/.local/bin/bulbboard when given. */
+  function guideFor(root: string, wrapper: string | null) {
+    const home = scratch(null, 'cli-power');
+    const link = path.join(home, '.local', 'bin', 'bulbboard');
+    if (wrapper !== null) {
+      mkdirSync(path.dirname(link), { recursive: true });
+      writeFileSync(link, wrapper, { mode: 0o755 });
+    }
+    const ctx = {
+      home,
+      projectRoot: root,
+      paths: { changes: path.join(home, 'changes.log') },
+      pollers: { setup: { refresh: async () => {} } },
+      platform: platformFor('linux', { env: { HOME: home } }),
+    } as unknown as ActionContext;
+    const table = guideActions(ctx);
+    const caller = { fromSession: null } as never;
+    const items = async () => ((await table['setup.plan']!.run({}, caller)).body as { items: Item[] }).items;
+    return { link, items, apply: async (item: Item) => table['setup.apply']!.run({ id: item.id, detail: item.detail }, caller), table };
+  }
+  const packageAt = (kind: 'clone' | 'homebrew') => {
+    const root = scratch(null, `cli-${kind}`);
+    mkdirSync(path.join(root, 'bin'), { recursive: true });
+    writeFileSync(path.join(root, 'bin', 'bulbboard.mjs'), '// cli\n');
+    if (kind === 'clone') mkdirSync(path.join(root, '.git'));
+    else writeFileSync(path.join(root, 'install.json'), JSON.stringify({ kind: 'homebrew' }));
+    return root;
+  };
+  /** The command setup wrote, from an install that is gone: Bulbboard's own copy, which a Homebrew install must not leave beside it. */
+  const gone = cliWrapper({ node: process.execPath, script: '/gone/clone/bin/bulbboard.mjs' });
+
+  it('is a power of a clone, which has no other command, and no item at all of a Homebrew install, which puts bulbboard on PATH itself', async () => {
+    const clone = guideFor(packageAt('clone'), null);
+    const power = (await clone.items()).find((i) => i.id === 'cli')!;
+    assert.deepEqual([power.canApply, power.fix], [true, null], 'a clone is offered it, as a switch');
+    const brew = guideFor(packageAt('homebrew'), null);
+    assert.equal((await brew.items()).some((i) => i.id === 'cli'), false, 'not offered, and setup writes none');
+    assert.equal(existsSync(brew.link), false);
+  });
+
+  it('shows a copy of Bulbboard’s own beside a Homebrew install as one fix, and removes it, so brew stops warning and bulbboard runs the installed version', async () => {
+    const brew = guideFor(packageAt('homebrew'), gone);
+    const item = (await brew.items()).find((i) => i.id === 'cli')!;
+    assert.deepEqual([item.canApply, item.canUndo, item.fix], [true, false, 'Remove the old command'], 'a fix, not a power to switch off');
+    assert.equal(existsSync(brew.link), true, 'planning removes nothing');
+    assert.equal((await brew.apply(item)).status, 200);
+    assert.equal(existsSync(brew.link), false, 'the copy is gone');
+    assert.equal((await brew.items()).some((i) => i.id === 'cli'), false, 'and no item is left');
+    // Somebody else's file of that name is not Bulbboard's: left where it is, and no item either.
+    const foreign = guideFor(packageAt('homebrew'), '#!/bin/sh\necho mine\n');
+    assert.equal((await foreign.items()).some((i) => i.id === 'cli'), false);
+    assert.equal(existsSync(foreign.link), true, 'left alone');
   });
 });

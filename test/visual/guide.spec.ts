@@ -8,7 +8,7 @@ import { fixture } from './fixtures.ts';
 import { type View, WIDTHS, openPage, settle } from './harness.ts';
 import { checkRules, checkScreenshot } from './check.ts';
 
-/** The typical state with the setup still open (Add Bulbboard to Claude Code is not done): its steps have their fields, which a finished setup's do not. */
+/** The typical state with the setup still open (Bulbboard powers is not done): its steps have their fields, which a finished setup's do not. */
 function setupOpen() {
   const open = fixture('typical');
   open.state.setup = { ...open.state.setup!, statusLine: 'none' };
@@ -37,7 +37,7 @@ for (const width of ['phone', 'tablet', 'desktop'] as const) {
       const kept = (width === 'desktop' && scheme === 'dark') || (width === 'phone' && scheme === 'light');
       for (const step of STEPS) {
         await test.step(step.heading, async () => {
-          // The guide opens on the first step not done (Add Bulbboard to Claude Code here): each step is opened from the list.
+          // The guide opens on the first step not done (Bulbboard powers here): each step is opened from the list.
           await page.locator('#guide-steps').getByRole('button', { name: step.label }).evaluate((el: HTMLElement) => el.click());
           await expect(page.locator('#guide-body h3')).toHaveText(step.heading);
           await settle(page);
@@ -67,13 +67,13 @@ const ALL_STEPS = [
   { id: 'signin', label: /^2\. Sign in/, heading: 'Sign in' },
   { id: 'you', label: /^3\. You and your repos/, heading: 'You and your repos' },
   { id: 'findings', label: /^4\. Findings you have/, heading: 'Findings you have' },
-  { id: 'connect', label: /^5\. Add Bulbboard to Claude Code/, heading: 'Add Bulbboard to Claude Code' },
+  { id: 'connect', label: /^5\. Bulbboard powers/, heading: 'Bulbboard powers' },
   { id: 'start', label: /^6\. The app and start at login/, heading: 'The app and start at login' },
   { id: 'orchestrator', label: /^7\. The orchestrator/, heading: 'The orchestrator' },
   { id: 'how', label: /^8\. How it works/, heading: 'How it works' },
 ] as const;
 /** The new steps' screenshots for the report (not baselines): narrow light and dark, and desktop dark. */
-const REPORTED = new Set(['you', 'findings', 'start']);
+const REPORTED = new Set(['you', 'findings', 'connect', 'start']);
 
 /** Boxes of the guide that stick out or overlap: a step off the screen, a check row's label over its value. */
 async function guideBoxProblems(page: Page): Promise<string[]> {

@@ -70,7 +70,7 @@ test.describe('the three looks on every surface', () => {
 
     // The setup guide: done is lit gold, to do is unlit and what needs you calls, each with its word.
     // Signed out: Sign in is to do (the normal next step on a new Mac, not broken), and the step you open is the one you are on.
-    // A status line of your own that gives no reading: Add Bulbboard to Claude Code needs you.
+    // A status line of your own that gives no reading: Bulbboard powers needs you.
     const state = demoState(Date.now());
     state.setup!.auth = { ...state.setup!.auth, loggedIn: false } as NonNullable<typeof state.setup>['auth'];
     state.setup!.statusLine = 'other';
@@ -80,7 +80,7 @@ test.describe('the three looks on every surface', () => {
     await app.page.goto(app.url('setup'));
     await app.page.locator('#guide-steps .lamp').first().waitFor();
     await app.page.locator('#guide-steps button').nth(1).click();
-    await assertGuideSteps(app, ['busy', 'off', 'busy', 'warn', 'busy', 'busy', 'busy']); // Sign in is to do and the step you are on; Add Bulbboard to Claude Code needs you
+    await assertGuideSteps(app, ['busy', 'off', 'busy', 'warn', 'busy', 'busy', 'busy']); // Sign in is to do and the step you are on; Bulbboard powers needs you
     await assertThreeLooks(app, '#guide-steps');
   });
 

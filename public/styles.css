@@ -6862,11 +6862,65 @@ details.panel[open] > summary::after {
   align-self: center;
 }
 
-.setup-items .change {
-  margin: 6px 0 0;
-  font: 12.5px/1.45 var(--mono);
-  color: var(--ink-soft);
+/* Text in an item wraps inside its card, whatever it holds (a long word, a long reason from the system). */
+.setup-items li > div {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The word beside a title is one unit: "to do" never breaks with one word left behind. */
+.setup-items .mark-word {
+  white-space: nowrap;
+}
+
+/* A power's switch: on is lit gold, off is unlit, as the lamps are; the knob moves, and a screen reader hears on or off. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--night);
+  cursor: pointer;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  transition: transform 120ms ease;
+}
+
+.switch[aria-checked='true'] {
+  border-color: var(--peach);
+  background: var(--busy-bg, var(--night));
+}
+
+.switch[aria-checked='true'] .switch-knob {
+  background: var(--busy-ink, var(--peach));
+  transform: translateX(18px);
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--peach);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-knob {
+    transition: none;
+  }
 }
 
 .folder-choice {

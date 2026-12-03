@@ -95,8 +95,10 @@ every change at once (`--dry-run` only shows them; each `--no-…` option below 
 `bulbboard serve` (`npm start` in a clone) also runs the server; a first start opens your browser on the
 **setup guide**: your agent, sign-in, your name and repo folders (it counts the repos in
 each), what to do with findings another tool left in `~/.claude/findings` (start with an empty Inbox, or use
-your existing findings; only when there are some), the same changes `bulbboard setup` makes (each with its own button, the exact change shown first,
-and an undo), the orchestrator's folder trust, and how it works. Settings has "Run the setup guide" to see
+your existing findings; only when there are some), **Bulbboard powers** (the same changes `bulbboard setup` makes, each a switch with
+one sentence of what it gives you: switch it on and it is set up, off and it is taken back; the exact changes are the table
+below, and every change is also written to `~/.config/bulbboard/changes.log`; `bulbboard setup --remove` takes them all back), the orchestrator's folder
+trust, and how it works. Every step ends the same way: its own button that saves and goes on, or Continue. Settings has "Run the setup guide" to see
 it again.
 
 The first step is the choice of agent. Bulbboard drives Claude Code and nothing else yet: Claude is
@@ -134,7 +136,7 @@ The setup guide's buttons, and `bulbboard setup --yes`, can:
 | Copy the `bulbboard-council-review`, `bulbboard-council-analysis` and `bulbboard-backlog-cleanup` skills to `~/.claude/skills` (a step of its own, "Council skills") | Any session can ask for a council; the orchestrator cleans up the backlog when a plan item closes | `--no-skill` |
 | Add two lines to `~/.claude/CLAUDE.md`: how to record a guardrail, and `@~/.config/bulbboard/guardrails.md` | New sessions start with the active guardrails | `--no-guardrails` |
 | Set `statusLine` in `~/.claude/settings.json` to run `bin/statusline.mjs` with this install's `node`, only if you have none; one of your own is kept, and only the page's button wraps it ([below](#your-own-status-line)). A copy is kept as `settings.json.before-bulbboard` | Plan usage readings | `--no-statusline` |
-| Write `~/.local/bin/bulbboard`, a two-line `sh` script that runs the CLI with this install's `node` (an older link to the CLI is replaced) | `bulbboard` in your terminal (a clone has no other), whichever `node` is first on your `PATH` | `--no-cli` |
+| In a clone only: write `~/.local/bin/bulbboard`, a two-line `sh` script that runs the CLI with this install's `node` (an older link to the CLI is replaced) | `bulbboard` in your terminal (a clone has no other), whichever `node` is first on your `PATH` | `--no-cli` |
 | Write `~/.config/bulbboard/runtime.json` with the kind of install, its `node`, its folder and the server's `PATH` (below) | The Mac app starts the server with them, and finds an install that moved | |
 | Write a LaunchAgent (it starts that same `node` by its full path, with the server's `PATH`) and start it | Bulbboard runs from login | `--no-login` |
 | Build the Bulbboard app into `~/Applications` with `swiftc` (about 20 seconds, nothing is downloaded). Skipped, with the advice, when there is no Swift compiler. `bulbboard app` does only this step | A window with the page and a lamp in the menu bar ([mac-app.md](mac-app.md)) | `--no-app` |
@@ -191,15 +193,24 @@ terminals are disconnected, the CLI and the Mac app follow, and an open page nee
 
 ## Your own status line
 
-Setup never changes a status line of your own. The setup guide's **Plan usage** item offers one button, **Keep mine
-and add the reading**, that keeps yours: `statusLine.command` becomes
+Setup never changes a status line of your own on its own. In the setup guide, switching on **Plan usage and the pause**
+keeps yours and adds the reading: `statusLine.command` becomes
 `'<node>' '<bulbboard>/bin/statusline.mjs' --wrap '<your command>'`, so `bin/statusline.mjs` records the usage, runs
 your command with the same input and prints what it prints, byte for byte (its exit code is the script's). Nothing
-else in the entry (padding, refresh interval) changes, and **Undo** (or `bulbboard setup --remove`) puts your
+else in the entry (padding, `refreshInterval`, …) changes, and switching it off (or `bulbboard setup --remove`) puts your
 command back exactly as it was. A copy of `settings.json` is kept as `settings.json.before-bulbboard`.
 
 A status line that names a Bulbboard script that is gone (a Homebrew upgrade removed its old folder) shows as needing
-you; the same item has a button, **Point it at this install**, and keeps your command when it was wrapped around one.
+you; switching the same power on points it at this install, and keeps your command when it was wrapped around one.
+
+## The `bulbboard` command
+
+A clone has no other `bulbboard` command, so setup writes a small script, `~/.local/bin/bulbboard` (the guide's **The
+bulbboard command** switch). Homebrew and npm put `bulbboard` on your `PATH` themselves, so for them the power is not
+offered and setup writes none: a copy in `~/.local/bin` comes first on `PATH`, hides the installed one (`brew install` warns that
+it is "shadowed by commands in ~/.local/bin") and would run an older version. Where a script of Bulbboard's own is
+there beside a Homebrew or npm install, setup and the guide's **Remove the old command** button take it away; one that is not
+Bulbboard's is left alone.
 
 Without the button, you can have your own status line pass its input to `bin/statusline.mjs` in the Bulbboard
 folder; that script prints a short line (`Opus · context 33% · 5h 42% · week 12%`) you can use or ignore.

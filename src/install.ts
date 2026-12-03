@@ -34,6 +34,10 @@ export interface Step {
   /** What will happen, or why nothing will. */
   detail: string;
   apply?: () => Promise<void>;
+  /** Not a power of this install (the command of a Homebrew or npm install, which is on PATH already): the guide shows no item for it. */
+  hidden?: boolean;
+  /** Where the change fixes something that is wrong instead of switching a power on: the words of its button. */
+  fix?: string;
 }
 
 export interface InstallContext {
@@ -842,9 +846,28 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     const found = await ourCommand(link, cli);
     const runs = `runs ${cli.script} with ${cli.node}, whichever node is first on PATH`;
     const npmPrefix = cliStable.info.kind === 'npm' ? installPrefix(cliStable.info) : null;
+    const packaged = cliStable.info.kind === 'homebrew' || cliStable.info.kind === 'npm';
     if (found !== null && npmPrefix !== null && path.join(npmPrefix, 'bin') === bin) {
       // npm's prefix is ~/.local: the link there is npm's own, made and removed by npm, not by setup.
-      steps.push({ id: 'cli', label: 'Command', detail: `${link} is npm's own link to this install; left alone.` });
+      steps.push({ id: 'cli', label: 'Command', detail: `${link} is npm's own link to this install; left alone.`, hidden: true });
+    } else if (packaged) {
+      // Homebrew and npm put bulbboard on PATH themselves. A command of Bulbboard's own in ~/.local/bin comes first on
+      // PATH, so brew warns that it shadows the installed one and `bulbboard` would run whichever version wrote it:
+      // setup writes none, and takes one of its own away.
+      const by = cliStable.info.kind === 'homebrew' ? 'Homebrew' : 'npm';
+      if (found !== null && found.owner !== 'foreign') {
+        steps.push({
+          id: 'cli', label: 'Command',
+          detail: `${link} is Bulbboard's own copy of the command. ${by} already puts ${CLI} on your PATH, and this one comes first and hides the installed version: remove it.`,
+          fix: 'Remove the old command',
+          apply: () => rm(link),
+        });
+      } else {
+        steps.push({
+          id: 'cli', label: 'Command', hidden: true,
+          detail: found === null ? `${by} puts ${CLI} on your PATH; setup writes no command in ${bin}.` : `${link} exists and is not Bulbboard's; left alone.`,
+        });
+      }
     } else if (found?.owner === 'current') steps.push({ id: 'cli', label: 'Command', detail: `${link} is set: it ${runs}.` });
     else if (found?.owner === 'foreign') steps.push({ id: 'cli', label: 'Command', detail: `${link} exists and is not Bulbboard's; left alone.` });
     else if (found?.owner === 'stale') {

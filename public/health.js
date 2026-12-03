@@ -123,10 +123,11 @@ export function usageState(setup, limits) {
 /**
  * The state of one item of a guide step's change list: the one place that decides it. The server says whether the
  * change can be made (canApply) or not here (unavailable); the rest is what is set up now. Plan usage is not "nothing left
- * to write": a status line of your own that does not feed it needs you, with its button (keep it and add the reading), and
- * so does a Bulbboard one whose script is gone (point it at this install); one that cannot be written (settings.json
- * unreadable, a run from npx) needs you without a button; readings that arrive make it done (usageState).
- * @param {{ id: string, canApply: boolean, unavailable: string | null }} item
+ * to write": a status line of your own that does not feed it needs you, and switching Plan usage on keeps it and adds the
+ * reading; so does a Bulbboard one whose script is gone (switching on points it at this install); one that cannot be
+ * written (settings.json unreadable, a run from npx) needs you with nothing to switch; readings that arrive make it done
+ * (usageState).
+ * @param {{ id: string, canApply: boolean, unavailable: string | null, fix?: string | null }} item
  * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {'done' | 'todo' | 'needs-you' | 'unavailable'}
@@ -142,21 +143,21 @@ export function setupItemState(item, setup, limits) {
     }
     return state === 'todo' ? 'needs-you' : state;
   }
-  return item.canApply ? 'todo' : 'done';
+  // A change that fixes something wrong (an old command that hides the installed one) needs you; one that switches a power on is to do.
+  return item.canApply ? (item.fix ? 'needs-you' : 'todo') : 'done';
 }
 
 /**
- * The word on the button that makes a change: plan usage names what it does to a status line that is there, the rest
- * is "Set it up".
- * @param {{ id: string }} item
- * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
- * @returns {string}
+ * The switch of a power: on when it is set up (its lamp says done), off when it is not. Flipping it on makes the change,
+ * flipping it off takes the change back (it replaces Undo). It cannot be flipped where there is nothing to make or to
+ * take back (a status line of your own that feeds plan usage already, a power this system does not have).
+ * @param {{ canApply: boolean, canUndo: boolean, unavailable: string | null }} item
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state setupItemState of the item
+ * @returns {{ on: boolean, flip: 'apply' | 'undo' | null }}
  */
-export function setupButtonWord(item, setup) {
-  if (item.id !== 'statusline') return 'Set it up';
-  if (setup?.statusLine === 'other') return 'Keep mine and add the reading';
-  if (setup?.statusLine === 'stale') return 'Point it at this install';
-  return 'Set it up';
+export function setupSwitch(item, state) {
+  if (state === 'done') return { on: true, flip: item.canUndo ? 'undo' : null };
+  return { on: false, flip: state !== 'unavailable' && item.canApply ? 'apply' : null };
 }
 
 /**

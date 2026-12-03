@@ -9,21 +9,28 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Added
 
-- Plan usage with a status line of your own: the setup guide's item offers one button, **Keep mine and add the
-  reading**. Your status line keeps printing exactly what it printed (Bulbboard runs your command with the same
-  input and passes its output on unchanged) and the usage reading arrives. **Undo** puts your command back as it was.
-  Before, the guide asked you to edit the line by hand.
+- Plan usage with a status line of your own: switching on Plan usage in the setup guide keeps your status line and adds
+  the reading. Your status line keeps printing exactly what it printed (Bulbboard runs your command with the same input
+  and passes its output on unchanged), its `refreshInterval` and every other field stay, and the usage reading arrives.
+  Switching it off puts your command back as it was. Before, the guide asked you to edit the line by hand.
 
 ### Changed
 
-- The guide's fifth step is called **Add Bulbboard to Claude Code** (it was "Connect to Claude Code", which read like
-  signing in again). Its first line says signing in was step 2 and that these changes add Bulbboard's pieces to every
-  session.
+- The guide's fifth step is called **Bulbboard powers** (it was "Connect to Claude Code", which read like signing in
+  again). Each power is a switch with one sentence of what it gives you, beside its lamp and word: on is set up,
+  switching off takes the change back (it replaces Undo). The guide no longer shows the change behind "Show the
+  change", any file path or command, or the footer about the change log; those details are in the docs.
+- Every step of the guide ends the same way: its own button that saves and goes on, or Continue, which is always
+  enabled. Step 5 and the other steps with nothing to save had only Back and Skip this step.
+- On a Homebrew or npm install the `bulbboard` command is no longer a power and setup writes no `~/.local/bin/bulbboard`:
+  they put `bulbboard` on your PATH, and a copy in `~/.local/bin` hid it (brew warned that it is shadowed). A clone keeps it.
 
 ### Fixed
 
 - A status line that points at a Bulbboard script that no longer exists (Homebrew removed the old folder on an
-  upgrade) is no longer shown as plan usage "set up". It needs you, with a button that points it at this install.
+  upgrade) is no longer shown as plan usage "set up". It needs you; switching Plan usage on points it at this install.
+- Setup and the guide remove a `bulbboard` command of Bulbboard's own that sits in `~/.local/bin` beside a Homebrew or
+  npm install, so `bulbboard` always runs the installed version. A file of that name that is not Bulbboard's stays.
 
 ## [1.0.6] - 2026-12-03
 
