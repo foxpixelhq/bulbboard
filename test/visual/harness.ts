@@ -198,8 +198,13 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
       return json(route, 200, { ok: true, message: `Editing ${entry.name}. It keeps its place in the queue.`, edit: { name: entry.name, prompt: `Fix ${entry.name}: the checkout total is wrong when a coupon and a gift card are used together.`, model: 'sonnet', effort: '' } });
     }
     case 'setup.plan':
-      // As src/actions/guide.ts plans them on a Mac: the app's own item only for a browser.
-      return json(route, 200, { ok: true, message: 'Planned.', items: SETUP_PLAN.filter((i) => i.id !== 'app' || (body as Record<string, unknown>).inApp !== true) });
+      // As src/actions/guide.ts plans them on a Mac: the app's own item only for a browser. The items agree with the setup
+      // report the page also gets: the Setup chip counts from them, so a machine the report calls set up has nothing to set up.
+      return json(route, 200, {
+        ok: true,
+        message: 'Planned.',
+        items: (fixture?.state.setup?.statusLine === 'none' ? SETUP_PLAN : SETUP_DONE).filter((i) => i.id !== 'app' || (body as Record<string, unknown>).inApp !== true),
+      });
     case 'guide.folders':
       return json(route, 200, { ok: true, message: '2 folders found.', folders: GUIDE_FOLDERS, proposed: [GUIDE_FOLDERS[0]!.path], advice: null, gitName: 'Ada' });
     case 'queue.editSave':
@@ -227,6 +232,8 @@ const SETUP_PLAN = (
   id, step, label, why, detail, unavailable: null, canApply, canUndo,
   undoDetail: canUndo ? `Take back what Bulbboard wrote for ${label.toLowerCase()}.` : '',
 }));
+/** The same items on a Mac where the setup is done: nothing left to set up, each change still has its Undo. */
+const SETUP_DONE = SETUP_PLAN.map((i) => ({ ...i, canApply: false, canUndo: true }));
 const GUIDE_FOLDERS = [
   { path: '/Users/ada/Developer', repos: 7, chosen: true, risk: null },
   { path: '/Users/ada/Documents/Code', repos: 2, chosen: false, risk: null },
