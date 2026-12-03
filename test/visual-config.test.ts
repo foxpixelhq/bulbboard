@@ -137,6 +137,14 @@ describe('the shards of CI (.github/workflows/ci.yml)', () => {
     assert.ok(minutes(job('visual-shard'), /^    timeout-minutes: (\d+)$/m) >= 45, 'visual shards: 45 minutes or more');
     assert.match(job('unit'), /timeout-minutes: \$\{\{ \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && 15 \|\| 30 \}\}/, 'unit tests: 15 in the gate, 30 in the full run');
     assert.deepEqual(['pages-diff', 'visual-pr'].map((id) => minutes(job(id), /^    timeout-minutes: (\d+)$/m)), [30, 20], 'the gate keeps its limits');
+    // Linux Playwright jobs run in Playwright's official image, tagged with the installed @playwright/test, and install no browser or apt package.
+    const playwrightVersion = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }).devDependencies['@playwright/test'];
+    const linuxPlaywrightJobs = [...ci.matchAll(/^  ([\w-]+):\n/gm)].map((m) => m[1]!).filter((id) => /runs-on: ubuntu/.test(job(id)) && /playwright|test:e2e|test-diff\.ts[^\n]*--only e2e/.test(job(id)));
+    assert.deepEqual(linuxPlaywrightJobs, ['pages-diff'], 'the Linux jobs that drive a browser');
+    for (const id of linuxPlaywrightJobs) {
+      assert.match(job(id), new RegExp(`^    container:\\n      image: mcr\\.microsoft\\.com/playwright:v${playwrightVersion!.replaceAll('.', '\\.')}-\\w+$`, 'm'), `${id}: the image has the version of @playwright/test`);
+      assert.doesNotMatch(job(id), /^\s+(- )?run:.*(playwright install|apt-get)/m, `${id}: installs no browser or package`);
+    }
     const wrong = notOnce('test/e2e/playwright.config.ts', runs, shardsOf(pages), tmp);
     assert.deepEqual(wrong.slice(0, 5), [], `every page test runs once: ${wrong.length} wrong`);
   });

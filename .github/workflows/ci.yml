@@ -138,6 +138,11 @@ jobs:
     # against the demo build and a real server, which run there. A test that needs macOS skips on Linux, by name, on
     # test/allowed-skips.json.
     runs-on: ubuntu-latest
+    # Playwright's official image: Chromium, WebKit and the system libraries they need are in it, so no run installs
+    # browsers or apt packages (a slow Ubuntu mirror ate the whole 30 minutes twice). The tag is the version of
+    # @playwright/test in package.json (test/visual-config.test.ts checks it): change both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
     # 8 minutes at most on a normal runner (every spec at one worker), 3 times that on a slow one.
     timeout-minutes: 30
     name: page tests of the change
@@ -155,15 +160,7 @@ jobs:
           cache: npm
       - run: npm ci
       # Chromium for every spec, WebKit for the tagged ones (CI is set, so test/e2e/playwright.config.ts runs them, 8 specs
-      # of them); with the system libraries they need on Linux. apt's mirrors time out now and then (a gate failed on
-      # one), so the install is tried up to 3 times. Browsers already downloaded are kept between the tries.
-      - run: |
-          for try in 1 2 3; do
-            npx playwright install --with-deps chromium webkit && exit 0
-            echo "playwright install: try ${try} of 3 failed" >&2
-            sleep 15
-          done
-          exit 1
+      # of them): both are in the image, with their system libraries, so nothing is installed here.
       # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:
