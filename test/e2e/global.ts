@@ -416,7 +416,8 @@ export async function assertGuideSteps(app: App, activities: string[]): Promise<
   await expect.poll(async () => (await lampMarks(app, '#guide-steps')).map((m) => m.activity), 'the state of each step of the guide').toEqual(activities);
   const steps = await lampMarks(app, '#guide-steps');
   for (const m of steps) expect(m.text, `its word: ${m.text}`).toMatch(({ busy: /done/, warn: /needs you/, off: /to do/ } as Record<string, RegExp>)[m.activity]!);
-  expect(steps.find((m) => m.activity === 'warn')?.state, 'the step you are on is Calling').toBe('waiting');
+  expect(steps.find((m) => m.activity === 'warn')?.state, 'a step that needs you is Calling').toBe('waiting');
+  expect(steps.filter((m) => / · now$/.test(m.text)), 'one step is the one you are on, and says so').toHaveLength(1);
 }
 
 /** The dots on the rail's entries are tiny lamps: shown while their view has something to say, Working or Calling, and not drawn when it has nothing. */

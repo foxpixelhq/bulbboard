@@ -68,16 +68,19 @@ test.describe('the three looks on every surface', () => {
     await assertMark(app, '#view-team', /^Billing export calling/, 'waiting', /calling/, 'a session that calls');
     await assertMark(app, '#view-team', /^Onboarding flow idle/, 'idle', /idle/, 'an idle one');
 
-    // The setup guide: the step you are on calls, the done ones and the ones to come are quiet, each with its word.
-    // Signed out: Sign in is not done, and the step you open is the one you are on.
+    // The setup guide: done is lit gold, to do is unlit and what needs you calls, each with its word.
+    // Signed out: Sign in is to do (the normal next step on a new Mac, not broken), and the step you open is the one you are on.
+    // A status line of your own that gives no reading: Connect to Claude Code needs you.
     const state = demoState(Date.now());
     state.setup!.auth = { ...state.setup!.auth, loggedIn: false } as NonNullable<typeof state.setup>['auth'];
+    state.setup!.statusLine = 'other';
+    state.limits.readAt = null;
     app.demo.useState(state);
     await app.page.goto('about:blank');
     await app.page.goto(app.url('setup'));
     await app.page.locator('#guide-steps .lamp').first().waitFor();
     await app.page.locator('#guide-steps button').nth(1).click();
-    await assertGuideSteps(app, ['busy', 'warn', 'busy', 'busy', 'busy', 'busy', 'busy']); // the step you are on is the one that is not done: Sign in, which needs you
+    await assertGuideSteps(app, ['busy', 'off', 'busy', 'warn', 'busy', 'busy', 'busy']); // Sign in is to do and the step you are on; Connect to Claude Code needs you
     await assertThreeLooks(app, '#guide-steps');
   });
 

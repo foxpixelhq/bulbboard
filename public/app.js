@@ -4440,13 +4440,13 @@ function guideDone(step) {
 
 /**
  * What a step's lamp says: set up (done), to do, or needs you. Connect to Claude Code needs you where plan usage does
- * (your own status line that does not feed it); Sign in where Claude Code does not answer or is not signed in.
+ * (your own status line that does not feed it). Sign in without Claude Code or a login is to do, not rose.
  */
 function guideStepState(step) {
   if (guideDone(step)) return 'done';
   const s = ui.state;
   if (step === 'connect' && s.setup && usageState(s.setup, s.limits).state === 'needs-you') return 'needs-you';
-  if (step === 'signin' && s.setup) return 'needs-you';
+  // Sign in without Claude Code or a login is the normal next step on a new Mac, not something broken: to do.
   return 'todo';
 }
 
