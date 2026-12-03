@@ -122,8 +122,8 @@ describe('Plan usage says one true thing', () => {
       ['wrapped', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
       ['wrapped', NOW, 'done', /^Read through the status line, yours kept\.$/, true],
       // Its script is gone (a Cellar a brew upgrade removed): no reading can arrive, whatever came before.
-      ['stale', null, 'needs-you', /^Its status line points at a Bulbboard that is gone, so no readings arrive\.$/, false],
-      ['stale', NOW, 'needs-you', /^Its status line points at a Bulbboard that is gone, so no readings arrive\.$/, false],
+      ['stale', null, 'needs-you', /^Its status line runs a Bulbboard or a node that is gone, so no readings arrive\.$/, false],
+      ['stale', NOW, 'needs-you', /^Its status line runs a Bulbboard or a node that is gone, so no readings arrive\.$/, false],
       ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
       ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
       ['none', null, 'todo', /^No status line, so usage is unknown/, false],

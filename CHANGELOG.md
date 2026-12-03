@@ -31,7 +31,12 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 ### Fixed
 
 - A status line that points at a Bulbboard script that no longer exists (Homebrew removed the old folder on an
-  upgrade) is no longer shown as plan usage "set up". It needs you; switching Plan usage on points it at this install.
+  upgrade), or at a `node` that no longer exists (nvm or fnm after a change of version), is no longer shown as plan
+  usage "set up". It needs you; switching Plan usage on points it at this install.
+- Plan usage says the same in the sidebar, the Setup chip and the setup guide when an old reading is left after the
+  status line was removed: the sidebar no longer shows that old reading as the current usage.
+- The uninstall steps in docs/install.md say how to put back a status line of your own that Bulbboard wraps, instead
+  of deleting it.
 - Setup and the guide remove a `bulbboard` command of Bulbboard's own that sits in `~/.local/bin` beside a Homebrew or
   npm install, so `bulbboard` always runs the installed version. A file of that name that is not Bulbboard's stays.
 

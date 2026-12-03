@@ -816,7 +816,7 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
         detail:
           current === target
             ? `Bulbboard’s status line is set around your own: it runs ${ours?.wraps} and prints its output unchanged.`
-            : `${current === undefined ? 'Set' : `Repoint (it names ${String(current)}, ${ours !== null && !existsSync(ours.script) ? 'which is gone' : 'an older form or another install'})`} statusLine in ${claude.claudeSettings} to ${target} (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}).`,
+            : `${current === undefined ? 'Set' : `Repoint (it names ${String(current)}, ${ours !== null && !existsSync(ours.script) ? 'which is gone' : ours?.node && !existsSync(ours.node) ? 'whose node is gone' : 'an older form or another install'})`} statusLine in ${claude.claudeSettings} to ${target} (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}).`,
         apply:
           current === target
             ? undefined

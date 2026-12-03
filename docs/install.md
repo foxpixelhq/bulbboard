@@ -198,10 +198,13 @@ keeps yours and adds the reading: `statusLine.command` becomes
 `'<node>' '<bulbboard>/bin/statusline.mjs' --wrap '<your command>'`, so `bin/statusline.mjs` records the usage, runs
 your command with the same input and prints what it prints, byte for byte (its exit code is the script's). Nothing
 else in the entry (padding, `refreshInterval`, …) changes, and switching it off (or `bulbboard setup --remove`) puts your
-command back exactly as it was. A copy of `settings.json` is kept as `settings.json.before-bulbboard`.
+command back exactly as it was. A copy of `settings.json` is kept as `settings.json.before-bulbboard`. Your status line
+now runs through Bulbboard's install, so switch it off (or run `bulbboard setup --remove`) **before** you uninstall
+Bulbboard; if you did not, [Uninstall](#uninstall) says how to put your command back by hand.
 
-A status line that names a Bulbboard script that is gone (a Homebrew upgrade removed its old folder) shows as needing
-you; switching the same power on points it at this install, and keeps your command when it was wrapped around one.
+A status line that names a Bulbboard script that is gone (a Homebrew upgrade removed its old folder), or a `node` that
+is gone (nvm or fnm after a change of version), shows as needing you; switching the same power on points it at this
+install, and keeps your command when it was wrapped around one.
 
 ## The `bulbboard` command
 
@@ -252,5 +255,11 @@ rm -rf ~/.config/bulbboard    # optional: settings, token, task board, decisions
 For a clone, run `npm run setup -- --remove` in it, then delete the folder. Your repos, your Claude Code
 settings outside the lines setup added, and your sessions' conversations are not touched. If you
 removed the package first, the login item finds its files gone and stops without restarting; delete
-`~/Library/LaunchAgents/com.bulbboard.server.plist`, the `statusLine` entry in `~/.claude/settings.json` and the lines Bulbboard added to
-`~/.claude/CLAUDE.md` by hand.
+`~/Library/LaunchAgents/com.bulbboard.server.plist` and the lines Bulbboard added to `~/.claude/CLAUDE.md` by hand,
+and fix the `statusLine` entry in `~/.claude/settings.json`:
+
+- If its `command` holds `--wrap '…'`, it runs a status line of your own: do not delete the entry. Set `command`
+  to the text inside `--wrap '…'` (each `'\\''` in the file, a quote of your command, becomes a single `'`) and keep
+  the rest of the entry. Without
+  that your own status line stays blank, because the `node` and the script before `--wrap` are gone.
+- Otherwise the entry is Bulbboard's alone: delete it.

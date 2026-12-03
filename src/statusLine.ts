@@ -10,7 +10,7 @@ import { shellInner, shellWords } from './shellQuote.ts';
 
 /**
  * What the status line setting is, for the setup report: nothing, Bulbboard's own script (`bulbboard`), Bulbboard's script around
- * the person's own command (`wrapped`), Bulbboard's script that is not there any more, a brew upgrade removed its Cellar (`stale`),
+ * the person's own command (`wrapped`), Bulbboard's script or its node that is not there any more (a brew upgrade, a change of node version: `stale`),
  * or something else of the person's own (`other`).
  */
 export type StatusLineKind = 'none' | 'bulbboard' | 'wrapped' | 'stale' | 'other';
@@ -30,6 +30,8 @@ const isNodeFile = (file: string) => path.isAbsolute(file) && path.basename(file
 export interface ParsedStatusLine {
   /** The absolute <x>/bin/statusline.mjs the command runs. */
   script: string;
+  /** The absolute <somewhere>/bin/node that runs it (a version manager's is pinned to one version); null in the bare-path form. */
+  node: string | null;
   /** The person's own command it runs around, exactly as written; null when it is the plain script. */
   wraps: string | null;
 }
@@ -55,7 +57,7 @@ export function parseStatusLine(command: string): ParsedStatusLine | null {
   const script = words[words.length - 1]!;
   if (words.length === 2 && !isNodeFile(words[0]!)) return null;
   if (!path.isAbsolute(script) || path.basename(script) !== 'statusline.mjs' || path.basename(path.dirname(script)) !== 'bin') return null;
-  return { script, wraps };
+  return { script, node: words.length === 2 ? words[0]! : null, wraps };
 }
 
 /**
@@ -75,6 +77,8 @@ export function statusLineKind(command: unknown): StatusLineKind {
   if (typeof command !== 'string') return 'none';
   const ours = parseOurStatusLine(command);
   if (ours === null) return 'other';
-  if (!existsSync(ours.script)) return 'stale';
+  // Its script is gone (a brew upgrade removed the Cellar), or the node that runs it (a version manager's, after a change of
+  // version): the line prints nothing, the person's own output included, and no reading arrives.
+  if (!existsSync(ours.script) || (ours.node !== null && !existsSync(ours.node))) return 'stale';
   return ours.wraps === null ? 'bulbboard' : 'wrapped';
 }

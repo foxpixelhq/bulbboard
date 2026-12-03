@@ -112,7 +112,7 @@ export function usageState(setup, limits) {
     return { state: 'done', text: read ? (setup.statusLine === 'wrapped' ? 'Read through the status line, yours kept.' : 'Read from the status line.') : waiting };
   }
   if (setup.statusLine === 'stale') {
-    return { state: 'needs-you', text: 'Its status line points at a Bulbboard that is gone, so no readings arrive.' };
+    return { state: 'needs-you', text: 'Its status line runs a Bulbboard or a node that is gone, so no readings arrive.' };
   }
   if (setup.statusLine === 'other') {
     return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };

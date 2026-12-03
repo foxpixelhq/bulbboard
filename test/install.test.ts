@@ -677,24 +677,30 @@ describe('a status line of your own, and one whose Bulbboard is gone', () => {
     assert.equal(await readReport(home), 'other');
   });
 
-  it('a status line that points at a Bulbboard that is gone is stale, and one change points it at this install: bare path, pair or around your own line', async () => {
+  it('a status line whose Bulbboard or node is gone is stale, and one change points it at this install: bare path, pair or around your own line', async () => {
     const gone = '/opt/homebrew/Cellar/bulbboard/1.0.5/libexec/lib/node_modules/bulbboard/bin/statusline.mjs';
     const goneNode = '/opt/homebrew/Cellar/node/25.0.0/bin/node';
-    const rows: Array<[string, string, string | null]> = [
-      ['the bare path of the older form', gone, null],
-      ['a pair', statusLineText(goneNode, gone), null],
-      ['around your own line', statusLineText(goneNode, gone, '~/bin/my-line.sh'), '~/bin/my-line.sh'],
+    const here = path.join(projectRoot, 'bin', 'statusline.mjs');
+    // A real node, so the line this install writes is not stale itself; the one setup saves (opt for Homebrew).
+    const node = stableNode(process.execPath).path;
+    const rows: Array<[string, string, string | null, RegExp]> = [
+      ['the bare path of the older form', gone, null, /which is gone/],
+      ['a pair', statusLineText(goneNode, gone), null, /which is gone/],
+      ['around your own line', statusLineText(goneNode, gone, '~/bin/my-line.sh'), '~/bin/my-line.sh', /which is gone/],
+      // A version manager's node pinned in the line, removed by a change of version: the script is there, nothing runs it.
+      ['around your own line, its node gone', statusLineText(goneNode, here, '~/bin/my-line.sh'), '~/bin/my-line.sh', /whose node is gone/],
+      ['a pair, its node gone', statusLineText(goneNode, here), null, /whose node is gone/],
     ];
-    for (const [what, command, wraps] of rows) {
-      const { ctx, home } = context();
+    for (const [what, command, wraps, why] of rows) {
+      const { ctx, home } = context({ node: process.execPath });
       mkdirSync(path.join(home, '.claude'));
       writeFileSync(settingsOf(home), JSON.stringify({ statusLine: { type: 'command', command, padding: 1 } }));
       assert.equal(await readReport(home), 'stale', what);
       const step = await statusStep(ctx);
-      assert.match(step.detail, /which is gone/, what);
+      assert.match(step.detail, why, what);
       await step.apply!();
       const after = lineOf(home);
-      assert.equal(after.command, statusLineText(FAKE_NODE, path.join(projectRoot, 'bin', 'statusline.mjs'), wraps), what);
+      assert.equal(after.command, statusLineText(node, here, wraps), what);
       assert.equal(after.padding, 1, `${what}: what else is in the entry stays`);
       assert.equal(after.refreshInterval, wraps === null ? 30 : undefined, `${what}: Bulbboard's own line refreshes, yours keeps its own`);
       // This install's script is there, so the report no longer calls it gone.
@@ -710,17 +716,21 @@ describe('a status line of your own, and one whose Bulbboard is gone', () => {
     writeFileSync(path.join(lone, 'bin', 'statusline.mjs'), '// my own\n');
     const gone = '/opt/homebrew/Cellar/bulbboard/9.9.9/bin/statusline.mjs';
     const tricky = [`it's "mine" \\ $HOME`, `a\nb`, `x ' --wrap ' y`, ' --wrap '];
+    // A node that is there, and one that is not (FAKE_NODE: a version manager's, gone after a change of version).
+    const node = process.execPath;
     const rows: Array<[string, unknown, StatusLineKind]> = [
       ['no command', undefined, 'none'],
       ['not text', 42, 'none'],
       ['yours', '~/bin/my-line.sh', 'other'],
       ['empty', '', 'other'],
-      ['Bulbboard’s pair', statusLineText(FAKE_NODE, real), 'bulbboard'],
+      ['Bulbboard’s pair', statusLineText(node, real), 'bulbboard'],
       ['Bulbboard’s bare path', real, 'bulbboard'],
       ['a script of that name that is not Bulbboard’s', path.join(lone, 'bin', 'statusline.mjs'), 'other'],
-      ['gone', statusLineText(FAKE_NODE, gone), 'stale'],
-      ['around yours', statusLineText(FAKE_NODE, real, '~/bin/my-line.sh'), 'wrapped'],
-      ['around yours, gone', statusLineText(FAKE_NODE, gone, '~/bin/my-line.sh'), 'stale'],
+      ['gone', statusLineText(node, gone), 'stale'],
+      ['its node gone', statusLineText(FAKE_NODE, real), 'stale'],
+      ['around yours', statusLineText(node, real, '~/bin/my-line.sh'), 'wrapped'],
+      ['around yours, gone', statusLineText(node, gone, '~/bin/my-line.sh'), 'stale'],
+      ['around yours, its node gone', statusLineText(FAKE_NODE, real, '~/bin/my-line.sh'), 'stale'],
       ['--wrap without a quoted command', `'${FAKE_NODE}' '${real}' --wrap ~/bin/my-line.sh`, 'other'],
       ['--wrap with nothing to run', `'${FAKE_NODE}' '${real}' --wrap ''`, 'other'],
       ['--wrap with more than one word', `'${FAKE_NODE}' '${real}' --wrap 'a' 'b'`, 'other'],
@@ -728,6 +738,6 @@ describe('a status line of your own, and one whose Bulbboard is gone', () => {
       ['a bare path with --wrap', `${real} --wrap 'x'`, 'other'],
     ];
     for (const [what, command, kind] of rows) assert.equal(statusLineKind(command), kind, what);
-    for (const wraps of tricky) assert.deepEqual(parseStatusLine(statusLineText(FAKE_NODE, real, wraps)), { script: real, wraps }, JSON.stringify(wraps));
+    for (const wraps of tricky) assert.deepEqual(parseStatusLine(statusLineText(FAKE_NODE, real, wraps)), { script: real, node: FAKE_NODE, wraps }, JSON.stringify(wraps));
   });
 });
