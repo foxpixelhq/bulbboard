@@ -9406,6 +9406,16 @@ a.doc-link:hover {
   font-weight: 500;
 }
 
+.claude-details .isolation-hint {
+  margin: 10px 0 0;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+.claude-details .isolation-hint strong {
+  font-weight: 500;
+}
+
 .claude-details [data-check='bad'] strong {
   color: var(--bad-ink);
 }

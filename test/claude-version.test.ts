@@ -117,6 +117,8 @@ describe('the checkup', () => {
       assert.doesNotMatch(c.detail, /outside/, c.surface);
     }
     assert.equal(newer.checks.some((c) => c.ok === false && c.surface.startsWith('Flags:')), false);
+    // The report carries the review-isolation advice the page shows under Details (the checkup never runs that check).
+    assert.match(newer.isolation ?? '', /npm run check:review-isolation/);
   });
 
   it('leaves the version check open when claude gave no version (claude --version already fails then)', async () => {

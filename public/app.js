@@ -7894,6 +7894,8 @@ function renderClaude() {
         { class: 'check-list' },
         claudeChecks(report).map((c) => h('li', { dataset: { check: c.state } }, h('strong', {}, c.word), ' ', `${c.surface}: ${c.detail}`)),
       ),
+      // Not part of the checkup: for whoever runs a clone of Bulbboard.
+      report.isolation ? h('p', { class: 'isolation-hint', dataset: { key: 'isolation-hint' } }, h('strong', {}, 'If you run a clone:'), ' ', report.isolation) : null,
     ),
   );
 }

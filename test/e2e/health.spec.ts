@@ -112,6 +112,7 @@ test.describe('Health › Claude Code', () => {
     await expect(details.locator('li').first()).toBeHidden();
     await details.locator('summary').click();
     await expect(details.locator('li').nth(1)).toContainText('not checked Flags: --bg, --resume');
+    await expect(details.locator('[data-key="isolation-hint"]'), 'the review-isolation hint, labelled for those who run a clone').toContainText(/^If you run a clone: After a Claude Code update, also run `npm run check:review-isolation` yourself/);
     await health.assertEveryTextShort(HEALTH_LIMIT);
 
     // A surface that changed: its own line, with what to do, beside the first line saying how many.
