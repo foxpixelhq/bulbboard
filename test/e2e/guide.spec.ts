@@ -292,10 +292,13 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
     await set.click();
     await expect(council_.locator('.flash[data-tone="bad"]')).toContainText('Council could not be set up.');
 
-    // The word of a step is one unit: at the width of a phone it is on one line, never one word of it left behind.
-    await page.setViewportSize({ width: 320, height: 900 });
-    const split = await page.locator('#guide-steps .mark-word').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 1).map((el) => el.textContent));
-    expect(split, 'a step’s word wraps').toEqual([]);
+    // The word of a step is one unit: on one line at the desktop width (where "4. Connect to Claude Code to do" is the longest) and at the
+    // width of a phone, never one word of it left behind on the next line.
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const split = await page.locator('#guide-steps .mark-word').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 1).map((el) => el.textContent));
+      expect(split, `a step’s word wraps at ${width}px`).toEqual([]);
+    }
   });
 });
 
