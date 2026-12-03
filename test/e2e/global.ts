@@ -1906,7 +1906,8 @@ export const showToastAsPage = (app: App, result: { ok: boolean; message: string
   }, result);
 
 /** The actions the page sent to the demo, in order, without the reads (sessions.read, reviews.read …) the page makes by itself when a card opens. */
-export const sentActions = (app: App): Promise<Array<{ action: string; body: Record<string, unknown> }>> => app.demo.sent().then((all) => all.filter((s) => !s.action.endsWith('.read')));
+// What the person did: not what the page read by itself (a session's screen, the setup items the chip counts at the start).
+export const sentActions = (app: App): Promise<Array<{ action: string; body: Record<string, unknown> }>> => app.demo.sent().then((all) => all.filter((s) => !s.action.endsWith('.read') && s.action !== 'setup.plan'));
 
 /** A toast with no button of its own: shown without waiting for a frame. */
 export const toastNow = (app: App, result: { ok: boolean; message: string }): Promise<void> =>
