@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItemState, setupSwitch, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupFix, setupItemState, setupSwitch, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -3675,7 +3675,7 @@ function renderUsage() {
     fill(
       el,
       usage && usage.state !== 'done'
-        ? button(usage.state === 'needs-you' ? 'Plan usage: needs you' : 'Plan usage: set up', () => showView('health', $('setup-panel')), { key: 'usage-setup' })
+        ? button(`Plan usage: ${setupMark(usage.state).word}`, () => showView('health', $('setup-panel')), { key: 'usage-setup' })
         : h('small', { title: usage?.text }, usage ? 'Plan usage: waiting for the first reading' : 'Plan usage: no reading yet'),
     );
     return;
@@ -4952,9 +4952,11 @@ function setupItemList(title, items) {
       const state = itemState(item);
       const mark = setupMark(state);
       const { on, flip } = setupSwitch(item, state);
+      const fix = setupFix(item, ui.state.setup, state);
+      // A switch has its column on the right; a button or a reason goes under the sentence, so every row keeps one measure.
       return h(
         'li',
-        { dataset: { item: item.id } },
+        { dataset: { item: item.id, control: fix || item.unavailable ? 'below' : 'switch' } },
         lamp(mark.lamp, 'small'),
         h(
           'div',
@@ -4971,8 +4973,8 @@ function setupItemList(title, items) {
         h(
           'div',
           { class: 'button-row' },
-          item.fix && item.canApply
-            ? button(item.fix, () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, pending, name: `${item.fix}: ${item.label}` })
+          fix
+            ? button(fix, () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, pending, name: `${fix}: ${item.label}` })
             : item.unavailable
             ? h('small', { class: 'quiet' }, 'Not available yet')
             : h(

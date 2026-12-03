@@ -272,19 +272,19 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
     // [what, state, the plan's items, the item's lamp, sidebar, chip, the item's own words about plan usage, the step's lamp, its switch]
     // The switch is on when set up (and then it takes the change back) and off when not (and then it makes it); it is
     // disabled where there is nothing to make or to take back.
-    type Switch = ['on' | 'off', 'enabled' | 'disabled'];
+    type Switch = ['on' | 'off', 'enabled' | 'disabled'] | ['fix', string];
     const rows: Array<[string, (s: DemoState) => void, unknown[], string, string, string | null, RegExp, RegExp, Switch]> = [
       ['your own status line, no reading, nothing to change (settings.json unreadable, a run from npx)', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [nothing], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, ['off', 'disabled']],
-      ['your own status line, no reading: switching on keeps it and adds the reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, ['off', 'enabled']],
+      ['your own status line, no reading: one button keeps it and adds the reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, needsYou, ['fix', 'Add the reading to my status line']],
       ['your own status line, readings arrive: set up, and nothing of Bulbboard’s to take back', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = Date.now(); }, [offer], 'busy', '46%', null, /Readings arrive through your own status line\./, done, ['on', 'disabled']],
-      ['Bulbboard’s script is gone (a brew upgrade removed it): switching on points it at this install', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line runs a Bulbboard or a node that is gone/, needsYou, ['off', 'enabled']],
+      ['Bulbboard’s script is gone (a brew upgrade removed it): one button points it at this install', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line runs a Bulbboard or a node that is gone/, needsYou, ['fix', 'Point it at this install']],
       ['Bulbboard’s status line around your own, no reading yet', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
       ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
       // Around your own, pointing at another install that is still there: readings arrive, so done everywhere, though the server could point it here.
       ['Bulbboard’s status line around your own, from another install, readings arrive', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = Date.now(); }, [repoint], 'busy', '46%', null, /Read through the status line, yours kept\./, done, ['on', 'enabled']],
       // The status line was removed, a reading from before is left (readings stay for days): old, so no meter, and to do everywhere.
-      ['no status line now, an old reading left', (s) => { s.setup!.statusLine = 'none'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'off', 'Plan usage: set up', 'Setup · 1 left', /No status line now: the last reading is old/, toDo, ['off', 'enabled']],
-      ['Bulbboard’s script is gone, a reading from before is left', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line runs a Bulbboard or a node that is gone/, needsYou, ['off', 'enabled']],
+      ['no status line now, an old reading left', (s) => { s.setup!.statusLine = 'none'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'off', 'Plan usage: to do', 'Setup · 1 left', /No status line now: the last reading is old/, toDo, ['off', 'enabled']],
+      ['Bulbboard’s script is gone, a reading from before is left', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line runs a Bulbboard or a node that is gone/, needsYou, ['fix', 'Point it at this install']],
       // The setup report says every step is done, but an item of the step is still to do: the step’s lamp is the item’s.
       ['a reading came, and another item is still to do', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = Date.now(); }, [item, council], 'busy', '46%', null, /Read from the status line\./, /^4\. Bulbboard powers to do( · now)?\|off$/, ['on', 'enabled']],
     ];
@@ -306,13 +306,24 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', lamp);
       await expect(row.locator('strong .mark-word'), what).toHaveText({ busy: 'done', warn: 'needs you', off: 'to do' }[lamp]!);
       await expect(row.locator('[data-key="guide:item:statusline:usage"]'), `${what}: the item says where plan usage stands`).toContainText(words);
-      // One switch, named by its power: on when set up, and disabled where there is nothing to make or to take back.
       const power = guide.power('Plan usage and the pause');
-      await expect(power, `${what}: the switch`).toHaveAttribute('aria-checked', switched === 'on' ? 'true' : 'false');
-      if (enabled === 'enabled') await expect(power, `${what}: can be flipped`).toBeEnabled();
-      else await expect(power, `${what}: cannot be flipped`).toBeDisabled();
-      // Plan usage has no other button: no Undo, no second way to the same change.
-      await expect(row.getByRole('button'), what).toHaveCount(0);
+      if (switched === 'fix') {
+        // What needs you and one change clears: a button named by what it does, in place of the switch, and it makes that change.
+        await expect(power, `${what}: no switch beside the fix`).toHaveCount(0);
+        const fixButton = row.getByRole('button', { name: `${enabled}: Plan usage and the pause` });
+        await expect(fixButton, `${what}: the fix`).toBeEnabled();
+        await expect(row.getByRole('button'), `${what}: one button`).toHaveCount(1);
+        const before = (await app.demo.sent('setup.apply')).length;
+        await fixButton.click();
+        await expect.poll(async () => (await app.demo.sent('setup.apply')).slice(before).map((a) => a.body.id), `${what}: the fix makes the change`).toEqual(['statusline']);
+      } else {
+        // One switch, named by its power: on when set up, and disabled where there is nothing to make or to take back.
+        await expect(power, `${what}: the switch`).toHaveAttribute('aria-checked', switched === 'on' ? 'true' : 'false');
+        if (enabled === 'enabled') await expect(power, `${what}: can be flipped`).toBeEnabled();
+        else await expect(power, `${what}: cannot be flipped`).toBeDisabled();
+        // Plan usage has no other button: no Undo, no second way to the same change.
+        await expect(row.getByRole('button'), what).toHaveCount(0);
+      }
       // Said once: no second "Done" in the row, and no leftover "Done." line.
       await expect(row, what).not.toContainText(/Done/);
     }
@@ -523,6 +534,9 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
             }
           }
         }
+        // One measure: every item's title and sentence have the same width, whether a switch, a button or a reason is its control.
+        const measures = [...card.querySelectorAll<HTMLElement>('.setup-items li')].map((li) => `${li.dataset.item} ${Math.round(li.querySelector<HTMLElement>(':scope > div:not(.button-row)')!.getBoundingClientRect().width)}`);
+        if (new Set(measures.map((m) => m.split(' ')[1])).size > 1) out.push(`the items' text has more than one width: ${measures.join(', ')}`);
         for (const word of card.querySelectorAll<HTMLElement>('.setup-items .mark-word')) {
           if (word.getClientRects().length > 1) out.push(`the word "${word.textContent}" is split over two lines`);
         }

@@ -163,6 +163,23 @@ export function setupSwitch(item, state) {
 }
 
 /**
+ * The button that clears what needs you, where one change does it, named by what it does: an old command that hides the
+ * installed one (the server names it), a status line of your own that does not feed plan usage, one whose Bulbboard or node
+ * is gone. Null elsewhere, where the item has its switch. Once the change is made the item is done, and its switch (on)
+ * takes it back.
+ * @param {{ id: string, canApply: boolean, unavailable: string | null, fix?: string | null }} item
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state setupItemState of the item
+ * @returns {string | null}
+ */
+export function setupFix(item, setup, state) {
+  if (state !== 'needs-you' || !item.canApply || item.unavailable) return null;
+  if (item.fix) return item.fix;
+  if (item.id !== 'statusline' || !setup) return null;
+  return { other: 'Add the reading to my status line', stale: 'Point it at this install' }[setup.statusLine] ?? null;
+}
+
+/**
  * A step's state from its items', so the step's lamp and its items' lamps never disagree: what needs you first, then
  * what is to do, else done. An item that is not available here counts for nothing; null when there is no item left to go by.
  * @param {Array<'done' | 'todo' | 'needs-you' | 'unavailable'>} states

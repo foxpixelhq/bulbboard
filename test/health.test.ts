@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupFix, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -187,6 +187,21 @@ describe('the states of the guide’s items and steps have one owner', () => {
       ['not available here', { canApply: true, canUndo: false, unavailable: 'Not on this system.' }, 'unavailable', { on: false, flip: null }],
     ];
     for (const [what, it, state, want] of rows) assert.deepEqual(setupSwitch(it, state as Any), want, what);
+  });
+
+  it('what needs you and can be cleared by one change gets a button named by what it does; everything else keeps its switch', () => {
+    const it_ = (id: string, canApply: boolean, more: Record<string, unknown> = {}) => ({ id, canApply, unavailable: null, ...more });
+    const rows: Array<[string, Any, string | null, string, string | null]> = [
+      ['your own status line that does not feed it', it_('statusline', true), 'other', 'needs-you', 'Add the reading to my status line'],
+      ['a status line whose Bulbboard or node is gone', it_('statusline', true), 'stale', 'needs-you', 'Point it at this install'],
+      ['needs you, nothing can be written (settings.json unreadable)', it_('statusline', false), 'other', 'needs-you', null],
+      ['plan usage to do: a switch', it_('statusline', true), 'none', 'todo', null],
+      ['plan usage done, around your own: its switch takes it back', it_('statusline', false), 'wrapped', 'done', null],
+      ['an old command that hides the installed one: the server names the fix', it_('cli', true, { fix: 'Remove the old command' }), null, 'needs-you', 'Remove the old command'],
+      ['not available here', it_('statusline', true, { unavailable: 'Not on this system.' }), 'other', 'needs-you', null],
+      ['a power to switch on', it_('council', true), null, 'todo', null],
+    ];
+    for (const [what, item, statusLine, state, want] of rows) assert.equal(setupFix(item, statusLine ? { statusLine } : null, state as Any), want, what);
   });
 
   it('a step is what its items say, so its lamp and theirs never differ: needs you first, then to do, else done; none left to go by is no answer', () => {

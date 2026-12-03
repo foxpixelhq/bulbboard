@@ -464,7 +464,7 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-unavailable-word', 'the guide’s plan does not say not available yet', "? h('small', { class: 'quiet' }, 'Not available yet')", "? h('small', { class: 'quiet' }, 'Done')"],
     ['plan-switch-locked', 'a power’s switch cannot be flipped where a change can be made', "disabled: pending || flip === null,", "disabled: true,"],
     ['plan-switch-state', 'a power’s switch says off whatever is set up', "'aria-checked': on ? 'true' : 'false',", "'aria-checked': 'false',"],
-    ['plan-fix-button', 'what fixes an old command has no button of its own', "item.fix && item.canApply\n            ? button(item.fix,", "false\n            ? button(item.fix,"],
+    ['plan-fix-button', 'what one change clears has no button of its own', "          fix\n            ? button(fix,", "          null\n            ? button(fix,"],
     ['step-continue', 'a step ends with a quiet button, not a filled primary', "button(primary.label, primary.run, { key: 'guide-next', quiet: false,", "button(primary.label, primary.run, { key: 'guide-next', quiet: true,"],
     ['plan-announce', 'a change that worked is not announced to a screen reader', "said once on screen and announced once (quietLine).\n          quietLine(key),", "said once on screen and announced once (quietLine).\n          failLine(key),"],
     ['step-from-items', 'a step’s lamp does not come from its items', 'if (fromItems) return fromItems;', 'if (false) return fromItems;'],
