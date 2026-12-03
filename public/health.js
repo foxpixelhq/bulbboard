@@ -117,6 +117,36 @@ export function usageState(setup, limits) {
 }
 
 /**
+ * The state of one item of a guide step's change list: the one place that decides it. The server says whether the
+ * change can be made (canApply) or not here (unavailable); the rest is what is set up now. Plan usage is not "nothing left
+ * to write": a status line of your own that does not feed it needs you, and one that cannot be written (settings.json
+ * unreadable, a run from npx) needs you too, while readings that arrive make it done (usageState).
+ * @param {{ id: string, canApply: boolean, unavailable: string | null }} item
+ * @param {{ statusLine: 'bulbboard' | 'other' | 'none' } | null | undefined} setup
+ * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
+ * @returns {'done' | 'todo' | 'needs-you' | 'unavailable'}
+ */
+export function setupItemState(item, setup, limits) {
+  if (item.unavailable) return 'unavailable';
+  if (item.canApply) return 'todo';
+  if (item.id !== 'statusline' || !setup) return 'done';
+  const { state } = usageState(setup, limits);
+  return state === 'todo' ? 'needs-you' : state;
+}
+
+/**
+ * A step's state from its items', so the step's lamp and its items' lamps never disagree: what needs you first, then
+ * what is to do, else done. An item that is not available here counts for nothing; null when there is no item left to go by.
+ * @param {Array<'done' | 'todo' | 'needs-you' | 'unavailable'>} states
+ * @returns {'done' | 'todo' | 'needs-you' | null}
+ */
+export function stepFromItems(states) {
+  const counted = states.filter((s) => s !== 'unavailable');
+  if (counted.length === 0) return null;
+  return counted.includes('needs-you') ? 'needs-you' : counted.includes('todo') ? 'todo' : 'done';
+}
+
+/**
  * The lamp and the word of a setup state, the board's lamp language: lit gold is set up or works, unlit is not set up
  * yet, rose is broken or needs you; the word says the same for a screen reader and for colour-blind eyes.
  * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state
@@ -183,13 +213,13 @@ export function claudeLine(report, product = 'Claude Code') {
 /**
  * What needs the person under the first line, each with what to do: the checks that failed, in one short sentence
  * with the heading of docs/health.md that says what to do.
- * @param {{ checks: Array<{ ok: boolean | null, surface: string, short?: string, docs?: string }> }} report
- * @returns {Array<{ surface: string, text: string, docs: string }>}
+ * @param {{ checks: Array<{ ok: boolean | null, surface: string, detail?: string, short?: string, docs?: string }> }} report
+ * @returns {Array<{ surface: string, text: string, docs: string, detail?: string }>}
  */
 export function claudeNeeds(report) {
   return report.checks
     .filter((c) => c.ok === false)
-    .map((c) => ({ surface: c.surface, text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface' }));
+    .map((c) => ({ surface: c.surface, text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface', detail: c.detail }));
 }
 
 /**
@@ -247,8 +277,8 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
       tiles.push({ tone: server.health === 'failed' ? 'bad' : 'warn', title: server.name.replace(/^claude\.ai /, ''), text: MCP_HINT[server.health] ?? '' });
     }
   }
-  for (const check of state.checkup?.checks.filter((/** @type {{ ok: boolean | null }} */ c) => c.ok === false) ?? []) {
-    tiles.push({ tone: 'bad', title: check.surface, text: check.short ?? 'Claude Code changed something Bulbboard reads.', docs: check.docs ?? 'changed-surface', tip: check.detail });
+  for (const need of state.checkup ? claudeNeeds(state.checkup) : []) {
+    tiles.push({ tone: 'bad', title: need.surface, text: need.text, docs: need.docs, tip: need.detail });
   }
   for (const item of setup.filter((i) => !i.ok && !i.unavailable)) tiles.push({ tone: 'warn', title: item.label, text: item.text, docs: 'setup' });
   for (const [name, source] of Object.entries(state.sources)) {

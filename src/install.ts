@@ -33,8 +33,6 @@ export interface Step {
   /** What will happen, or why nothing will. */
   detail: string;
   apply?: () => Promise<void>;
-  /** Nothing to apply, and it is not done either: only the person can finish it (a status line of their own to wire, a file to fix). */
-  needsYou?: true;
 }
 
 export interface InstallContext {
@@ -813,20 +811,19 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
 
   const statusStable = stableOf(ctx, 'the status line');
   if (options.statusLine && !statusStable.ok) {
-    steps.push({ id: 'statusline', label: 'Status line', detail: statusStable.reason, needsYou: true });
+    steps.push({ id: 'statusline', label: 'Status line', detail: statusStable.reason });
   } else if (options.statusLine && statusStable.ok) {
     const settings = await readClaudeSettings(claude.claudeSettings);
     const command = statusLineCommand(statusStable.cli);
     const current = settings === 'unreadable' ? undefined : isRecord(settings.statusLine) ? settings.statusLine.command : undefined;
     if (settings === 'unreadable') {
-      steps.push({ id: 'statusline', label: 'Status line', detail: `${claude.claudeSettings} is not valid JSON; left alone. Plan usage stays unknown.`, needsYou: true });
+      steps.push({ id: 'statusline', label: 'Status line', detail: `${claude.claudeSettings} is not valid JSON; left alone. Plan usage stays unknown.` });
     } else if (current === command) {
       steps.push({ id: 'statusline', label: 'Status line', detail: 'Bulbboard’s status line is set.' });
     } else if (current !== undefined && !ourStatusLine(current, command)) {
       steps.push({
         id: 'statusline', label: 'Status line',
         detail: `You have your own status line, so it is kept. For plan usage, have it also pipe its input to ${command}.`,
-        needsYou: true,
       });
     } else {
       steps.push({

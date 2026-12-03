@@ -248,17 +248,20 @@ function asTheMacApp(page: import('@playwright/test').Page) {
 test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('the guide’s item and step, the Setup chip and the sidebar say the same: your own status line needs you, Bulbboard’s waits for its first reading (set up, not a step left), and a done item says done once', async ({ app }) => {
+  test('the guide’s item and step, the Setup chip and the sidebar say the same: your own status line needs you, Bulbboard’s waits for its first reading (set up, not a step left), a step is what its items say, and a done item says done once and is announced', async ({ app }) => {
     const guide = guideActions(app);
     const page = app.page;
     const item = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: false });
+    const council = planItem('council', 'connect', 'Council review and analysis');
     const lamps = () => page.locator('#guide-steps li').evaluateAll((els) => els.map((el) => `${(el.textContent ?? '').trim()}|${el.querySelector('.lamp')?.getAttribute('data-activity')}`));
-    const rows: Array<[string, (s: DemoState) => void, string, string, string | null, RegExp]> = [
-      // [what, state, the item's state from the server, sidebar, chip, the step's lamp]
-      ['your own status line, no reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, 'needs-you', 'Plan usage: needs you', 'Setup · 1 left', /^4\. Connect to Claude Code needs you( · now)?\|warn$/],
-      ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, 'done', 'Plan usage: waiting for the first reading', null, /^4\. Connect to Claude Code done( · now)?\|busy$/],
+    // [what, state, the plan's items, the item's lamp, sidebar, chip, the item's own words about plan usage, the step's lamp]
+    const rows: Array<[string, (s: DemoState) => void, unknown[], string, string, string | null, RegExp, RegExp]> = [
+      ['your own status line, no reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, [item], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Your own status line does not feed it\./, /^4\. Connect to Claude Code needs you( · now)?\|warn$/],
+      ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, /Waiting for the first reading: it arrives with the next reply of any Claude Code session\./, /^4\. Connect to Claude Code done( · now)?\|busy$/],
+      // The setup report says every step is done, but an item of the step is still to do: the step’s lamp is the item’s.
+      ['a reading came, and another item is still to do', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = Date.now(); }, [item, council], 'busy', '46%', null, /Read from the status line\./, /^4\. Connect to Claude Code to do( · now)?\|off$/],
     ];
-    for (const [what, change, state, sidebar, chip, stepLamp] of rows) {
+    for (const [what, change, items, lamp, sidebar, chip, words, stepLamp] of rows) {
       const demo = withSetup((s) => (s.statusLine = 'bulbboard'));
       change(demo);
       app.demo.useState(demo);
@@ -268,14 +271,31 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       if (chip) await expect(page.locator('#setup-chip'), what).toHaveText(chip);
       else await expect(page.locator('#setup-chip'), what).toBeHidden();
       await openPage(app, 'setup');
-      await guide.openPlanStep('Connect to Claude Code', [{ ...item, state }]);
+      await guide.openPlanStep('Connect to Claude Code', items);
       expect((await lamps()).find((l) => l.includes('Connect to Claude Code')), `${what}: step 4`).toMatch(stepLamp);
       const row = page.locator('#guide-body .setup-items li[data-item="statusline"]');
-      await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', state === 'done' ? 'busy' : 'warn');
-      await expect(row.locator('strong .mark-word'), what).toHaveText(state === 'done' ? 'done' : 'needs you');
+      await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', lamp);
+      await expect(row.locator('strong .mark-word'), what).toHaveText(lamp === 'busy' ? 'done' : 'needs you');
+      await expect(row.locator('[data-key="guide:item:statusline:usage"]'), `${what}: the item says where plan usage stands`).toContainText(words);
       // Said once: no second "Done" in the row, and no leftover "Done." line.
       await expect(row, what).not.toContainText(/Done/);
     }
+
+    // A change that worked is announced (role=status, WCAG 4.1.3) and not said again on screen; a failed one is a line of its own.
+    const set = page.getByRole('button', { name: 'Set it up: Council review and analysis' });
+    await app.demo.reply('setup.apply', { ok: true, body: { ok: true, message: 'Council set up.' } });
+    await set.click();
+    const council_ = page.locator('#guide-body .setup-items li[data-item="council"]');
+    await expect(council_.locator('[role="status"]')).toHaveText('Council set up.');
+    await expect(council_.locator('[role="status"]'), 'announced, not drawn').toHaveClass(/visually-hidden/);
+    await app.demo.reply('setup.apply', { ok: false, body: { ok: false, message: 'Council could not be set up.' } });
+    await set.click();
+    await expect(council_.locator('.flash[data-tone="bad"]')).toContainText('Council could not be set up.');
+
+    // The word of a step is one unit: at the width of a phone it is on one line, never one word of it left behind.
+    await page.setViewportSize({ width: 320, height: 900 });
+    const split = await page.locator('#guide-steps .mark-word').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 1).map((el) => el.textContent));
+    expect(split, 'a step’s word wraps').toEqual([]);
   });
 });
 

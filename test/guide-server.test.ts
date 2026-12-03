@@ -130,13 +130,14 @@ describe('the setup guide on a first start', () => {
     assert.deepEqual(readdirSync(path.join(g.home, '.claude', 'findings')), [FOREIGN], 'and stays where it was');
     assert.equal((await g.page('guide.findings', { choice: 'adopt' })).ok, false, 'asked once');
 
-    // A status line of your own is kept, so Plan usage is not set up: the item says it needs you (not "done"), as the
-    // setup report's "other" does for the Setup chip, step 5 and the sidebar (public/health.js usageState; the report
-    // is read every minute, so the page test covers it).
+    // A status line of your own is kept: nothing to apply, and the change says why, in words that name it. Whether that is
+    // done or needs you is the page's to say from the readings (public/health.js setupItemState), never the server's.
     mkdirSync(path.join(g.home, '.claude'), { recursive: true });
     writeFileSync(path.join(g.home, '.claude', 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: '~/bin/my-line.sh' } }));
-    const mine = ((await g.page('setup.plan', {})) as { items: Array<{ id: string; canApply: boolean; state?: string }> }).items.find((i) => i.id === 'statusline')!;
-    assert.deepEqual([mine.canApply, mine.state], [false, 'needs-you'], 'kept, and said so');
+    const mine = ((await g.page('setup.plan', {})) as { items: Array<{ id: string; canApply: boolean; unavailable: string | null; detail: string }> }).items.find((i) => i.id === 'statusline')!;
+    assert.deepEqual([mine.canApply, mine.unavailable], [false, null], 'kept');
+    assert.match(mine.detail, /your own status line/);
+    assert.equal('state' in mine, false, 'the server sends no state of its own for the page to disagree with');
   });
 
   it('still asks after a restart once settings.json was saved, keeps the other tool’s findings out of the Inbox until then, and adopt lists them, after a restart too', async () => {

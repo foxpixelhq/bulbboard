@@ -6795,6 +6795,11 @@ details.panel[open] > summary::after {
   box-shadow: inset 3px 0 0 var(--gold-mark);
 }
 
+/* The word of a step ("to do", "needs you · now") is one unit: it moves to the next line whole, never one word of it. */
+.guide-steps .mark-word {
+  white-space: nowrap;
+}
+
 .guide-body {
   display: grid;
   gap: 18px;

@@ -114,6 +114,11 @@ test.describe('Health › Claude Code', () => {
     await expect(details.locator('li').nth(1)).toContainText('not checked Flags: --bg, --resume');
     await expect(details.locator('[data-key="isolation-hint"]'), 'the review-isolation hint, labelled for those who run a clone').toContainText(/^If you run a clone: After a Claude Code update, also run `npm run check:review-isolation` yourself/);
     await health.assertEveryTextShort(HEALTH_LIMIT);
+    // Check again: a check that worked is announced (role=status, WCAG 4.1.3) without a second line on screen.
+    await app.demo.reply('checkup.run', { ok: true, body: { ok: true, message: 'Claude Code 2.1.335: every surface Bulbboard reads is as expected.', details: ['ok  claude --version: 2.1.335'] } });
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel.locator('[role="status"]')).toHaveText('Claude Code 2.1.335: every surface Bulbboard reads is as expected.');
+    await expect(panel.locator('[role="status"]')).toHaveClass(/visually-hidden/);
 
     // A surface that changed: its own line, with what to do, beside the first line saying how many.
     app.demo.useState(withChecks([{ surface: 'Job files (~/.claude/jobs/<id>/state.json)', ok: false, detail: 'Long detail.', short: 'Job files changed: tempo is missing.' }, unknown]));

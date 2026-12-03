@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItems as healthSetupItems, setupMark, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItemState, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -690,6 +690,17 @@ function flashNode(result) {
     h('p', {}, result.message ?? (result.ok ? 'Done.' : 'That did not work.')),
     result.details?.length ? h('ul', {}, result.details.map((d) => h('li', {}, d))) : null,
   );
+}
+
+/**
+ * The result under `key` for a change whose success the page shows by itself (a lamp turning done, a line that was
+ * there before): a failure is a line of its own, a success only a visually hidden status line, so a screen reader still
+ * hears it (WCAG 4.1.3) and nothing is said twice on screen.
+ */
+function quietLine(key) {
+  const result = ui.flash.get(key);
+  if (!result) return null;
+  return result.ok === false ? flashNode(result) : h('div', { class: 'visually-hidden', role: 'status' }, result.message ?? 'Done.');
 }
 
 /** The result under `key` only when it failed; when it worked, the page shows it by itself. */
@@ -4439,22 +4450,24 @@ function guideDone(step) {
 }
 
 /**
- * What a step's lamp says: set up (done), to do, or needs you. Connect to Claude Code needs you where plan usage does
- * (your own status line that does not feed it). Sign in without Claude Code or a login is to do, not rose.
+ * What a step's lamp says: set up (done), to do, or needs you. Where the step has a change list (Connect to Claude Code, The
+ * app and start at login) and it is read, the lamp comes from the items' lamps (stepFromItems), so the two never disagree;
+ * before that, from what the setup report says (guideDone, and plan usage that needs you). Sign in without Claude Code or a
+ * login is to do, not rose: on a new Mac it is the normal next step.
  */
 function guideStepState(step) {
-  if (guideDone(step)) return 'done';
   const s = ui.state;
+  const items = (ui.guide.plan ?? []).filter((item) => item.step === step);
+  const fromItems = stepFromItems(items.map((item) => itemState(item)));
+  if (fromItems) return fromItems;
+  if (guideDone(step)) return 'done';
   if (step === 'connect' && s.setup && usageState(s.setup, s.limits).state === 'needs-you') return 'needs-you';
-  // Sign in without Claude Code or a login is the normal next step on a new Mac, not something broken: to do.
   return 'todo';
 }
 
-/** An item of a change list: the server's state (done, to do, needs you, not available), plan usage as the page's other places say it. */
+/** An item of a change list: done, to do, needs you or not available (setupItemState decides, and plan usage with it). */
 function itemState(item) {
-  const s = ui.state;
-  if (item.id === 'statusline' && item.state === 'needs-you' && s.setup && usageState(s.setup, s.limits).state === 'done') return 'done';
-  return item.state ?? (item.unavailable ? 'unavailable' : item.canApply ? 'todo' : 'done');
+  return setupItemState(item, ui.state.setup, ui.state.limits);
 }
 
 /** One call for the guide; its answer lands in ui.guide and redraws the guide. */
@@ -4904,6 +4917,8 @@ function setupItemList(title, items) {
           {},
           h('strong', {}, item.label, markWord(mark.lamp, mark.word)),
           h('small', { class: 'block' }, item.why),
+          // Plan usage says where it stands in the words of the sidebar and Health (usageState), not only done or to do.
+          item.id === 'statusline' && ui.state.setup ? h('small', { class: 'block', dataset: { key: `${key}:usage` } }, usageState(ui.state.setup, ui.state.limits).text) : null,
           // Where the platform has no such step, its own reason stands in for the change.
           item.unavailable
             ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
@@ -4917,8 +4932,8 @@ function setupItemList(title, items) {
                 h('p', { class: 'change' }, item.detail),
                 item.canUndo && item.undoDetail ? h('p', { class: 'change' }, h('strong', {}, 'Undo: '), item.undoDetail) : null,
               ),
-          // A change that worked is the lamp's word turning done, said once; only a failure is a line of its own.
-          failLine(key),
+          // A change that worked is the lamp's word turning done, said once on screen and announced once (quietLine).
+          quietLine(key),
         ),
         h(
           'div',
@@ -7883,7 +7898,7 @@ function renderClaude() {
       ),
     ),
     button(pending ? 'Checking…' : 'Check again', () => act('checkup.run', {}, key), { key: 'checkup-run', pending }),
-    failLine(key),
+    quietLine(key),
     // Every check Bulbboard ran, for whoever wants it: the checks that could not be told say "not checked", not "?".
     h(
       'details',
