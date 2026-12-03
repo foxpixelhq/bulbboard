@@ -7097,7 +7097,6 @@ details.panel[open] > summary::after {
 
 .agent-where {
   color: var(--ink-soft);
-  font-family: var(--mono);
   font-size: 12px;
 }
 

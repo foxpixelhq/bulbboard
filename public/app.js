@@ -219,7 +219,7 @@ const ui = {
   tourStarted: false,
   /** The guide's open step; null until it opens, when it starts on the first step not done (firstGuideStep). */
   guideStep: null,
-  guide: { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
+  guide: { folders: null, gitName: null, you: null, plan: null, planFor: null, proposed: null, advice: null, pick: null, findingsChoice: 'own', findingsShown: false },
   theme: readTheme(),
   view: routeView(),
   /**
@@ -4589,7 +4589,7 @@ function languageLineOf(language) {
     'li',
     {},
     lamp('ok', 'small'),
-    h('span', {}, markWord('ok'), ' ', english
+    h('span', {}, english
       ? 'Sessions write to you in English. Settings › Preferred language changes that; code, commits and pull requests stay English either way.'
       : `Sessions write to you in ${language.name}. Code, commits, pull requests and the docs stay English. Settings › Preferred language changes it.`),
   );
@@ -4605,9 +4605,10 @@ function guideAgent() {
   const chosen = ui.state.settings.values.agent;
   const cards = setup?.agents ?? [];
   const key = 'guide:agent';
+  // In words, not a program name or a variable (d208): found where the server looks for programs, or not.
   const where = (card) => {
-    if (card.id === 'claude' && setup) return setup.claudeVersion ? `Found: ${setup.claudeVersion}` : 'Not found on your PATH';
-    return card.onPath ? `${card.program} is on your PATH` : `${card.program} is not on your PATH`;
+    if (card.id === 'claude' && setup) return setup.claudeVersion ? `Found, version ${setup.claudeVersion.replace(/\s*\(.*\)$/, '')}.` : 'Not found on this computer.';
+    return card.onPath ? 'Found on this computer.' : 'Not found on this computer.';
   };
   return h(
     'section',
@@ -4642,7 +4643,7 @@ function guideAgent() {
         );
       }),
     ),
-    h('p', { id: 'agent-note', class: 'hint' }, 'A planned agent is only looked for on your PATH. Nothing of it is run, and nothing is set up for it.'),
+    h('p', { id: 'agent-note', class: 'hint' }, 'A planned agent is only looked for on this computer. Nothing of it is run, and nothing is set up for it.'),
     h('small', { class: 'block' }, 'Continue saves Claude Code as the Agent setting, in Settings next to Model and Effort.'),
     flashLine(key),
   );
@@ -4738,7 +4739,7 @@ function guideSignIn() {
           ),
         ),
       ),
-      h('small', { class: 'block' }, 'A key in ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN where Bulbboard runs never reaches its sessions: they stay on how you signed in. Bulbboard takes no key or token itself; sign in in a terminal.'),
+      h('small', { class: 'block' }, 'An API key set where Bulbboard runs never reaches its sessions: they stay on how you signed in. Bulbboard takes no key or token itself; sign in in a terminal.'),
     ),
     guideSetupDone()
       ? guideInSettings('Model and Effort for sessions you start from the page are set in Settings.', 'sessions')
@@ -4813,7 +4814,7 @@ function guideYou() {
           f.risk ? h('small', { class: 'block', dataset: { tone: 'warn' } }, f.risk) : null,
         ),
       ),
-      guideFolderPicker(you, key),
+      guideFolderPicker(you),
       h('small', {}, 'Bulbboard reads folder names only. Files that iCloud moved to the cloud are never downloaded.'),
       risky.length && ui.guide.advice ? h('p', { class: 'hint', dataset: { tone: 'warn' } }, 'Desktop, Documents and Downloads need a macOS permission, and iCloud can move files there to the cloud. A folder of its own, such as Developer, has neither problem.') : null,
     ),
@@ -4843,11 +4844,11 @@ function addGuideFolder(you, found) {
 }
 
 /**
- * Add folder in the guide: Choose folder… opens the system's folder window (the app's, or the server's in a
- * browser), with its outcome in a status line; the typed path stays under "Type a path instead". Focus goes back to
- * Choose folder…, or to the path field when the window could not open.
+ * Add folder in the guide: Choose folder… opens the system's folder window (the app's, or the server's in a browser),
+ * with its outcome in a status line and the focus back on the button. The guide shows no path field (d208): where the
+ * window cannot open, Settings, which takes a typed path, is one button away and takes the focus.
  */
-function guideFolderPicker(you, key) {
+function guideFolderPicker(you) {
   const pick = ui.guide.pick;
   const choose = async () => {
     ui.guide.pick = { state: 'busy', message: 'The folder window is open: choose a folder there, or Cancel.' };
@@ -4855,21 +4856,15 @@ function guideFolderPicker(you, key) {
     renderGuide();
     const result = await chooseFolder();
     if (result.outcome === 'chosen') addGuideFolder(you, result);
-    if (result.outcome === 'blocked') ui.guide.typePath = true;
-    ui.guide.pick = { state: result.outcome, message: result.outcome === 'chosen' ? `Added ${folderName(result.path)}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.` : result.message };
+    const said = {
+      chosen: () => `Added ${folderName(result.path)}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.`,
+      blocked: () => 'The folder window cannot open here. Settings can add a folder you name.',
+    }[result.outcome];
+    ui.guide.pick = { state: result.outcome, message: said ? said() : result.message };
     ui.guide = { ...ui.guide };
     renderGuide();
-    document.querySelector(`[data-key="${result.outcome === 'blocked' ? 'guide-extra' : 'guide-choose'}"]`)?.focus();
+    document.querySelector(`[data-key="${result.outcome === 'blocked' ? 'guide-pick-settings' : 'guide-choose'}"]`)?.focus();
   };
-  const typed = () =>
-    guideFetch('guide.count', { path: ui.guide.extra }, (data) => {
-      if (data.ok === false) ui.flash.set(key, data);
-      else {
-        ui.flash.delete(key);
-        addGuideFolder(you, data);
-        ui.guide.extra = '';
-      }
-    });
   return h(
     'div',
     { class: 'folder-add' },
@@ -4878,17 +4873,7 @@ function guideFolderPicker(you, key) {
       { class: 'form-row' },
       button('Choose folder…', () => void choose(), { key: 'guide-choose', quiet: false, pending: pick?.state === 'busy' }),
       h('p', { class: 'picker-status', role: 'status', dataset: { key: 'guide-pick-status', pick: pick?.state ?? null, tone: pick?.state === 'blocked' ? 'warn' : null } }, pick?.message ?? ''),
-    ),
-    h(
-      'details',
-      { class: 'type-path', open: ui.guide.typePath, ontoggle: (e) => (ui.guide.typePath = e.target.open) },
-      h('summary', { class: 'quiet' }, 'Type a path instead'),
-      h(
-        'div',
-        { class: 'form-row' },
-        h('label', { class: 'field' }, h('span', {}, 'Folder path'), h('input', { type: 'text', placeholder: 'A folder with repos', value: ui.guide.extra, dataset: { key: 'guide-extra' }, oninput: (e) => (ui.guide.extra = e.target.value) })),
-        button('Add folder', () => void typed(), { key: 'guide-add' }),
-      ),
+      pick?.state === 'blocked' ? h('button', { type: 'button', class: 'link-button', dataset: { key: 'guide-pick-settings' }, onclick: () => openSettingsAt('repos') }, 'Open Settings') : null,
     ),
   );
 }
@@ -8474,7 +8459,7 @@ function helpLinks() {
         onclick: () =>
           closeSettings(() => {
             ui.guideStep = null;
-            ui.guide = { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
+            ui.guide = { folders: null, gitName: null, you: null, plan: null, planFor: null, proposed: null, advice: null, pick: null, findingsChoice: 'own', findingsShown: false };
             showView('setup');
           }),
       },

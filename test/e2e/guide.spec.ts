@@ -87,11 +87,11 @@ test.describe('the guide’s first steps on the demo', () => {
     await guide.openStep('Choose your agent');
     await guide.assertHeading('Choose your agent');
     await guide.assertAgentCards([
-      ['claude', 'Claude (Anthropic)', true, false, [/Works today\./, /Found: 2\.1\.331/]],
-      ['codex', 'ChatGPT / OpenAI (Codex)', false, true, [/Planned, not supported yet\./, /codex is on your PATH/]],
-      ['opencode', 'OpenCode', false, true, [/Planned, not supported yet\./, /opencode is not on your PATH/]],
+      ['claude', 'Claude (Anthropic)', true, false, [/Works today\./, /Found, version 2\.1\.331\./]],
+      ['codex', 'ChatGPT / OpenAI (Codex)', false, true, [/Planned, not supported yet\./, /Found on this computer\./]],
+      ['opencode', 'OpenCode', false, true, [/Planned, not supported yet\./, /Not found on this computer\./]],
     ]);
-    await guide.assertNote(/only looked for on your PATH\. Nothing of it is run/);
+    await guide.assertNote(/only looked for on this computer\. Nothing of it is run/);
 
     // A planned agent cannot be picked: a click on its card, an arrow key on the Claude radio.
     await guide.clickAgentCard('codex');
@@ -122,7 +122,7 @@ test.describe('the guide’s first steps on the demo', () => {
     await guide.open();
     await guide.assertSteps(STEPS, '2. Sign in');
     await guide.openStep('Choose your agent');
-    await guide.assertAgentCard('claude', /Not found on your PATH/);
+    await guide.assertAgentCard('claude', /Not found on this computer/);
 
     // Sign in: the check, Model and Effort with the settings' own choices, locked when an environment variable sets
     // it, what each way to use Claude Code turns off with yours marked, and no key or token to type.
@@ -144,7 +144,7 @@ test.describe('the guide’s first steps on the demo', () => {
     await guide.assertAccessKind('console', /Console account/);
     await guide.assertAccessKind('console', /plan usage, the pause and continuing after a limit are off/);
     await guide.assertAccessKind('cloud', /Bedrock, Google Vertex or Microsoft Foundry/);
-    await expect(app.page.locator('.access-kinds')).toContainText(/ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN where Bulbboard runs never reaches its sessions/);
+    await expect(app.page.locator('.access-kinds')).toContainText(/An API key set where Bulbboard runs never reaches its sessions/);
 
     const as = (loggedIn: boolean, method: string | null, provider: string | null): DemoState => withSetup((s) => (s.auth = { loggedIn, method, provider, plan: null, email: null }));
     for (const [state, yours] of [[as(true, 'apiKey', 'firstParty'), 'console'], [as(true, 'cloud', 'bedrock'), 'cloud'], [as(false, null, null), null]] as const) {
@@ -407,7 +407,17 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
       await guide.openPlanStep('Bulbboard powers', items);
       for (const label of labels) {
         await guide.openStep(label);
-        expect(await page.locator('#guide-body').innerText(), `${what}: ${label}`).not.toMatch(PATH_OR_COMMAND);
+        const text = await page.locator('#guide-body').innerText();
+        expect(text, `${what}: ${label}`).not.toMatch(PATH_OR_COMMAND);
+        // Nor a variable's name (ANTHROPIC_API_KEY, PATH), a disclosure to unfold, or text set as code.
+        expect(text, `${what}: ${label}: a variable’s name`).not.toMatch(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\bPATH\b/);
+        await expect(page.locator('#guide-body details, #guide-body summary'), `${what}: ${label}: a disclosure`).toHaveCount(0);
+        const mono = await page.locator('#guide-body *').evaluateAll((els) =>
+          els.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && /mono/i.test(getComputedStyle(el).fontFamily)).map((el) => el.textContent!.trim().slice(0, 40)),
+        );
+        expect(mono, `${what}: ${label}: text set as code`).toEqual([]);
+        // Every row of a list in the step has its lamp, and a word beside a lamp only where the row has a state (How it works has none).
+        expect(await page.locator('#guide-body .how .mark-word').count(), `${what}: ${label}: a state word in How it works`).toBe(0);
         const placeholders = await page.locator('#guide-body [placeholder]').evaluateAll((els) => els.map((el) => el.getAttribute('placeholder')));
         for (const placeholder of placeholders) expect(placeholder, `${what}: ${label}: a field’s hint`).not.toMatch(PATH_OR_COMMAND);
         expect(await lampProblems(), `${what}: ${label}: lamps`).toEqual([]);
@@ -582,7 +592,7 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(guide.power('The Mac app'), 'no switch where the app cannot be built').toHaveCount(0);
   });
 
-  test('Add folder in a browser: Choose folder… opens the server’s folder window, and its chosen, cancelled and blocked outcomes say so, with the focus back on the button or on the Folder path field under Type a path instead; Settings’ Repo folders has the same button', async ({ app }) => {
+  test('Add folder in a browser: Choose folder… opens the server’s folder window, and its chosen, cancelled and blocked outcomes say so, with the focus back on the button, or on Open Settings when the window cannot open (the guide has no path field); Settings’ Repo folders has the same button and takes a typed path', async ({ app }) => {
     const guide = guideActions(app);
     const page = app.page;
     app.demo.useState(unfinished());
@@ -590,9 +600,9 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await guide.openStep('You and your repos');
     const choose = page.locator('#guide-body').getByRole('button', { name: 'Choose folder…' });
     const status = page.locator('#guide-body [data-key="guide-pick-status"]');
-    const typed = page.getByRole('textbox', { name: 'Folder path' });
-    await expect(choose).toHaveClass(/action-button/); // the main button; the typed path is folded under it
-    await expect(typed).toBeHidden();
+    const typed = page.locator('#guide-body').getByRole('textbox', { name: 'Folder path' });
+    await expect(choose).toHaveClass(/action-button/); // the main button, and the one way to add a folder in the guide
+    await expect(typed).toHaveCount(0);
 
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: '2 repos.', outcome: 'chosen', path: '/Users/ada/work', repos: 2, risk: null } });
     await choose.click();
@@ -607,13 +617,15 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
 
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'macOS did not open the folder window: Not authorized (-1743) Type the path instead.', outcome: 'blocked' } });
     await choose.click();
-    await expect(status).toHaveText(/Not authorized \(-1743\) Type the path instead\./);
-    await expect(typed).toBeFocused();
-    await app.demo.reply('guide.count', { ok: true, body: { ok: true, message: '1 repos.', path: '/Users/ada/notes', repos: 1, risk: null } });
-    await typed.fill('~/notes');
-    await page.locator('#guide-body').getByRole('button', { name: 'Add folder', exact: true }).click();
-    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /^notes/ })).toBeChecked();
-    expect((await app.demo.sent('guide.count')).map((a) => a.body)).toEqual([{ path: '~/notes' }]);
+    // Blocked: one sentence, no error code and no path field in the guide (d208); Settings, which takes a typed path, is
+    // one button away and has the focus.
+    await expect(status).toHaveText('The folder window cannot open here. Settings can add a folder you name.');
+    const inSettings = page.locator('#guide-body [data-key="guide-pick-settings"]');
+    await expect(inSettings).toBeFocused();
+    await expect(typed, 'no path field in the guide').toHaveCount(0);
+    await inSettings.click();
+    await expect(page.locator('#setting-roots'), 'Settings opens at the repo folders').toBeVisible();
+    await page.keyboard.press('Escape');
 
     // Settings, as in the guide: Choose folder… the main button, the folder a line of the field (saved with Save), the typed
     // path under "Type a path instead"; blocked, the Folder path field takes the focus.
