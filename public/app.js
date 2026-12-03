@@ -4404,8 +4404,6 @@ const GUIDE_STEPS = [
   ['orchestrator', 'The orchestrator'],
   ['how', 'How it works'],
 ];
-/** The steps that end with a primary button of their own, which saves what the step asks and goes on (the others end with Continue). */
-const STEP_OWN_PRIMARY = new Set(['agent', 'you', 'findings', 'how']);
 /** The steps that set something up: the Setup chip counts those not done. */
 const SETUP_STEPS = new Set(['agent', 'signin', 'you', 'findings', 'connect', 'start']);
 
@@ -4521,21 +4519,53 @@ function renderGuide() {
   );
   const at = steps.findIndex(([step]) => step === current);
   const next = steps[at + 1]?.[0];
+  // The body first: a step's fields (You's name and folders) are set up as it is drawn, and Continue saves them.
+  const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, findings: guideFindings, connect: guideConnect, start: guideStart, orchestrator: guideOrchestrator, how: guideHow }[current]();
+  const primary = guidePrimary(current, next);
+  // Every step ends the same way: Back on the left (not on the first step), the filled primary on the right. Continue
+  // saves what the step asks (the agent, your name and folders, the findings choice) and goes on, always enabled: what a
+  // step offers is optional. The last step's primary, in the same place, opens the dashboard.
   const nav = h(
     'div',
     { class: 'guide-nav' },
     at > 0 ? button('Back', () => goToStep(steps[at - 1][0]), { key: 'guide-back' }) : null,
-    // Every step ends the same way: its own primary button saves and goes on (Continue with Claude Code, Save and show my
-    // repos, Save the findings choice, Open the dashboard), and a step with nothing to save ends with Continue, always
-    // enabled: what it offers is optional. Beside a step's own primary button, Next or Skip this step stays quiet.
-    next
-      ? STEP_OWN_PRIMARY.has(current)
-        ? button(guideStepState(current) === 'done' ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next' })
-        : button('Continue', () => goToStep(next), { key: 'guide-next', quiet: false })
-      : null,
+    button(primary.label, primary.run, { key: 'guide-next', quiet: false, pending: primary.key ? ui.pending.has(primary.key) : false }),
   );
-  const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, findings: guideFindings, connect: guideConnect, start: guideStart, orchestrator: guideOrchestrator, how: guideHow }[current]();
   fill($('guide-body'), body, nav);
+}
+
+/**
+ * A step's one primary button: what it saves (with the key its outcome is shown under), then the next step. A step with
+ * nothing to save goes on; the last step opens the dashboard.
+ * @returns {{ label: string, run: () => unknown, key: string | null }}
+ */
+function guidePrimary(step, next) {
+  const s = ui.state;
+  const go = () => goToStep(next);
+  if (!next) return { label: 'Open the dashboard', key: 'guide:finish', run: () => act('guide.finish', {}, 'guide:finish').then(afterGuide) };
+  if (step === 'agent') {
+    return { label: 'Continue', key: 'guide:agent', run: () => act('settings.update', { agent: 'claude' }, 'guide:agent').then((r) => r.ok && go()) };
+  }
+  if (step === 'you' && ui.guide.you && !guideSetupDone()) {
+    const you = ui.guide.you;
+    // No folder ticked keeps the folders as they are (the default looks in Developer); the name and notifications are saved.
+    const roots = you.chosen.size > 0 ? { roots: [...you.chosen].map(tilde) } : {};
+    return {
+      label: 'Continue',
+      key: 'guide:you',
+      run: () =>
+        act('settings.update', { operatorName: you.name.trim(), notifications: you.notifications, ...roots }, 'guide:you').then((r) => {
+          if (r.ok) {
+            void refresh({ source: 'repos' });
+            go();
+          }
+        }),
+    };
+  }
+  if (step === 'findings' && s.guide.findings) {
+    return { label: 'Continue', key: 'guide:findings', run: () => act('guide.findings', { choice: ui.guide.findingsChoice }, 'guide:findings').then((r) => r.ok && go()) };
+  }
+  return { label: 'Continue', key: null, run: go };
 }
 
 function goToStep(step) {
@@ -4613,16 +4643,7 @@ function guideAgent() {
       }),
     ),
     h('p', { id: 'agent-note', class: 'hint' }, 'A planned agent is only looked for on your PATH. Nothing of it is run, and nothing is set up for it.'),
-    h(
-      'div',
-      { class: 'detail-actions' },
-      button(
-        'Continue with Claude Code',
-        () => act('settings.update', { agent: 'claude' }, key).then((r) => r.ok && goToStep('signin')),
-        { key: `${key}:continue`, quiet: false, pending: ui.pending.has(key) },
-      ),
-      h('small', {}, 'Saved as the Agent setting, in Settings next to Model and Effort.'),
-    ),
+    h('small', { class: 'block' }, 'Continue saves Claude Code as the Agent setting, in Settings next to Model and Effort.'),
     flashLine(key),
   );
 }
@@ -4809,18 +4830,7 @@ function guideYou() {
       ),
       h('div', {}, button('Send a test', () => act('notify.test', {}, key), { key: 'guide-notify-test' })),
     ),
-    h(
-      'div',
-      { class: 'detail-actions' },
-      button('Save and show my repos', () =>
-        act('settings.update', { operatorName: you.name.trim(), roots: [...you.chosen].map(tilde), notifications: you.notifications }, key).then((r) => {
-          if (r.ok) {
-            void refresh({ source: 'repos' });
-            goToStep(stepAfter('you'));
-          }
-        }), { key: 'guide-save', quiet: false, pending: ui.pending.has(key), disabled: you.chosen.size === 0 }),
-      h('small', {}, 'Saved in Settings, which has the rest.'),
-    ),
+    h('small', { class: 'block' }, 'Continue saves these in Settings, which has the rest.'),
     flashLine(key),
   );
 }
@@ -5053,15 +5063,7 @@ function guideFindings() {
         ),
       ),
     ),
-    h(
-      'div',
-      { class: 'detail-actions' },
-      button('Save the findings choice', () =>
-        act('guide.findings', { choice: ui.guide.findingsChoice }, key).then((r) => {
-          if (r.ok) goToStep(stepAfter('findings'));
-        }), { key: 'guide-findings-save', quiet: false, pending: ui.pending.has(key) }),
-      h('small', {}, 'Saved as the Findings folder setting.'),
-    ),
+    h('small', { class: 'block' }, 'Continue saves your choice as the Findings folder setting.'),
     flashLine(key),
   );
 }
@@ -5145,11 +5147,6 @@ function guideHow() {
       line('busy', 'The orchestrator starts workers, waits for them and reports back. It never edits a repo itself.'),
       line('ok', 'Sessions may start, stop and message workers. Only you change settings, approve guardrails, answer prompts and merge.'),
       languageLineOf(ui.state.settings.values.preferredLanguage),
-    ),
-    h(
-      'div',
-      { class: 'detail-actions' },
-      button('Open the dashboard', () => act('guide.finish', {}, key).then(afterGuide), { key: `${key}:done`, quiet: false }),
     ),
     flashLine(key),
   );

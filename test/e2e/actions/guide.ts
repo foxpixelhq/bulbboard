@@ -35,7 +35,7 @@ export const guideActions = (app: App) => {
       await page.locator('#guide-steps').getByRole('button', { name: new RegExp(label) }).click();
       await expect(page.locator('#guide-body h3')).toHaveText(label);
     },
-    /** Presses a button in the step (Continue with Claude Code, Open the dashboard). */
+    /** Presses a button in the step (Continue, Open the dashboard). */
     pressInStep: (name: string) => page.locator('#guide-body').getByRole('button', { name, exact: true }).click(),
     /** The same on a real server: the status and the body the page sent. */
     async pressInStepAnswered(name: string, action: string) {

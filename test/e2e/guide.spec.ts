@@ -109,7 +109,7 @@ test.describe('the guide’s first steps on the demo', () => {
     await guide.pressKey('Tab');
     await guide.assertFocusOnClaude();
     await guide.pressKey('Tab');
-    await guide.assertFocusOnButton('Continue with Claude Code');
+    await guide.assertFocusOnButton('Continue');
     await guide.pressKey('Shift+Tab');
     await guide.assertFocusOnClaude();
 
@@ -415,36 +415,48 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
     }
   });
 
-  test('a step ends with one primary button that goes on, Back before it: its own (Continue with Claude Code, Save and show my repos, Open the dashboard) or Continue, which is always enabled and goes to the next step', async ({ app }) => {
+  test('every step ends the same way: Back on the left (not on the first step), the filled primary on the right, Continue always enabled and saving what the step asks, Open the dashboard in its place on the last step', async ({ app }) => {
     const guide = guideActions(app);
     const page = app.page;
-    app.demo.useState(unfinished());
+    const asked = unfinished();
+    asked.guide = { ...asked.guide, findings: { dir: '~/.claude/findings', count: 3 } };
+    app.demo.useState(asked);
     await guide.open();
     await guide.openPlanStep('Bulbboard powers', PLAN);
-    // [step, its primary button, the step Continue goes to (null where the button is the step's own)]
-    const rows: Array<[string, string, string | null]> = [
-      ['Choose your agent', 'Continue with Claude Code', null],
-      ['Sign in', 'Continue', 'You and your repos'],
-      ['You and your repos', 'Save and show my repos', null],
-      ['Bulbboard powers', 'Continue', 'The app and start at login'],
-      ['The app and start at login', 'Continue', 'The orchestrator'],
-      ['The orchestrator', 'Continue', 'How it works'],
-      ['How it works', 'Open the dashboard', null],
+    // [step, its primary button, the step it goes to (null on the last), what Continue saves (null where nothing)]
+    const rows: Array<[string, string, string | null, string | null]> = [
+      ['Choose your agent', 'Continue', 'Sign in', 'settings.update'],
+      ['Sign in', 'Continue', 'You and your repos', null],
+      ['You and your repos', 'Continue', 'Findings you have', 'settings.update'],
+      ['Findings you have', 'Continue', 'Bulbboard powers', 'guide.findings'],
+      ['Bulbboard powers', 'Continue', 'The app and start at login', null],
+      ['The app and start at login', 'Continue', 'The orchestrator', null],
+      ['The orchestrator', 'Continue', 'How it works', null],
+      ['How it works', 'Open the dashboard', null, null],
     ];
-    for (const [label, primary, next] of rows) {
+    for (const [label, primary, next, saves] of rows) {
       await guide.openStep(label);
       const body = page.locator('#guide-body');
-      const main = body.getByRole('button', { name: primary, exact: true });
-      await expect(main, `${label}: its primary button`).toHaveClass(/action-button/);
-      await expect(body.locator('.guide-nav'), `${label}: the buttons that go on end the step`).toHaveCount(1);
-      expect(await body.evaluate((el) => (el.lastElementChild as HTMLElement).className), `${label}: nothing after them`).toBe('guide-nav');
-      if (label !== 'Choose your agent') await expect(body.locator('.guide-nav').getByRole('button', { name: 'Back', exact: true }), `${label}: Back`).toBeVisible();
-      if (next === null) continue;
-      // Continue has nothing to save, so nothing keeps it from being pressed; there is no Skip or Next beside it.
+      const nav = body.locator('.guide-nav');
+      await expect(nav, `${label}: one footer`).toHaveCount(1);
+      expect(await body.evaluate((el) => (el.lastElementChild as HTMLElement).className), `${label}: nothing after it`).toBe('guide-nav');
+      // The footer holds Back and the primary, nothing else; the step's body has no filled button that goes on, no Next and no Skip.
+      const names = await nav.getByRole('button').evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()));
+      expect(names, `${label}: the footer`).toEqual(label === 'Choose your agent' ? [primary] : ['Back', primary]);
+      await expect(body.getByRole('button', { name: /^(Skip this step|Next|Save .*|Continue with .*)$/ }), label).toHaveCount(0);
+      const main = nav.getByRole('button', { name: primary, exact: true });
+      await expect(main, `${label}: filled`).toHaveClass(/action-button/);
+      await expect(main, `${label}: filled`).not.toHaveClass(/quiet/);
       await expect(main, `${label}: always enabled`).toBeEnabled();
-      await expect(body.getByRole('button', { name: /^(Skip this step|Next)$/ }), label).toHaveCount(0);
+      // Back on the left edge of the footer, the primary on its right edge, whichever is there.
+      const [navBox, mainBox] = [await nav.boundingBox(), await main.boundingBox()];
+      expect(Math.abs(navBox!.x + navBox!.width - (mainBox!.x + mainBox!.width)), `${label}: the primary on the right`).toBeLessThan(2);
+      if (label !== 'Choose your agent') expect(Math.abs((await nav.getByRole('button', { name: 'Back' }).boundingBox())!.x - navBox!.x), `${label}: Back on the left`).toBeLessThan(2);
+      if (next === null) continue;
+      const before = saves ? (await app.demo.sent(saves)).length : 0;
       await main.click();
       await guide.assertHeading(next);
+      if (saves) expect((await app.demo.sent(saves)).length, `${label}: Continue saves`).toBe(before + 1);
     }
   });
 
@@ -520,13 +532,13 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(adopt).not.toBeChecked();
     await expect(own).toHaveAccessibleDescription('Your 3 files in findings stay where they are.');
     await expect(adopt).toHaveAccessibleDescription('The Inbox shows them, and sessions add new ones there.');
-    await guide.pressInStep('Save the findings choice');
+    await guide.pressInStep('Continue');
     await guide.assertHeading('Bulbboard powers');
     // Not a second sign-in: Bulbboard powers, each one switched on or off; its first line is one short sentence.
     await expect(page.locator('#guide-body .guide-step > p').first()).toHaveText('Switch on what Bulbboard adds to every Claude Code session; switching off takes it back. The board works without any of them.');
     await guide.openStep('Findings you have');
     await adopt.check();
-    await guide.pressInStep('Save the findings choice');
+    await guide.pressInStep('Continue');
     expect((await app.demo.sent('guide.findings')).map((a) => a.body)).toEqual([{ choice: 'own' }, { choice: 'adopt' }]);
 
     // The two lists of powers: every switch names its item and nothing is the same twice; an item is its title, one short
@@ -671,8 +683,8 @@ ownServerTest.describe('the guide on the real server, run again (the harness has
     await guide.openStep('Choose your agent');
     await guide.focusClaude();
     await guide.pressKey('Tab');
-    await guide.assertFocusOnButton('Continue with Claude Code');
-    const chosen = await guide.pressInStepAnswered('Continue with Claude Code', 'settings.update');
+    await guide.assertFocusOnButton('Continue');
+    const chosen = await guide.pressInStepAnswered('Continue', 'settings.update');
     expect([chosen.status, chosen.sent]).toEqual([200, { agent: 'claude' }]);
     expect(settings(), 'settings.json written: the guide is no first start any more').toBeTruthy();
     expect((await stateOf(server)).settings.values.agent, 'in the state').toBe('claude');
@@ -738,7 +750,7 @@ ownServerTest.describe('the first start after bulbboard setup (the documented in
     await guide.assertSteps(STEPS, '2. Sign in');
     await tour.assertOpen(false); // no tour while the guide runs
     await guide.openStep('Choose your agent');
-    await guide.pressInStepAnswered('Continue with Claude Code', 'settings.update');
+    await guide.pressInStepAnswered('Continue', 'settings.update');
     for (const label of ['You and your repos', 'Bulbboard powers', 'The app and start at login', 'The orchestrator', 'How it works']) await guide.openStep(label);
     const done = await guide.pressInStepAnswered('Open the dashboard', 'guide.finish');
     expect(done.status).toBe(200);

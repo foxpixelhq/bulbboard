@@ -465,7 +465,7 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-switch-locked', 'a power’s switch cannot be flipped where a change can be made', "disabled: pending || flip === null,", "disabled: true,"],
     ['plan-switch-state', 'a power’s switch says off whatever is set up', "'aria-checked': on ? 'true' : 'false',", "'aria-checked': 'false',"],
     ['plan-fix-button', 'what fixes an old command has no button of its own', "item.fix && item.canApply\n            ? button(item.fix,", "false\n            ? button(item.fix,"],
-    ['step-continue', 'a step with nothing to save ends with a quiet button, not a primary Continue', "button('Continue', () => goToStep(next), { key: 'guide-next', quiet: false })", "button('Continue', () => goToStep(next), { key: 'guide-next', quiet: true })"],
+    ['step-continue', 'a step ends with a quiet button, not a filled primary', "button(primary.label, primary.run, { key: 'guide-next', quiet: false,", "button(primary.label, primary.run, { key: 'guide-next', quiet: true,"],
     ['plan-announce', 'a change that worked is not announced to a screen reader', "said once on screen and announced once (quietLine).\n          quietLine(key),", "said once on screen and announced once (quietLine).\n          failLine(key),"],
     ['step-from-items', 'a step’s lamp does not come from its items', 'if (fromItems) return fromItems;', 'if (false) return fromItems;'],
     ['plan-usage-words', 'the Plan usage item does not say where plan usage stands', "item.id === 'statusline' && ui.state.setup ? h('small'", "false ? h('small'"],
