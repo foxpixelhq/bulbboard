@@ -80,9 +80,13 @@ describe('mac app: the loading screen', { skip }, () => {
         'let a = CommandLine.arguments\n' +
         'let folder = URL(fileURLWithPath: "/public", isDirectory: true)\n' +
         'if a[1] == "file" {\n' +
-        '  print(packageFile(in: folder, path: a[2]).map { "\\($0.url.path) \\($0.type)" } ?? "nil")\n' +
+        '  for path in a.dropFirst(2) { print(packageFile(in: folder, path: path).map { "\\($0.url.path) \\($0.type)" } ?? "nil") }\n' +
         '} else {\n' +
-        '  print(loadingScreenURL(Screen(rawValue: a[2])!, title: a[3].isEmpty ? nil : a[3], detail: a[4].isEmpty ? nil : a[4])?.absoluteString ?? "nil")\n' +
+        '  var i = 2\n' +
+        '  while i + 2 < a.count {\n' +
+        '    print(loadingScreenURL(Screen(rawValue: a[i])!, title: a[i + 1].isEmpty ? nil : a[i + 1], detail: a[i + 2].isEmpty ? nil : a[i + 2])?.absoluteString ?? "nil")\n' +
+        '    i += 3\n' +
+        '  }\n' +
         '}\n',
     );
     binary = path.join(dir, 'loading');
@@ -106,15 +110,13 @@ describe('mac app: the loading screen', { skip }, () => {
       ['/notes.txt', 'nil'],
       ['/', 'nil'],
     ];
-    for (const [file, answer] of rows) {
-      const { stdout } = await run(binary, ['file', file], { timeout: 10_000 });
-      assert.equal(stdout.trim(), answer, file);
-    }
+    // One run of the program for all of them: a Swift program that links WebKit's neighbours starts slowly under load.
+    const loaded = loadedBy('loading.html');
+    const { stdout } = await run(binary, ['file', ...rows.map(([file]) => file), ...loaded.map((name) => `/${name}`)], { timeout: 120_000 });
+    const lines = stdout.trim().split('\n');
+    rows.forEach(([file, answer], i) => assert.equal(lines[i], answer, file));
     // Every file the loading screen loads is one the app hands out.
-    for (const name of loadedBy('loading.html')) {
-      const { stdout } = await run(binary, ['file', `/${name}`], { timeout: 10_000 });
-      assert.notEqual(stdout.trim(), 'nil', `${name} is handed out`);
-    }
+    loaded.forEach((name, i) => assert.notEqual(lines[rows.length + i], 'nil', `${name} is handed out`));
   });
 
   it('opens the loading screen with its words in the address, which loading.js reads', async () => {
@@ -123,9 +125,11 @@ describe('mac app: the loading screen', { skip }, () => {
       ['offline', 'Bulbboard isn’t running', 'A & B <c> = “d”, 100% ok?'],
       ['error', 'Bulbboard did not start', ''],
     ];
-    for (const [screen, title, detail] of rows) {
-      const { stdout } = await run(binary, ['url', screen, title, detail], { timeout: 10_000 });
-      const url = new URL(stdout.trim());
+    const { stdout } = await run(binary, ['url', ...rows.flat()], { timeout: 120_000 });
+    const lines = stdout.trim().split('\n');
+    assert.equal(lines.length, rows.length);
+    for (const [i, [screen, title, detail]] of rows.entries()) {
+      const url = new URL(lines[i]!);
       assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'bulbboard-app://page/loading.html');
       assert.equal(url.searchParams.get('kind'), screen);
       assert.equal(url.searchParams.get('title'), title || null);
