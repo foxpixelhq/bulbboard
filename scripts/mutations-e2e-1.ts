@@ -262,9 +262,9 @@ export const E2E_BATCH_1: Mutation[] = [
   ]),
   ...forModule('public/app.js', LAMPS, [
     ['mark-icloud', 'folders only in iCloud have no word', "markWord('off', 'not read')", "null"],
-    ['mark-guide-now', 'the guide’s step you are on is drawn quiet', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'ok' : step === current ? 'off' : 'off', 'small'),"],
-    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'warn' : step === current ? 'warn' : 'off', 'small'),"],
-    ['mark-guide-word', 'a guide step is not said to be now, to do or done', "guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),", "guideDone(step) ? 'ok' : step === current ? 'ok' : 'ok')),"],
+    ['mark-guide-now', 'the guide’s step that needs you is drawn quiet', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'needs-you' ? 'off' : setupMark(guideStepState(step)).lamp, 'small'),"],
+    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'done' ? 'warn' : setupMark(guideStepState(step)).lamp, 'small'),"],
+    ['mark-guide-word', 'a guide step is not said to be to do, done or needing you', "markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),", "markWord(setupMark(guideStepState(step)).lamp, 'ok')),"],
     ['mark-tile', 'a Health tile does not say what state it is in', "h('strong', {}, t.title, markWord(t.tone, t.word))", "h('strong', {}, t.title)"],
     ['mark-repo-lamp', 'a repo’s lamp is drawn from the first session, not the most urgent', 'URGENCY[shownActivity(s)] > URGENCY[best]', 'URGENCY[shownActivity(s)] >= URGENCY[best] && false'],
   ]),
@@ -464,7 +464,7 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-unavailable-word', 'the guide’s plan does not say not available yet', "? h('small', { class: 'quiet' }, 'Not available yet')", "? h('small', { class: 'quiet' }, 'Done')"],
     ['plan-set-up', 'the guide offers no Set it up where a change can be made', "? button('Set it up', () => act('setup.apply'", "? button('Apply', () => act('setup.apply'"],
     ['plan-change', 'the guide hides the change it would make', "                h('p', { class: 'change' }, item.detail),", "                null,"],
-    ['plan-done', 'a step that is done is not said to be', "            : h('small', { class: 'quiet' }, 'Done'),", "            : h('small', { class: 'quiet' }, ''),"],
+    ['plan-done', 'an item that is done is not said to be', "h('strong', {}, item.label, markWord(mark.lamp, mark.word)),", "h('strong', {}, item.label),"],
   ]),
   // ---- activity.spec.ts: the line (more rows of its own in mutations-page.ts) ---
   ...forModule('public/app.js', ACTIVITY, [
