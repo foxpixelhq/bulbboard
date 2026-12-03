@@ -271,7 +271,7 @@ async function workflowRuns(run: Exec, endpoint: string): Promise<CiRun[] | null
 }
 
 /**
- * CI's runs (ci.yml) of one commit, from the API; null when gh did not answer at all. Throws on an answer it cannot
+ * CI's runs (ci.yml) of one commit, from the API; null when gh did not answer, or answered for one list only and that one has no run of the tag. Throws on an answer it cannot
  * read. GitHub's filtered run lists (head_sha, event, branch) lag behind the unfiltered one (v1.0.5: 0 runs for
  * minutes after the tag's run had ended), so the answer is the filtered list joined with the newest runs, unfiltered,
  * matched on head_sha here. A run that either list shows counts.
@@ -280,10 +280,12 @@ export async function ciRuns(repo: string, sha: string, run: Exec = exec): Promi
   const base = `repos/${repo}/actions/workflows/ci.yml/runs`;
   const filtered = await workflowRuns(run, `${base}?head_sha=${sha}&per_page=100`);
   const latest = await workflowRuns(run, `${base}?per_page=100`);
-  if (filtered === null && latest === null) return null;
   const mine = (latest ?? []).filter((r) => r.head_sha === sha);
   const seen = new Set(mine.map((r) => r.id).filter((id) => id !== undefined));
-  return [...mine, ...(filtered ?? []).filter((r) => r.id === undefined || !seen.has(r.id))];
+  const joined = [...mine, ...(filtered ?? []).filter((r) => r.id === undefined || !seen.has(r.id))];
+  // A list gh could not read may have held the tag's run: an empty answer is then not "none", ask again.
+  if ((filtered === null || latest === null) && !joined.length) return null;
+  return joined;
 }
 
 export interface WaitOptions {

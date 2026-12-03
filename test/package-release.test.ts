@@ -699,6 +699,13 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
     assert.equal(none.rounds(), 4);
     await assert.rejects(waitForGreenCi(sequence({ latest: running }).options), /in_progress \(push\) after 10 minutes, the longest this job waits/);
     assert.equal(await ciRuns('o/r', 'abc', async () => ({ code: 1, stdout: '', stderr: 'gh: down' })), null);
+    // One list failing and the other empty is not "none" (ask again); a run the other list shows still counts.
+    const oneDown = (failing: 'filtered' | 'latest', runs: CiRun[]): Exec => async (_command, args) =>
+      args[1]!.includes('head_sha=') === (failing === 'filtered') ? { code: 1, stdout: '', stderr: 'gh: 502' } : { code: 0, stdout: JSON.stringify({ workflow_runs: args[1]!.includes('head_sha=') ? runs.filter((r) => r.head_sha === 'abc') : runs }), stderr: '' };
+    for (const failing of ['filtered', 'latest'] as const) {
+      assert.equal(await ciRuns('o/r', 'abc', oneDown(failing, [other])), null, failing);
+      assert.deepEqual(await ciRuns('o/r', 'abc', oneDown(failing, running)), running, failing);
+    }
   });
 });
 
