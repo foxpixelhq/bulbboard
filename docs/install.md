@@ -94,7 +94,8 @@ every change at once (`--dry-run` only shows them; each `--no-…` option below 
 
 `bulbboard serve` (`npm start` in a clone) also runs the server; a first start opens your browser on the
 **setup guide**: your agent, sign-in, your name and repo folders (it counts the repos in
-each), the same changes `bulbboard setup` makes (each with its own button, the exact change shown first,
+each), what to do with findings another tool left in `~/.claude/findings` (start with an empty Inbox, or use
+your existing findings; only when there are some), the same changes `bulbboard setup` makes (each with its own button, the exact change shown first,
 and an undo), the orchestrator's folder trust, and how it works. Settings has "Run the setup guide" to see
 it again.
 

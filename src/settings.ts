@@ -556,7 +556,7 @@ export const SETTINGS = {
     kind: 'path',
     group: 'server',
     label: 'Findings folder',
-    help: 'Where the bulbboard-park-finding skill writes findings and the inbox reads them.',
+    help: 'Where findings are saved and the Inbox reads them: an empty Inbox, or your existing findings.',
     default: DEFAULT_FINDINGS_DIR,
     apply: 'now',
     env: 'FINDINGS_DIR',
