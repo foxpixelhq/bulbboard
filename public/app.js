@@ -4512,7 +4512,7 @@ function renderGuide() {
           'button',
           { type: 'button', 'aria-current': step === current ? 'step' : null, onclick: () => goToStep(step) },
           lamp(setupMark(guideStepState(step)).lamp, 'small'),
-          h('span', {}, `${i + 1}. ${label}`, markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),
+          h('span', {}, `${i + 1}. ${label}`, markWord(setupMark(guideStepState(step)).lamp, setupMark(guideStepState(step)).word)),
         ),
       ),
     ),

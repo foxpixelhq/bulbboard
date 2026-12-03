@@ -264,7 +264,7 @@ export const E2E_BATCH_1: Mutation[] = [
     ['mark-icloud', 'folders only in iCloud have no word', "markWord('off', 'not read')", "null"],
     ['mark-guide-now', 'the guide’s step that needs you is drawn quiet', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'needs-you' ? 'off' : setupMark(guideStepState(step)).lamp, 'small'),"],
     ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'done' ? 'warn' : setupMark(guideStepState(step)).lamp, 'small'),"],
-    ['mark-guide-word', 'a guide step is not said to be to do, done or needing you', "markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),", "markWord(setupMark(guideStepState(step)).lamp, 'ok')),"],
+    ['mark-guide-word', 'a guide step is not said to be to do, done or needing you', "markWord(setupMark(guideStepState(step)).lamp, setupMark(guideStepState(step)).word)),", "markWord(setupMark(guideStepState(step)).lamp, 'ok')),"],
     ['mark-tile', 'a Health tile does not say what state it is in', "h('strong', {}, t.title, markWord(t.tone, t.word))", "h('strong', {}, t.title)"],
     ['mark-repo-lamp', 'a repo’s lamp is drawn from the first session, not the most urgent', 'URGENCY[shownActivity(s)] > URGENCY[best]', 'URGENCY[shownActivity(s)] >= URGENCY[best] && false'],
   ]),

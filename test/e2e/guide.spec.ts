@@ -418,6 +418,9 @@ test.describe('the guide as a whole: no path and no command, one rule for its la
         expect(mono, `${what}: ${label}: text set as code`).toEqual([]);
         // Every row of a list in the step has its lamp, and a word beside a lamp only where the row has a state (How it works has none).
         expect(await page.locator('#guide-body .how .mark-word').count(), `${what}: ${label}: a state word in How it works`).toBe(0);
+        // The rail's rows stay on one line whichever step is open and whatever it says, so no row below jumps (1440 px).
+        const rail = await page.locator('#guide-steps button').evaluateAll((els) => els.map((el) => `${Math.round(el.getBoundingClientRect().height)} ${(el.textContent ?? '').trim()}`));
+        expect(new Set(rail.map((r) => r.split(' ')[0])).size, `${what}: ${label}: rows of the rail of one height:\n${rail.join('\n')}`).toBe(1);
         const placeholders = await page.locator('#guide-body [placeholder]').evaluateAll((els) => els.map((el) => el.getAttribute('placeholder')));
         for (const placeholder of placeholders) expect(placeholder, `${what}: ${label}: a field’s hint`).not.toMatch(PATH_OR_COMMAND);
         expect(await lampProblems(), `${what}: ${label}: lamps`).toEqual([]);

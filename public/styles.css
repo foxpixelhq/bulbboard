@@ -6765,7 +6765,7 @@ details.panel[open] > summary::after {
 
 .guide {
   display: grid;
-  grid-template-columns: 240px minmax(0, 720px);
+  grid-template-columns: 300px minmax(0, 720px);
   align-items: start;
   gap: 32px;
   padding: 4px var(--gutter) 64px;
@@ -6801,7 +6801,7 @@ details.panel[open] > summary::after {
   box-shadow: inset 3px 0 0 var(--gold-mark);
 }
 
-/* The word of a step ("to do", "needs you · now") is one unit: it moves to the next line whole, never one word of it. */
+/* The word of a step ("to do", "needs you") is one unit: it moves to the next line whole, never one word of it. */
 .guide-steps .mark-word {
   white-space: nowrap;
 }
