@@ -184,10 +184,11 @@ function systemdUser(deps: PlatformDeps, systemctl: string): StartAtLogin {
 /** The systemd user unit, or why there is none. */
 function startAtLogin(deps: PlatformDeps): { login: StartAtLogin | null; why: string | null } {
   const systemctl = deps.which('systemctl');
-  if (!systemctl) return { login: null, why: 'Start at login needs systemd, and systemctl was not found.' };
+  // The first sentence says what is missing with no path or command: it is all the setup guide shows.
+  if (!systemctl) return { login: null, why: 'Start at login needs systemd, which is not installed here. No systemctl was found.' };
   // sd_booted(): systemd runs as the init system. WSL without [boot] systemd=true has systemctl, no systemd.
   if (!deps.exists('/run/systemd/system')) {
-    return { login: null, why: 'Start at login needs systemd, which does not run here (under WSL, turn it on with [boot] systemd=true in /etc/wsl.conf).' };
+    return { login: null, why: 'Start at login needs systemd, which does not run here. Under WSL, turn it on with [boot] systemd=true in /etc/wsl.conf.' };
   }
   return { login: systemdUser(deps, systemctl), why: null };
 }

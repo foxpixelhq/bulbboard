@@ -138,10 +138,10 @@ describe('linux: start at login', () => {
   it('is not there without systemd, and says why', () => {
     const noSystemctl = linux({ paths: ['/run/systemd/system'] }).platform;
     assert.equal(noSystemctl.startAtLogin, null);
-    assert.equal(noSystemctl.noStartAtLogin, 'Start at login needs systemd, and systemctl was not found.');
+    assert.equal(noSystemctl.noStartAtLogin, 'Start at login needs systemd, which is not installed here. No systemctl was found.');
     const notBooted = linux({ programs: { systemctl: SYSTEMCTL } }).platform;
     assert.equal(notBooted.startAtLogin, null);
-    assert.match(notBooted.noStartAtLogin ?? '', /^Start at login needs systemd, which does not run here \(under WSL, turn it on with \[boot\] systemd=true in \/etc\/wsl\.conf\)\.$/);
+    assert.equal(notBooted.noStartAtLogin, "Start at login needs systemd, which does not run here. Under WSL, turn it on with [boot] systemd=true in /etc/wsl.conf.");
   });
 
   it('writes this unit: the login shell, the absolute node, restart on failure, the log', () => {
@@ -300,7 +300,7 @@ describe('linux: setup and the settings switch', () => {
   it('without systemd the switch refuses and writes nothing', async () => {
     const machine = linux();
     const answer = await setStartAtLogin(context(machine), true);
-    assert.deepEqual(answer, { ok: false, code: 'invalid', message: 'Start at login needs systemd, and systemctl was not found.' });
+    assert.deepEqual(answer, { ok: false, code: 'invalid', message: 'Start at login needs systemd, which is not installed here. No systemctl was found.' });
     assert.equal(existsSync(path.join(machine.home, '.config', 'systemd')), false);
     assert.equal(existsSync(path.join(machine.home, 'Library')), false);
   });

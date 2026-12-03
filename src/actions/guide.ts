@@ -68,7 +68,8 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
             ? 'The Xcode Command Line Tools are not installed, so the app cannot be built here.'
             : 'Bulbboard runs through npx here, so the app cannot be built.'
           : null;
-      const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : appReason;
+      // The platform's first sentence only: what follows it may name a file or a command (the WSL advice).
+      const unavailable = item.id === 'login' && !platform.startAtLogin ? (/^.*?\.(?=\s|$)/.exec(platform.noStartAtLogin ?? '')?.[0] ?? 'Start at login is not available here.') : appReason;
       const steps = unavailable ? [] : todo;
       return {
         id: item.id,
