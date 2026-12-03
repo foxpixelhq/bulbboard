@@ -22,9 +22,14 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   change", any file path or command, or the footer about the change log; those details are in the docs.
 - No step of the setup guide draws a folder path or a shell command any more: a folder is named by its last part
   (Developer, not its path), and where a command was shown the step says in one short sentence what is missing or
-  what happens. In the guide a check that is fine (Claude Code, git, signed in) is lit gold like a done item.
-- Every step of the guide ends the same way: its own button that saves and goes on, or Continue, which is always
-  enabled. Step 5 and the other steps with nothing to save had only Back and Skip this step.
+  what happens. In the guide a check that is fine (Claude Code, git, signed in) is lit gold like a done item. The
+  guide shows no "Type a path instead" field (Settings has it, one button away when the folder window cannot open),
+  no text set as code and no variable names.
+- Every step of the guide ends the same way: Back on the left (not on the first step) and one filled button on the
+  right, Continue, which is always enabled and saves what the step asks; on the last step it is Open the dashboard.
+  Before, steps ended with Next, Skip this step or a button of their own in different places.
+- The guide's list of steps keeps each step on one line; the step you are on is marked by its bar, not by "now".
+- On a phone, Calls for you shows the whole call and its repo and task, wrapped, instead of cutting them off.
 - On a Homebrew or npm install the `bulbboard` command is no longer a power and setup writes no `~/.local/bin/bulbboard`:
   they put `bulbboard` on your PATH, and a copy in `~/.local/bin` hid it (brew warned that it is shadowed). A clone keeps it.
 
