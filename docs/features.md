@@ -129,7 +129,7 @@ worker, a new task, a review, wake, stop, Keep awake, Restart to update. Ctrl+K 
 
 Short steps on a first start, opening on the first one not done: your agent, sign-in, your name and repo
 folders, what to do with findings another tool left in `~/.claude/findings` (only when there are some:
-adopt them into the Inbox, or keep a folder of Bulbboard's own, which is chosen until you pick), the
+start with an empty Inbox or use your existing findings, the empty Inbox until you pick; your files stay where they are either way), the
 changes `bulbboard setup` makes to Claude Code, the Mac app and start at login (each change with its own
 button, the exact change shown first, and an Undo), the orchestrator, and how it works. Nothing changes
 before you press a button, and it can run again any time. The Mac app item shows only in a browser; in the
