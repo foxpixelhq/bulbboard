@@ -36,6 +36,8 @@ demoTest.describe('the Inbox', () => {
     const state = machine([session('asks-you', { activity: 'waiting' }), session('fresh-start', { activity: 'waiting', fresh: true })]);
     const waiting = (s: SessionView, fresh: boolean) => ({ kind: 'waiting', sessionId: s.sessionId, id: s.id, name: s.name, where: 'storefront', fresh, asked: !fresh });
     const [asks, fresh] = state.repos[0]!.sessions as [SessionView, SessionView];
+    // It has waited five minutes: the row says since when.
+    Object.assign(asks, { context: { ...(asks.context ?? { tokens: 1000 }), at: Date.now() - 5 * 60_000 } });
     // The state also holds a need for the new findings, one for the guardrails to approve and one for a failed MCP server:
     // the findings and the MCP server have their own place (Agent notes, Health), so the Inbox draws no card for them; the guardrail is one quiet line.
     state.needsYou = weigh([waiting(asks, false), waiting(fresh, true), { kind: 'findings', count: 3 }, { kind: 'guardrails', count: 1 }, { kind: 'mcp', name: 'notes', health: 'failed' }] as unknown as Need[]);
@@ -50,8 +52,13 @@ demoTest.describe('the Inbox', () => {
     await inbox.assertCounts('Inbox, 1 needs you', 'Needs you: 1 session waiting for you.');
     // To decide holds the one question that waits; the open findings and the guardrail to approve are in Agent notes, with no count on its link.
     await expect(app.page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Agent notes', exact: true })).toBeVisible();
-    // The one call is in the call slot, not again in the list: a line says so.
-    await inbox.assertToDecide('asks-you', [], 'The one call that waits is shown above, in Calls for you.');
+    // The one call is in the call slot and has its own row too, so the badge is never a number with nothing under it:
+    // who waits, and its panel with the way to answer.
+    await inbox.assertToDecide('asks-you', [asks.sessionId], null);
+    await expect(app.page.locator('#inbox-list .queue-item')).toContainText('asks-you asked you a question');
+    await expect(app.page.locator('#inbox-list .queue-item')).toContainText(/waiting 5 min/);
+    await expect(app.page.locator('#inbox-detail')).toContainText('asks-you asked you a question');
+    await expect(app.page.locator('#inbox-detail').getByRole('button', { name: 'Answer in its terminal' })).toBeVisible();
     // The session that waits for its first task is no notice either, nor are the findings and the failed MCP server: only the
     // guardrail that waits for the tap is told of, as one quiet line under For your information (informational: no count, no warn lamp).
     const tap = app.page.getByRole('region', { name: 'For your information', exact: true }).locator('#notices-list .need');
@@ -82,14 +89,14 @@ demoTest.describe('the Inbox', () => {
     // The one that waits for its first task is quiet and says idle: it does not call.
     await assertNowLamps(app, ['1 calling (waiting for you)', '1 quiet · 1 idle']);
 
-    // Two calls: the slot holds the oldest, the list only the other, and the badge counts both.
+    // Two calls: the slot holds the oldest, the list has both as rows, and the badge counts both.
     const two = machine([session('asks-you', { activity: 'waiting' }), session('asks-too', { activity: 'waiting' })]);
     const [oldest, other] = two.repos[0]!.sessions as [SessionView, SessionView];
     two.needsYou = weigh([waiting(oldest, false), waiting(other, false)] as unknown as Need[]);
     app.demo.useState(two);
     await inbox.reopen();
     await inbox.assertRailLink('Inbox, 2 need you');
-    await inbox.assertToDecide('asks-you', [other.sessionId], null);
+    await inbox.assertToDecide('asks-you', [oldest.sessionId, other.sessionId], null);
   });
 
   demoTest('tells of a finished review only when it rejects something, quietly under For your information, and keeps every review in the archive of Agent notes, reached from the details of its task', async ({ app }) => {
@@ -209,14 +216,16 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     const inbox = inboxActions(app);
     const asks = { kind: 'waiting', sessionId: 'aaaa1111-0000-4000-8000-000000000000', id: 'aaaa1111', name: 'terminals-fix', where: 'bulbboard', fresh: false, asked: true } as const;
     const holds = { kind: 'waiting', sessionId: 'bbbb2222-0000-4000-8000-000000000000', id: 'bbbb2222', name: 'payments-idempotency', where: 'payments-api', fresh: false, asked: false } as const;
-    // The oldest call is in the call slot; the Inbox lists the others, and answers them.
+    // The oldest call is in the call slot and the first row of the Inbox; the others follow, each answered in the panel beside the list.
     const oldest = { kind: 'waiting', sessionId: 'cccc3333-0000-4000-8000-000000000000', id: 'cccc3333', name: 'storefront-checkout', where: 'storefront', fresh: false, asked: false } as const;
     app.demo.useState(onlyTheOrchestrator({}, [oldest, holds, asks]));
     await inbox.open();
+    await inbox.selectQueue('payments-idempotency');
     await inbox.assertQueueDetail(/payments-idempotency is waiting for you/, { reply: false, terminal: false }); // text typed into a dialog would answer it
 
     app.demo.useState(onlyTheOrchestrator({}, [oldest, asks, holds]));
     await inbox.reopen();
+    await inbox.selectQueue('terminals-fix');
     await inbox.assertQueueDetail(/terminals-fix asked you a question/, { reply: true, terminal: true }); // it can still be answered in its terminal
     await inbox.pressReply();
     expect(await sentActions(app), 'an empty answer is not sent').toEqual([]);
@@ -227,6 +236,7 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     // A question the orchestrator passed on (ask-person) is shown with the call, in the detail too.
     app.demo.useState(onlyTheOrchestrator({}, [oldest, { ...asks, question: 'Push the tokens branch?' }, holds]));
     await inbox.reopen();
+    await inbox.selectQueue('terminals-fix');
     await inbox.assertQueueDetail(/terminals-fix asked you a question/, { reply: true, terminal: true });
     await expect(app.page.locator('article.detail', { hasText: 'terminals-fix' })).toContainText('The orchestrator asks: Push the tokens branch?');
   });
@@ -245,6 +255,7 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     app.demo.useState(onlyTheOrchestrator({}, [older, stuck]));
     await inbox.reopen();
     await inbox.assertQueueLine('mobile-app-mcp is stuck on a startup dialog');
+    await inbox.selectQueue('mobile-app-mcp');
     await inbox.assertQueueDetail(/mobile-app-mcp is stuck on a startup dialog/, { reply: false, terminal: true }); // only a person answers that screen
     await inbox.assertQueueDetail(/Claude Code says: open this session to continue setup\. Answer it in its terminal here, or run claude attach a4b8c2d6 in one\./, { reply: false, terminal: true });
   });

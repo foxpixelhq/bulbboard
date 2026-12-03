@@ -80,6 +80,8 @@ export const inboxActions = (app: App) => {
       if (expected.terminal) await expect(detail.getByRole('button', { name: 'Answer in its terminal', exact: true })).toBeVisible();
     },
     /** The list line of a call in the queue: its title (a line is a button named by its title and the line under it). */
+    /** Opens the call whose row holds `title` in the panel beside the list (the first is open at the start). */
+    selectQueue: (title: string) => page.locator('#inbox-list .queue-item', { hasText: title }).click(),
     assertQueueLine: (title: string) => expect(page.locator('#inbox-list .queue-item', { hasText: title })).toHaveCount(1),
     /** The call in the Now strip: its title, its meta line (the first one a call has) and the button to its terminal. */
     async assertNowCall(title: string, meta: string) {

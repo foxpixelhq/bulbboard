@@ -90,6 +90,46 @@ test.describe('Health text', () => {
   });
 });
 
+// Claude Code: one line first, then only what needs the person, and the whole checkup behind Details.
+test.describe('Health › Claude Code', () => {
+  test('says it works with the version first, even on a Claude Code newer than the recorded --help; a changed surface is a line with what to do; the full checkup is behind Details', async ({ app }) => {
+    const health = healthActions(app);
+    const panel = app.page.locator('#claude');
+    const withChecks = (checks: unknown[]) => {
+      const state = finishedGuide();
+      state.checkup = { ...state.checkup!, version: '2.1.335', checks: checks as NonNullable<typeof state.checkup>['checks'] };
+      return state;
+    };
+    const unknown = { surface: 'Flags: --bg, --resume', ok: null, detail: 'Claude Code 2.1.335 is newer than 2.1.332, the version whose claude --help was recorded, so these were not compared.' };
+    app.demo.useState(withChecks([{ surface: 'claude --version', ok: true, detail: '2.1.335' }, unknown]));
+    await health.open();
+    await expect(panel.locator('ul.mcp-list > li')).toHaveCount(1);
+    await expect(panel.locator('ul.mcp-list > li').first()).toContainText('Works with Claude Code 2.1.335');
+    await expect(panel, 'no question mark wall').not.toContainText('?');
+    const details = panel.locator('details.claude-details');
+    await expect(details, 'the full list is behind Details').not.toHaveAttribute('open', '');
+    await expect(details.locator('li')).toHaveCount(2);
+    await expect(details.locator('li').first()).toBeHidden();
+    await details.locator('summary').click();
+    await expect(details.locator('li').nth(1)).toContainText('not checked Flags: --bg, --resume');
+    await expect(details.locator('[data-key="isolation-hint"]'), 'the review-isolation hint, labelled for those who run a clone').toContainText(/^If you run a clone: After a Claude Code update, also run `npm run check:review-isolation` yourself/);
+    await health.assertEveryTextShort(HEALTH_LIMIT);
+    // Check again: a check that worked is announced (role=status, WCAG 4.1.3) without a second line on screen.
+    await app.demo.reply('checkup.run', { ok: true, body: { ok: true, message: 'Claude Code 2.1.335: every surface Bulbboard reads is as expected.', details: ['ok  claude --version: 2.1.335'] } });
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel.locator('[role="status"]')).toHaveText('Claude Code 2.1.335: every surface Bulbboard reads is as expected.');
+    await expect(panel.locator('[role="status"]')).toHaveClass(/visually-hidden/);
+
+    // A surface that changed: its own line, with what to do, beside the first line saying how many.
+    app.demo.useState(withChecks([{ surface: 'Job files (~/.claude/jobs/<id>/state.json)', ok: false, detail: 'Long detail.', short: 'Job files changed: tempo is missing.' }, unknown]));
+    await health.reopen();
+    await expect(panel.locator('ul.mcp-list > li').first()).toContainText('Claude Code 2.1.335: 1 surface changed.');
+    await expect(panel.locator('ul.mcp-list > li').nth(1)).toContainText('Job files changed: tempo is missing.');
+    await expect(panel.locator('ul.mcp-list > li').nth(1).getByRole('link', { name: 'What to do' })).toHaveAttribute('href', /health\.md#changed-surface$/);
+    await health.assertEveryTextShort(HEALTH_LIMIT);
+  });
+});
+
 // Setup: every step done is one line, the steps behind Show all (the board's button); a step left to do shows the steps as rows.
 test.describe('Setup', () => {
   test('is one line when every step is done, with the steps behind Show all; a step left to do is a row, as before', async ({ app }) => {
@@ -131,7 +171,7 @@ test.describe('Folder trust', () => {
     app.demo.useState(state);
     await health.open();
     const panel = app.page.locator('#trust-panel');
-    await expect(panel.locator('li')).toHaveCount(bad.length);
+    await expect(panel.locator('ul.mcp-list > li')).toHaveCount(bad.length);
     await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(0);
     await expect(panel).toContainText(`${bad.length} of ${folders.length} folders not trusted.`);
     await expect(panel).toContainText(`${good} trusted.`);
@@ -145,7 +185,7 @@ test.describe('Folder trust', () => {
     await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(0);
 
     // The confirmation's link is in the page's link colour (--accent-ink), not the browser's blue.
-    await panel.locator('li').first().getByRole('button', { name: 'Trust', exact: true }).click();
+    await panel.locator('ul.mcp-list > li').first().getByRole('button', { name: 'Trust', exact: true }).click();
     const colours = await app.page.evaluate(() => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--accent-ink)';

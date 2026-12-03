@@ -28,7 +28,9 @@ What to do:
 Bulbboard reads Claude Code's output and files ([claude-dependencies.md](claude-dependencies.md)). The checkup runs
 after the first sessions are read and on Check again in the Claude Code panel. A failed check means Claude Code
 changed something Bulbboard reads: look for a Bulbboard update, and hold the mouse over the item for the check's own
-words.
+words. The panel says "Works with Claude Code <version>" first and lists only the checks that failed; Details holds
+every check. A check that could not be told (a Claude Code newer than the `claude --help` Bulbboard recorded, no
+usage reading yet) is "not checked" there, not a problem.
 
 ## Protected folders
 

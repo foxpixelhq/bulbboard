@@ -292,9 +292,9 @@ const guarded = base.extend<{ guard: Guarded; scratch: (prefix: string) => strin
 const query = (q: Record<string, string>) => new URLSearchParams({ lang: 'en-US', ...q }).toString();
 
 /** The demo's answers, recorded (DemoHandle): `answer` of public/demo.js, wrapped. */
-const recorder = (delays: Record<string, number>) => `import * as demo from './demo-answers.js';
+const recorder = (delays: Record<string, number>, answers: Record<string, unknown>) => `import * as demo from './demo-answers.js';
 export const sent = [];
-export const replies = {};
+export const replies = ${JSON.stringify(answers)};
 export const failures = {};
 export const failing = new Set();
 export const tweaks = [];
@@ -325,17 +325,19 @@ const notOnTheDemo = (): never => {
 };
 
 /** The page on the demo build. poll=manual unless the test asks: the demo does not ask again by itself. */
-export const demoTest = guarded.extend<{ app: App; demoState: DemoState | null; demoDelays: Record<string, number> }>({
+export const demoTest = guarded.extend<{ app: App; demoState: DemoState | null; demoDelays: Record<string, number>; demoReplies: Record<string, { ok: boolean; body: Record<string, unknown> }> }>({
   /** The state the page draws from: the build's own (null), or this one (`test.use({ demoState })` for a describe). */
   demoState: [null, { option: true }],
   /** How long the demo takes to answer an API path (`{ '/api/state': 2000 }`): a slow network, from the first load on. */
   demoDelays: [{}, { option: true }],
-  app: async ({ page, demo, guard, demoState, demoDelays }, use) => {
+  /** What an action answers from the first load on (`{ 'setup.plan': { ok: true, body: { items } } }`), where `app.demo.reply` comes too late: the page is up already. */
+  demoReplies: [{}, { option: true }],
+  app: async ({ page, demo, guard, demoState, demoDelays, demoReplies }, use) => {
     guard.allow(demo.origin);
     let state = demoState;
     // Page routes come before the guard's: only the demo's state and its answers are swapped, the rest is the build.
     await page.route(`${demo.origin}/demo-state.json`, (route) => (state ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(state) }) : route.fallback()));
-    await page.route(`${demo.origin}/demo.js`, (route) => route.fulfill({ contentType: 'text/javascript', body: recorder(demoDelays) }));
+    await page.route(`${demo.origin}/demo.js`, (route) => route.fulfill({ contentType: 'text/javascript', body: recorder(demoDelays, demoReplies) }));
     await page.route(`${demo.origin}/demo-answers.js`, (route) => route.fulfill({ contentType: 'text/javascript', body: readFileSync(path.join(demo.dir, 'demo.js'), 'utf8') }));
     // The module the page itself loads (app.js: import('./demo.js')): the same address, so the same instance.
     const module = '/demo.js';

@@ -8,14 +8,14 @@ import { refuse, respond } from './respond.ts';
 import { personWords } from './decisions.ts';
 import { wslLines } from '../wsl.ts';
 import { modsLines } from '../mods.ts';
+import { ISOLATION_ADVICE } from '../checkup.ts';
 
 /**
  * The last line of the checkup's output: the checkup only reads flags and output formats, it does not
  * prove a review session still sees no CLAUDE.md. That proof is a live check the person runs on
  * purpose (scripts/check-review-isolation.ts, docs/review.md); the checkup never starts it.
  */
-export const ISOLATION_HINT =
-  'HINT  After a Claude Code update, also run `npm run check:review-isolation` yourself: it starts one small review on haiku and proves it sees no CLAUDE.md, AGENTS.md or memory. It needs CLAUDE_CODE_OAUTH_TOKEN and uses a little plan usage, so the checkup does not run it.';
+export const ISOLATION_HINT = `HINT  ${ISOLATION_ADVICE}`;
 
 export function healthActions(ctx: ActionContext): Record<string, Action> {
   const { control, folderAccess, sessions, pollers, home, nameOf } = ctx;

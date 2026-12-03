@@ -401,7 +401,7 @@ demoTest.describe('the Bulbboard app group on the demo', () => {
   });
 
   demoTest('opens a waiting session, the orchestrator, Restart to update and Calls for you when the app asks, from the window or once from the address', async ({ app }) => {
-    const actions = async () => (await app.demo.sent()).filter((s) => s.action !== 'sessions.read').map((s) => [s.action, s.body]);
+    const actions = async () => (await app.demo.sent()).filter((s) => s.action !== 'sessions.read' && s.action !== 'setup.plan').map((s) => [s.action, s.body]);
     app.demo.useState(demoState(Date.now()));
     await installAppBridge(app);
     await openPage(app, 'repos');

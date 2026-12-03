@@ -8,7 +8,7 @@ import { MAX_ACTIVE, MAX_PINNED, RECENT_KEPT, WAITING_KEPT } from './decisions.t
 import path from 'node:path';
 import type { AgentMatrixResult } from './agentMatrix.ts';
 import { AGENTS } from './agentChoice.ts';
-import type { CheckupReport } from './checkup.ts';
+import { type CheckupReport, ISOLATION_ADVICE } from './checkup.ts';
 import { demoAgentMatrix } from './demoAgents.ts';
 import { type Finding, type FindingsResult, isLocalFinding } from './findings.ts';
 import { keepsAwake } from './keepAwake.ts';
@@ -497,6 +497,7 @@ export function demoMachine(now: number): DemoMachine {
     agent: 'claude',
     version: '2.1.331',
     checkedAt: now - 40 * MIN,
+    isolation: ISOLATION_ADVICE,
     checks: [
       { surface: 'claude --version', ok: true, detail: '2.1.331' },
       { surface: 'Flags: --bg, --resume, --name, --model, --effort', ok: true, detail: 'All listed in claude --help.' },

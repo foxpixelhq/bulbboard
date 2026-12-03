@@ -19,12 +19,11 @@ const STATES: Array<{ name: string; view: View; make: () => Fixture; looks: (pag
       const notices = page.getByRole('region', { name: 'For your information', exact: true });
       await expect(notices.locator('.need[data-kind="review-rejected"]')).toHaveAttribute('data-tone', 'info');
       await expect(notices.locator('.lamp[data-activity="warn"]')).toHaveCount(0);
-      // To decide has no "Now" group, finding, guardrail or review, and not again the one call the call slot holds: a quiet line says so.
+      // To decide has no "Now" group, finding, guardrail or review: the one call that waits is its one row, as the badge counts it.
       await expect(page.locator('#inbox-list h4')).toHaveCount(0);
-      await expect(page.locator('#inbox-list .queue-item')).toHaveCount(0);
-      await expect(page.locator('#inbox-list p.quiet')).toHaveText('The one call that waits is shown above, in Calls for you.');
-      // No details panel beside the line: it would say that nothing needs you while a session waits.
-      await expect(page.locator('#inbox-detail')).toBeHidden();
+      await expect(page.locator('#inbox-list .queue-item')).toHaveCount(1);
+      await expect(page.locator('#inbox-list p.quiet')).toHaveCount(0);
+      await expect(page.locator('#inbox-detail')).toBeVisible();
     },
   },
   {

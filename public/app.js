@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItemState, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -133,6 +133,8 @@ const ui = {
   confirmStopAll: false,
   /** Clear finished older than a week waits for its confirmation. */
   confirmClearTasks: false,
+  /** Health › Claude Code's Details toggle, kept open across redraws. */
+  claudeDetails: false,
   /** Tasks: the repo whose tasks show (its path), 'none' for the ones in no repo, or 'all'; remembered in this browser. */
   taskRepo: readRepoChoice(TASK_REPO_KEY),
   /** The Roadmap: the same for its ideas, remembered apart from Tasks'. */
@@ -217,7 +219,7 @@ const ui = {
   tourStarted: false,
   /** The guide's open step; null until it opens, when it starts on the first step not done (firstGuideStep). */
   guideStep: null,
-  guide: { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
+  guide: { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
   theme: readTheme(),
   view: routeView(),
   /**
@@ -688,6 +690,17 @@ function flashNode(result) {
     h('p', {}, result.message ?? (result.ok ? 'Done.' : 'That did not work.')),
     result.details?.length ? h('ul', {}, result.details.map((d) => h('li', {}, d))) : null,
   );
+}
+
+/**
+ * The result under `key` for a change whose success the page shows by itself (a lamp turning done, a line that was
+ * there before): a failure is a line of its own, a success only a visually hidden status line, so a screen reader still
+ * hears it (WCAG 4.1.3) and nothing is said twice on screen.
+ */
+function quietLine(key) {
+  const result = ui.flash.get(key);
+  if (!result) return null;
+  return result.ok === false ? flashNode(result) : h('div', { class: 'visually-hidden', role: 'status' }, result.message ?? 'Done.');
 }
 
 /** The result under `key` only when it failed; when it worked, the page shows it by itself. */
@@ -3651,11 +3664,13 @@ function renderUsage() {
   const { limits, setup } = ui.state;
   const el = $('usage');
   if (limits.readAt === null) {
+    // The same state as the guide's item, step 5 and Health (usageState): set up and waiting is not a step left.
+    const usage = setup ? usageState(setup, limits) : null;
     fill(
       el,
-      setup && setup.statusLine !== 'bulbboard'
-        ? button('Plan usage: set up', () => showView('health', $('setup-panel')), { key: 'usage-setup' })
-        : h('small', {}, 'Plan usage: no reading yet'),
+      usage && usage.state !== 'done'
+        ? button(usage.state === 'needs-you' ? 'Plan usage: needs you' : 'Plan usage: set up', () => showView('health', $('setup-panel')), { key: 'usage-setup' })
+        : h('small', { title: usage?.text }, usage ? 'Plan usage: waiting for the first reading' : 'Plan usage: no reading yet'),
     );
     return;
   }
@@ -4398,7 +4413,7 @@ function guideSteps() {
 /** Where the guide opens: the first step not done yet, else the last one (How it works, with Open the dashboard). */
 function firstGuideStep() {
   const steps = guideSteps();
-  return (steps.find(([step]) => !guideDone(step)) ?? steps[steps.length - 1])[0];
+  return (steps.find(([step]) => guideStepState(step) !== 'done') ?? steps[steps.length - 1])[0];
 }
 
 /** The step after `step`, as this guide shows them. */
@@ -4422,7 +4437,7 @@ function guideDone(step) {
       // Answered (or nothing to answer): the server asks no more.
       return !s.guide.findings;
     case 'connect':
-      return Boolean(s.setup && s.setup.statusLine === 'bulbboard' && s.setup.guardrails === 'yes' && ((s.setup.skill && s.setup.claudeMd) || parkFindingOff(s.setup)));
+      return Boolean(s.setup && usageState(s.setup, s.limits).state === 'done' && s.setup.guardrails === 'yes' && ((s.setup.skill && s.setup.claudeMd) || parkFindingOff(s.setup)));
     case 'start':
       // Bulbboard starts without a terminal: in the Mac app, from the app built (state.macApp), or at login; where
       // there is neither an app nor a login item to set up, there is nothing to do.
@@ -4432,6 +4447,27 @@ function guideDone(step) {
     default:
       return s.guide.status === 'finished';
   }
+}
+
+/**
+ * What a step's lamp says: set up (done), to do, or needs you. Where the step has a change list (Connect to Claude Code, The
+ * app and start at login) and it is read, the lamp comes from the items' lamps (stepFromItems), so the two never disagree;
+ * before that, from what the setup report says (guideDone, and plan usage that needs you). Sign in without Claude Code or a
+ * login is to do, not rose: on a new Mac it is the normal next step.
+ */
+function guideStepState(step) {
+  const s = ui.state;
+  const items = (ui.guide.plan ?? []).filter((item) => item.step === step);
+  const fromItems = stepFromItems(items.map((item) => itemState(item)));
+  if (fromItems) return fromItems;
+  if (guideDone(step)) return 'done';
+  if (step === 'connect' && s.setup && usageState(s.setup, s.limits).state === 'needs-you') return 'needs-you';
+  return 'todo';
+}
+
+/** An item of a change list: done, to do, needs you or not available (setupItemState decides, and plan usage with it). */
+function itemState(item) {
+  return setupItemState(item, ui.state.setup, ui.state.limits);
 }
 
 /** One call for the guide; its answer lands in ui.guide and redraws the guide. */
@@ -4449,7 +4485,9 @@ async function guideFetch(name, body, store) {
 function renderGuide() {
   const s = ui.state;
   const steps = guideSteps();
-  const left = steps.filter(([step]) => SETUP_STEPS.has(step) && !guideDone(step)).length;
+  // The chip counts what the guide's lamps say (guideStepState), from the same items: the list is read at the start, below.
+  ensurePlan();
+  const left = steps.filter(([step]) => SETUP_STEPS.has(step) && guideStepState(step) !== 'done').length;
   const chip = $('setup-chip');
   chip.hidden = left === 0 || ui.view === 'setup';
   chip.textContent = `Setup · ${left} left`;
@@ -4467,8 +4505,8 @@ function renderGuide() {
         h(
           'button',
           { type: 'button', 'aria-current': step === current ? 'step' : null, onclick: () => goToStep(step) },
-          lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),
-          h('span', {}, `${i + 1}. ${label}`, markWord(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),
+          lamp(setupMark(guideStepState(step)).lamp, 'small'),
+          h('span', {}, `${i + 1}. ${label}`, markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),
         ),
       ),
     ),
@@ -4479,7 +4517,7 @@ function renderGuide() {
     'div',
     { class: 'guide-nav' },
     at > 0 ? button('Back', () => goToStep(steps[at - 1][0]), { key: 'guide-back' }) : null,
-    next ? button(guideDone(current) ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: !guideDone(current) }) : null,
+    next ? button(guideStepState(current) === 'done' ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: guideStepState(current) !== 'done' }) : null,
   );
   const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, findings: guideFindings, connect: guideConnect, start: guideStart, orchestrator: guideOrchestrator, how: guideHow }[current]();
   fill($('guide-body'), body, nav);
@@ -4487,7 +4525,7 @@ function renderGuide() {
 
 function goToStep(step) {
   // A change list is read again each time its step opens: a terminal's setup may have changed it meanwhile.
-  if (step === 'connect' || step === 'start') ui.guide.plan = null;
+  if (step === 'connect' || step === 'start') ui.guide.planFor = null;
   ui.guideStep = step;
   renderGuide();
   $('guide-body').querySelector('h3')?.focus?.();
@@ -4593,7 +4631,7 @@ const ACCESS_KINDS = [
  * shows that step's fields; once all of them are done it shows one line and a link to the setting's place in Settings.
  */
 function guideSetupDone() {
-  return guideSteps().every(([step]) => !SETUP_STEPS.has(step) || guideDone(step));
+  return guideSteps().every(([step]) => !SETUP_STEPS.has(step) || guideStepState(step) === 'done');
 }
 
 function guideInSettings(text, section) {
@@ -4849,14 +4887,40 @@ async function chooseFolder() {
   }
 }
 
-/** The setup items (setup.plan), read once per opening of the guide; `inApp` leaves the Mac app's own item out. */
+/**
+ * The setup items (setup.plan), read at the start of the page and again when a step opens or the setup report changed, so
+ * the Setup chip, the guide's step lamps and its items all count from the same list. \`inApp\` leaves the Mac app's own item out.
+ * The list read before stays until the new one comes, so a lamp does not flicker.
+ */
 function setupPlan() {
-  if (ui.guide.plan === null && !inTouch()) defer(SECTION.guide);
-  else if (ui.guide.plan === null) {
-    ui.guide.plan = [];
-    void guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
-  }
   return ui.guide.plan ?? [];
+}
+
+/** What the plan was read for: the setup report it saw. */
+const planKey = () => JSON.stringify(ui.state.setup ?? null);
+
+/** Reads the plan when none was read for this setup report yet; out of touch with the server, after the next good poll. */
+function ensurePlan() {
+  if (!ui.state?.setup || ui.guide.planFor === planKey() || ui.guide.planLoading) return;
+  if (!inTouch()) {
+    defer(SECTION.guide);
+    return;
+  }
+  void loadPlan();
+}
+
+/** One read of the plan; its answer lands in ui.guide and redraws the guide and the chip. */
+async function loadPlan() {
+  const key = planKey();
+  ui.guide.planLoading = true;
+  try {
+    await guideFetch('setup.plan', { inApp: inMacApp() }, (data) => {
+      ui.guide.plan = data.items ?? ui.guide.plan ?? [];
+      ui.guide.planFor = key;
+    });
+  } finally {
+    ui.guide.planLoading = false;
+  }
 }
 
 /**
@@ -4864,25 +4928,31 @@ function setupPlan() {
  * (with what Undo takes back). Every button names its item, so a screen reader tells them apart.
  */
 function setupItemList(title, items) {
-  const reload = () => guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
+  const reload = () => loadPlan();
   return h(
     'ul',
     { class: 'setup-items', 'aria-label': title },
     items.map((item) => {
       const key = `guide:item:${item.id}`;
       const pending = ui.pending.has(key);
+      const mark = setupMark(itemState(item));
       return h(
         'li',
         { dataset: { item: item.id } },
-        lamp(item.canApply || item.unavailable ? 'off' : 'ok', 'small'),
+        lamp(mark.lamp, 'small'),
         h(
           'div',
           {},
-          h('strong', {}, item.label, markWord(item.canApply || item.unavailable ? 'off' : 'ok', item.unavailable ? 'not available' : item.canApply ? 'to do' : 'done')),
+          h('strong', {}, item.label, markWord(mark.lamp, mark.word)),
           h('small', { class: 'block' }, item.why),
+          // Plan usage says where it stands in the words of the sidebar and Health (usageState), not only done or to do.
+          item.id === 'statusline' && ui.state.setup ? h('small', { class: 'block', dataset: { key: `${key}:usage` } }, usageState(ui.state.setup, ui.state.limits).text) : null,
           // Where the platform has no such step, its own reason stands in for the change.
           item.unavailable
             ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
+            : mark.word === 'needs you'
+            ? // Only you can finish it: what to do is the text, not a change behind a toggle.
+              h('small', { class: 'block', dataset: { key: `${key}:needs-you` } }, item.detail)
             : h(
                 'details',
                 {},
@@ -4890,7 +4960,8 @@ function setupItemList(title, items) {
                 h('p', { class: 'change' }, item.detail),
                 item.canUndo && item.undoDetail ? h('p', { class: 'change' }, h('strong', {}, 'Undo: '), item.undoDetail) : null,
               ),
-          flashLine(key),
+          // A change that worked is the lamp's word turning done, said once on screen and announced once (quietLine).
+          quietLine(key),
         ),
         h(
           'div',
@@ -4899,7 +4970,7 @@ function setupItemList(title, items) {
             ? h('small', { class: 'quiet' }, 'Not available yet')
             : item.canApply
             ? button('Set it up', () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `Set it up: ${item.label}` })
-            : h('small', { class: 'quiet' }, 'Done'),
+            : null,
           item.canUndo ? button('Undo', () => act('setup.undo', { id: item.id }, key).then(reload), { key: `${key}:undo`, pending, name: `Undo: ${item.label}` }) : null,
         ),
       );
@@ -6597,22 +6668,22 @@ const activeGuardrail = (l) => (l.approved || Boolean(l.autoActive)) && l.retire
 const reviewToRead = (r) => r.seenAt === null && (r.status === 'done' || r.status === 'failed' || r.status === 'stopped');
 
 /**
- * The Inbox's queue: only the questions that wait for you, each in one place. The call slot on top holds the oldest, this
- * list the others; when the slot holds the only one, a line says so. Findings, guardrails and reviews are for the agents:
+ * The Inbox's queue: only the questions that wait for you, every one a row (who waits, since when, and its Answer in the
+ * panel beside it), the oldest also in the call slot on top, so the badge is never a number with nothing under it. Findings, guardrails and reviews are for the agents:
  * they are in Agent notes (a global guardrail that waits for your tap is one quiet notice under For your information, not a
- * row here). The badge still counts every session that waits.
+ * row here). The badge counts every session that waits: one row each.
  */
 function inboxGroups() {
-  const waiting = (n) => ({
+  const waiting = (n, since) => ({
     key: `waiting:${n.sessionId}`,
     kind: 'waiting',
     lamp: n.fresh ? 'idle' : 'waiting',
     title: n.fresh ? `${n.name} is ready for its first task` : canReply(n) ? `${n.name} asked you a question` : n.needs ? `${n.name} is stuck on a startup dialog` : `${n.name} is waiting for you`,
     // The task the wait holds up, as Now says it.
-    meta: n.task ? `${n.where} · Task ${n.task.id}: ${n.task.title}` : n.where,
+    meta: [n.task ? `${n.where} · Task ${n.task.id}: ${n.task.title}` : n.where, since ? waitedFor(since) : null].filter(Boolean).join(' · '),
     need: n,
   });
-  return [{ label: '', items: nowCalls().slice(1).map((c) => waiting(c.need)), line: waitingForYou().length === 1 ? 'The one call that waits is shown above, in Calls for you.' : null }];
+  return [{ label: '', items: nowCalls().map((c) => waiting(c.need, c.since)), line: null }];
 }
 
 /** The repos the page knows, as the filter and the notes name them. */
@@ -7542,10 +7613,11 @@ function renderUsageDetail() {
   const { limits, setup } = ui.state;
   const el = $('usage-detail');
   if (limits.readAt === null) {
+    const usage = setup ? usageState(setup, limits) : null;
     fill(
       el,
-      h('p', {}, setup && setup.statusLine !== 'bulbboard' ? 'No readings: Bulbboard’s status line is not set up.' : 'No reading yet. One arrives after a session replies.'),
-      setup && setup.statusLine !== 'bulbboard' ? button('See Health', () => showView('health', $('setup-panel')), { key: 'usage-health' }) : null,
+      h('p', {}, usage ? (usage.state === 'done' ? usage.text : `No readings: ${usage.state === 'needs-you' ? 'your own status line does not feed Bulbboard' : 'Bulbboard’s status line is not set up'}.`) : 'No reading yet.'),
+      usage && usage.state !== 'done' ? button('See Health', () => showView('health', $('setup-panel')), { key: 'usage-health' }) : null,
     );
     return;
   }
@@ -7831,21 +7903,43 @@ function renderClaude() {
     fill($('claude'), h('p', { class: 'quiet', dataset: { healthText: '' } }, 'Checking once the first sessions are read.'));
     return;
   }
-  const changed = report.checks.some((c) => c.ok === false);
+  const needs = claudeNeeds(report);
   fill(
     $('claude'),
     h(
       'ul',
       { class: 'mcp-list', 'aria-labelledby': 'claude-title' },
+      // First one line a person understands, then only what needs them, each with what to do.
       h(
         'li',
-        { dataset: { health: changed ? 'failed' : 'connected' } },
-        lamp(healthLamp(changed ? 'bad' : 'ok'), 'small'),
-        h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, `${agentProduct(report.agent)} ${report.version ?? ''}`.trim()), h('span', { dataset: { healthText: '' } }, claudeLine(report)))),
+        { dataset: { health: needs.length ? 'failed' : 'connected' } },
+        lamp(healthLamp(needs.length ? 'bad' : 'ok'), 'small'),
+        h('div', {}, h('div', { class: 'mcp-line' }, h('strong', { dataset: { healthText: '' } }, claudeLine(report, agentProduct(report.agent))))),
+      ),
+      needs.map((n) =>
+        h(
+          'li',
+          { dataset: { health: 'failed' } },
+          lamp(healthLamp('bad'), 'small'),
+          h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, n.surface), h('span', { dataset: { healthText: '' } }, n.text), healthLink(n.docs))),
+        ),
       ),
     ),
     button(pending ? 'Checking…' : 'Check again', () => act('checkup.run', {}, key), { key: 'checkup-run', pending }),
-    flashLine(key),
+    quietLine(key),
+    // Every check Bulbboard ran, for whoever wants it: the checks that could not be told say "not checked", not "?".
+    h(
+      'details',
+      { class: 'claude-details', dataset: { healthExempt: '' }, open: ui.claudeDetails === true, ontoggle: (e) => (ui.claudeDetails = e.target.open) },
+      h('summary', { class: 'quiet' }, 'Details'),
+      h(
+        'ul',
+        { class: 'check-list' },
+        claudeChecks(report).map((c) => h('li', { dataset: { check: c.state } }, h('strong', {}, c.word), ' ', `${c.surface}: ${c.detail}`)),
+      ),
+      // Not part of the checkup: for whoever runs a clone of Bulbboard.
+      report.isolation ? h('p', { class: 'isolation-hint', dataset: { key: 'isolation-hint' } }, h('strong', {}, 'If you run a clone:'), ' ', report.isolation) : null,
+    ),
   );
 }
 
@@ -8367,7 +8461,7 @@ function helpLinks() {
         onclick: () =>
           closeSettings(() => {
             ui.guideStep = null;
-            ui.guide = { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
+            ui.guide = { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
             showView('setup');
           }),
       },

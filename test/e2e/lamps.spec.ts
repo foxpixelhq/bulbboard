@@ -29,7 +29,7 @@ test.describe('the three looks on every surface', () => {
     await assertMark(app, '#view-health', /^mobile-app .*Not trusted/, 'warn', /Not trusted|needs you/i, 'a folder Claude Code does not trust');
     await assertMark(app, '#view-health', /^Orchestrator .*Trusted/, 'ok', /Trusted/, 'a trusted folder');
     await assertMark(app, '#view-health', /^Awake while sessions work/, 'ok', /Awake/, 'keep awake on Health');
-    await assertMark(app, '#view-health', /^Claude Code [\d.]+ Every surface Bulbboard reads is as expected/, 'ok', /as expected/, 'Claude Code, every surface found as expected');
+    await assertMark(app, '#view-health', /^Works with Claude Code [\d.]+/, 'ok', /Works with/, 'Claude Code, nothing it reads changed');
     await assertMark(app, '#view-health', /^Start at login done/, 'ok', /done/, 'a setup item that is done');
 
     // Two sessions call: the oldest is in the call slot, the other is listed in the Inbox, with its lamp.
@@ -68,16 +68,19 @@ test.describe('the three looks on every surface', () => {
     await assertMark(app, '#view-team', /^Billing export calling/, 'waiting', /calling/, 'a session that calls');
     await assertMark(app, '#view-team', /^Onboarding flow idle/, 'idle', /idle/, 'an idle one');
 
-    // The setup guide: the step you are on calls, the done ones and the ones to come are quiet, each with its word.
-    // Signed out: Sign in is not done, and the step you open is the one you are on.
+    // The setup guide: done is lit gold, to do is unlit and what needs you calls, each with its word.
+    // Signed out: Sign in is to do (the normal next step on a new Mac, not broken), and the step you open is the one you are on.
+    // A status line of your own that gives no reading: Connect to Claude Code needs you.
     const state = demoState(Date.now());
     state.setup!.auth = { ...state.setup!.auth, loggedIn: false } as NonNullable<typeof state.setup>['auth'];
+    state.setup!.statusLine = 'other';
+    state.limits.readAt = null;
     app.demo.useState(state);
     await app.page.goto('about:blank');
     await app.page.goto(app.url('setup'));
     await app.page.locator('#guide-steps .lamp').first().waitFor();
     await app.page.locator('#guide-steps button').nth(1).click();
-    await assertGuideSteps(app, ['ok', 'warn', 'ok', 'ok', 'ok', 'ok', 'ok']); // the step you are on is the one that is not done: Sign in
+    await assertGuideSteps(app, ['busy', 'off', 'busy', 'warn', 'busy', 'busy', 'busy']); // Sign in is to do and the step you are on; Connect to Claude Code needs you
     await assertThreeLooks(app, '#guide-steps');
   });
 

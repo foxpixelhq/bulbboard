@@ -48,7 +48,17 @@ export interface CheckupReport {
    * warning, not a failed check: a mod is the user's choice, not something a Claude Code update changed.
    */
   mods?: ModsNote | null;
+  /** For whoever runs a clone: the live review-isolation check the checkup does not run (ISOLATION_ADVICE). Shown under Details. */
+  isolation?: string;
 }
+
+/**
+ * The checkup only reads flags and output formats, it does not prove a review session still sees no CLAUDE.md. That
+ * proof is a live check the person runs on purpose (scripts/check-review-isolation.ts, docs/review.md); the checkup
+ * never starts it.
+ */
+export const ISOLATION_ADVICE =
+  'After a Claude Code update, also run `npm run check:review-isolation` yourself: it starts one small review on haiku and proves it sees no CLAUDE.md, AGENTS.md or memory. It needs CLAUDE_CODE_OAUTH_TOKEN and uses a little plan usage, so the checkup does not run it.';
 
 export interface CheckupInputs {
   /** The agent chosen in Settings; only claude for now, which is also what is left out. */
@@ -247,7 +257,9 @@ export async function runCheckup({ agent = DEFAULT_AGENT, run, timeoutMs, limits
           detail:
             v === null
               ? 'claude gave no version, so the recorded claude --help could not be matched.'
-              : `Claude Code ${v} is outside ${MIN_CLAUDE_VERSION} to ${HELP_RECORDED_VERSION}, the versions whose claude --help was recorded. The checkup does not run --help (without a terminal it can start a model turn): compare claude --help in a terminal.`,
+              : compareVersions(v, HELP_RECORDED_VERSION) > 0
+                ? `Claude Code ${v} is newer than ${HELP_RECORDED_VERSION}, the version whose claude --help was recorded, so these were not compared. Nothing is known to have changed; the other checks cover what Bulbboard reads. To compare, run claude --help in a terminal (the checkup does not: without a terminal it can start a model turn).`
+                : `Claude Code ${v} is older than ${MIN_CLAUDE_VERSION}, the oldest version whose claude --help was recorded, so these were not compared. To compare, run claude --help in a terminal (the checkup does not: without a terminal it can start a model turn).`,
         };
   checks.push({ surface: 'Flags: --bg, --resume, --name, --model, --effort', ...fromHelp('All') });
   checks.push({ surface: `Commands: ${COMMANDS.join(', ')}`, ...fromHelp('All') });
@@ -353,5 +365,5 @@ export async function runCheckup({ agent = DEFAULT_AGENT, run, timeoutMs, limits
   const folders = roots
     ? (await readFolderRisks(roots.dirs, roots.home, (command, args) => run(command, args, { timeoutMs }))).filter((r) => folderKind(r) !== 'plain')
     : [];
-  return { agent, version: v, checkedAt: Date.now(), checks, folders, wsl: wsl ?? null, mods: mods ? await readMods(mods) : null };
+  return { agent, version: v, checkedAt: Date.now(), checks, folders, wsl: wsl ?? null, mods: mods ? await readMods(mods) : null, isolation: ISOLATION_ADVICE };
 }

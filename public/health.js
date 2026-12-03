@@ -96,6 +96,69 @@ export function claudeSetupText(setup) {
 }
 
 /**
+ * Whether plan usage is set up, in one place: the guide's item and step 5, the Setup chip, the sidebar's Plan usage and
+ * Health's Setup list all read this. `done` is Bulbboard's status line (with or without a first reading yet) or a
+ * status line of the person's own whose readings arrive; `needs-you` is their own status line that does not feed it;
+ * `todo` is no status line.
+ * @param {{ statusLine: 'bulbboard' | 'other' | 'none' }} setup
+ * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
+ * @returns {{ state: 'done' | 'todo' | 'needs-you', text: string }}
+ */
+export function usageState(setup, limits) {
+  const read = limits.readAt !== null;
+  if (setup.statusLine === 'bulbboard') {
+    return { state: 'done', text: read ? 'Read from the status line.' : 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.' };
+  }
+  if (setup.statusLine === 'other') {
+    return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };
+  }
+  const pauses = (limits.pauseAt?.fiveHour ?? 0) > 0 || (limits.pauseAt?.sevenDay ?? 0) > 0;
+  return { state: 'todo', text: `No status line, so usage is unknown${pauses ? ' and nothing pauses' : ''}.` };
+}
+
+/**
+ * The state of one item of a guide step's change list: the one place that decides it. The server says whether the
+ * change can be made (canApply) or not here (unavailable); the rest is what is set up now. Plan usage is not "nothing left
+ * to write": a status line of your own that does not feed it needs you, and one that cannot be written (settings.json
+ * unreadable, a run from npx) needs you too, while readings that arrive make it done (usageState).
+ * @param {{ id: string, canApply: boolean, unavailable: string | null }} item
+ * @param {{ statusLine: 'bulbboard' | 'other' | 'none' } | null | undefined} setup
+ * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
+ * @returns {'done' | 'todo' | 'needs-you' | 'unavailable'}
+ */
+export function setupItemState(item, setup, limits) {
+  if (item.unavailable) return 'unavailable';
+  if (item.canApply) return 'todo';
+  if (item.id !== 'statusline' || !setup) return 'done';
+  const { state } = usageState(setup, limits);
+  return state === 'todo' ? 'needs-you' : state;
+}
+
+/**
+ * A step's state from its items', so the step's lamp and its items' lamps never disagree: what needs you first, then
+ * what is to do, else done. An item that is not available here counts for nothing; null when there is no item left to go by.
+ * @param {Array<'done' | 'todo' | 'needs-you' | 'unavailable'>} states
+ * @returns {'done' | 'todo' | 'needs-you' | null}
+ */
+export function stepFromItems(states) {
+  const counted = states.filter((s) => s !== 'unavailable');
+  if (counted.length === 0) return null;
+  return counted.includes('needs-you') ? 'needs-you' : counted.includes('todo') ? 'todo' : 'done';
+}
+
+/**
+ * The lamp and the word of a setup state, the board's lamp language: lit gold is set up or works, unlit is not set up
+ * yet, rose is broken or needs you; the word says the same for a screen reader and for colour-blind eyes.
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state
+ * @returns {{ lamp: import('./dom.js').LampState, word: string }}
+ */
+export function setupMark(state) {
+  if (state === 'done') return { lamp: 'busy', word: 'done' };
+  if (state === 'needs-you') return { lamp: 'warn', word: 'needs you' };
+  return { lamp: 'off', word: state === 'unavailable' ? 'not available' : 'to do' };
+}
+
+/**
  * What setup has and has not done, one sentence each; also counted on the Health tab.
  * @param {*} state
  * @param {(agent: string) => string} product the agent's program as the page names it
@@ -106,16 +169,7 @@ export function setupItems(state, product) {
   const command = setup.setupCommand ?? 'bulbboard setup';
   return [
     { ok: setup.claudeVersion !== null, label: product(setup.agent), text: claudeSetupText(setup) },
-    {
-      ok: setup.statusLine === 'bulbboard',
-      label: 'Plan usage',
-      text:
-        setup.statusLine === 'bulbboard'
-          ? 'Read from the status line.'
-          : setup.statusLine === 'other'
-            ? 'Your own status line does not feed it.'
-            : `No status line, so usage is unknown${limits.pauseAt.fiveHour > 0 || limits.pauseAt.sevenDay > 0 ? ' and nothing pauses' : ''}.`,
-    },
+    (({ state, text }) => ({ ok: state === 'done', label: 'Plan usage', text }))(usageState(setup, limits)),
     skillsItem(setup.skills, command),
     parkFindingOff(setup)
       ? { ok: true, label: 'Findings', text: 'The bulbboard-park-finding skill is turned off.' }
@@ -144,12 +198,38 @@ export const trustErrorText = (file, tilde) => `Cannot read ${tilde(file)}.`;
 export const trustAsk = (names) => (names.length === 1 ? `Trust ${names[0]} so Claude Code runs its hooks and MCP servers?` : `Trust these ${names.length} folders so Claude Code runs their hooks and MCP servers?`);
 
 /**
- * The line under Claude Code's version: whether every surface Bulbboard reads is as expected.
- * @param {{ checks: Array<{ ok: boolean | null }> }} report
+ * The first line of Health › Claude Code, the one a person understands: it works with this version, or how many
+ * surfaces changed. A check that could not be told (null: a version newer than the recorded --help, no reading yet) is
+ * no problem and is not counted; the full list is behind Details (claudeChecks).
+ * @param {{ version: string | null, checks: Array<{ ok: boolean | null }> }} report
+ * @param {string} [product] the agent's name
  */
-export function claudeLine(report) {
+export function claudeLine(report, product = 'Claude Code') {
   const changed = report.checks.filter((c) => c.ok === false).length;
-  return changed ? `${changed} ${changed === 1 ? 'surface' : 'surfaces'} changed.` : 'Every surface Bulbboard reads is as expected.';
+  const name = `${product}${report.version ? ` ${report.version}` : ''}`;
+  return changed ? `${name}: ${changed} ${changed === 1 ? 'surface' : 'surfaces'} changed.` : `Works with ${name}`;
+}
+
+/**
+ * What needs the person under the first line, each with what to do: the checks that failed, in one short sentence
+ * with the heading of docs/health.md that says what to do.
+ * @param {{ checks: Array<{ ok: boolean | null, surface: string, detail?: string, short?: string, docs?: string }> }} report
+ * @returns {Array<{ surface: string, text: string, docs: string, detail?: string }>}
+ */
+export function claudeNeeds(report) {
+  return report.checks
+    .filter((c) => c.ok === false)
+    .map((c) => ({ surface: c.surface, text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface', detail: c.detail }));
+}
+
+/**
+ * The full checkup, for Details: every check with a plain word (a check that could not be told is "not checked", not a
+ * question mark).
+ * @param {{ checks: Array<{ ok: boolean | null, surface: string, detail: string }> }} report
+ * @returns {Array<{ state: 'ok' | 'bad' | 'quiet', word: string, surface: string, detail: string }>}
+ */
+export function claudeChecks(report) {
+  return report.checks.map((c) => ({ state: c.ok === false ? 'bad' : c.ok ? 'ok' : 'quiet', word: c.ok === false ? 'changed' : c.ok ? 'ok' : 'not checked', surface: c.surface, detail: c.detail }));
 }
 
 /**
@@ -197,8 +277,8 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
       tiles.push({ tone: server.health === 'failed' ? 'bad' : 'warn', title: server.name.replace(/^claude\.ai /, ''), text: MCP_HINT[server.health] ?? '' });
     }
   }
-  for (const check of state.checkup?.checks.filter((/** @type {{ ok: boolean | null }} */ c) => c.ok === false) ?? []) {
-    tiles.push({ tone: 'bad', title: check.surface, text: check.short ?? 'Claude Code changed something Bulbboard reads.', docs: check.docs ?? 'changed-surface', tip: check.detail });
+  for (const need of state.checkup ? claudeNeeds(state.checkup) : []) {
+    tiles.push({ tone: 'bad', title: need.surface, text: need.text, docs: need.docs, tip: need.detail });
   }
   for (const item of setup.filter((i) => !i.ok && !i.unavailable)) tiles.push({ tone: 'warn', title: item.label, text: item.text, docs: 'setup' });
   for (const [name, source] of Object.entries(state.sources)) {

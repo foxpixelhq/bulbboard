@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItemState, setupItems, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -86,6 +86,85 @@ describe('why Claude Code does not start, on the page', () => {
     for (const [code, shown] of [[127, /^This terminal ended with exit code 127\. If it ended at once, Health and the server log/], [0, /^This terminal ended\. Close the tab/], [null, /^This terminal ended\. Close the tab/]] as const) {
       assert.match(terminalEnded(code), shown, String(code));
     }
+  });
+});
+
+describe('Health › Claude Code says one line first, then only what needs you', () => {
+  it('works with the version, or how many surfaces changed; a check that could not be told is no problem and never a "?"', () => {
+    const ok = { surface: 'a', ok: true, detail: 'fine' };
+    const unknown = { surface: 'Flags', ok: null, detail: 'Claude Code 2.1.999 is newer than 2.1.332.' };
+    const bad = { surface: 'Job files', ok: false, detail: 'long', short: 'Job files changed.', docs: 'changed-surface' };
+    const rows: Array<[Array<unknown>, RegExp, string[]]> = [
+      [[ok, unknown], /^Works with Claude Code 2\.1\.999$/, []],
+      [[ok, bad, { ...bad, surface: 'Transcripts', short: undefined, docs: undefined }], /^Claude Code 2\.1\.999: 2 surfaces changed\.$/, ['Job files changed.', 'Claude Code changed something Bulbboard reads.']],
+    ];
+    for (const [checks, line, needs] of rows) {
+      const report: Any = { agent: 'claude', version: '2.1.999', checks };
+      assert.match(claudeLine(report), line);
+      assert.deepEqual((claudeNeeds(report) as Any[]).map((n) => n.text), needs);
+      // The tiles of Health say the same, from the same function: no second filter or fallback text to drift.
+      const state: Any = { ...demoState(NOW), mcp: [], checkup: report };
+      const tiles = (healthTiles(state, { tilde, setup: [], untrusted: [] }) as Any[]).filter((t) => (claudeNeeds(report) as Any[]).some((n) => n.surface === t.title));
+      assert.deepEqual(tiles.map((t) => [t.text, t.docs]), (claudeNeeds(report) as Any[]).map((n) => [n.text, n.docs]));
+      const words = (claudeChecks(report) as Any[]).map((c) => c.word);
+      assert.equal(words.length, checks.length, 'the details list every check');
+      assert.ok(words.every((w: string) => ['ok', 'changed', 'not checked'].includes(w)), words.join());
+    }
+    assert.equal((claudeChecks({ checks: [unknown] } as Any) as Any[])[0].word, 'not checked');
+  });
+});
+
+describe('Plan usage says one true thing', () => {
+  it('is set up, waiting, kept by your own status line or not set up, from the status line and whether a reading came: one state for the guide, the Setup chip, the sidebar and Health', () => {
+    const rows: Array<[string, number | null, string, RegExp, boolean]> = [
+      ['bulbboard', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
+      ['bulbboard', NOW, 'done', /^Read from the status line\.$/, true],
+      ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
+      ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
+      ['none', null, 'todo', /^No status line, so usage is unknown/, false],
+    ];
+    for (const [statusLine, readAt, state, text, ok] of rows) {
+      const s: Any = demoState(NOW);
+      s.setup = { ...s.setup, statusLine };
+      s.limits = { ...s.limits, readAt };
+      const got = usageState(s.setup, s.limits);
+      assert.equal(got.state, state, `${statusLine}, reading ${readAt}`);
+      assert.match(got.text, text, `${statusLine}, reading ${readAt}`);
+      // Health's Setup list says the same sentence and the same truth.
+      const health = (setupItems(s, product) as Any[]).find((i) => i.label === 'Plan usage');
+      assert.deepEqual([health.ok, health.text], [ok, got.text], `Health, ${statusLine}, reading ${readAt}`);
+    }
+  });
+});
+
+describe('the states of the guide’s items and steps have one owner', () => {
+  it('an item is to do when it can be made, not available where it cannot, and done otherwise; plan usage by what is set up and read, a status line that cannot be written needs you', () => {
+    const item = (id: string, canApply: boolean, unavailable: string | null = null) => ({ id, canApply, unavailable });
+    const rows: Array<[string, Any, string | null, number | null, string]> = [
+      ['a change that can be made', item('guardrails', true), null, null, 'todo'],
+      ['not available here', item('login', false, 'Not on this system.'), null, null, 'unavailable'],
+      ['nothing left to make', item('cli', false), null, null, 'done'],
+      ['plan usage to set up', item('statusline', true), 'none', null, 'todo'],
+      ['plan usage: your own status line, kept, no reading', item('statusline', false), 'other', null, 'needs-you'],
+      ['plan usage: your own status line, readings arrive', item('statusline', false), 'other', NOW, 'done'],
+      ['plan usage: Bulbboard’s, no reading yet', item('statusline', false), 'bulbboard', null, 'done'],
+      ['plan usage: nothing to write and no status line (settings.json unreadable, a run from npx)', item('statusline', false), 'none', null, 'needs-you'],
+    ];
+    for (const [what, it, statusLine, readAt, state] of rows) {
+      assert.equal(setupItemState(it, statusLine ? { statusLine } : null, { readAt }), state, what);
+    }
+  });
+
+  it('a step is what its items say, so its lamp and theirs never differ: needs you first, then to do, else done; none left to go by is no answer', () => {
+    const rows: Array<[string[], string | null]> = [
+      [['done', 'done'], 'done'],
+      [['done', 'todo', 'needs-you'], 'needs-you'],
+      [['done', 'todo'], 'todo'],
+      [['done', 'unavailable'], 'done'],
+      [['unavailable'], null],
+      [[], null],
+    ];
+    for (const [states, step] of rows) assert.equal(stepFromItems(states as Any), step, states.join());
   });
 });
 

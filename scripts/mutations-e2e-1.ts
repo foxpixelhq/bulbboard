@@ -262,9 +262,9 @@ export const E2E_BATCH_1: Mutation[] = [
   ]),
   ...forModule('public/app.js', LAMPS, [
     ['mark-icloud', 'folders only in iCloud have no word', "markWord('off', 'not read')", "null"],
-    ['mark-guide-now', 'the guide’s step you are on is drawn quiet', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'ok' : step === current ? 'off' : 'off', 'small'),"],
-    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),", "lamp(guideDone(step) ? 'warn' : step === current ? 'warn' : 'off', 'small'),"],
-    ['mark-guide-word', 'a guide step is not said to be now, to do or done', "guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),", "guideDone(step) ? 'ok' : step === current ? 'ok' : 'ok')),"],
+    ['mark-guide-now', 'the guide’s step that needs you is drawn quiet', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'needs-you' ? 'off' : setupMark(guideStepState(step)).lamp, 'small'),"],
+    ['mark-guide-done', 'a guide step that is done is drawn calling', "lamp(setupMark(guideStepState(step)).lamp, 'small'),", "lamp(guideStepState(step) === 'done' ? 'warn' : setupMark(guideStepState(step)).lamp, 'small'),"],
+    ['mark-guide-word', 'a guide step is not said to be to do, done or needing you', "markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),", "markWord(setupMark(guideStepState(step)).lamp, 'ok')),"],
     ['mark-tile', 'a Health tile does not say what state it is in', "h('strong', {}, t.title, markWord(t.tone, t.word))", "h('strong', {}, t.title)"],
     ['mark-repo-lamp', 'a repo’s lamp is drawn from the first session, not the most urgent', 'URGENCY[shownActivity(s)] > URGENCY[best]', 'URGENCY[shownActivity(s)] >= URGENCY[best] && false'],
   ]),
@@ -463,8 +463,16 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-unavailable-reason', 'the guide’s plan does not give the platform’s reason', "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)", "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, 'Not available')"],
     ['plan-unavailable-word', 'the guide’s plan does not say not available yet', "? h('small', { class: 'quiet' }, 'Not available yet')", "? h('small', { class: 'quiet' }, 'Done')"],
     ['plan-set-up', 'the guide offers no Set it up where a change can be made', "? button('Set it up', () => act('setup.apply'", "? button('Apply', () => act('setup.apply'"],
+    ['plan-announce', 'a change that worked is not announced to a screen reader', "said once on screen and announced once (quietLine).\n          quietLine(key),", "said once on screen and announced once (quietLine).\n          failLine(key),"],
+    ['step-from-items', 'a step’s lamp does not come from its items', 'if (fromItems) return fromItems;', 'if (false) return fromItems;'],
+    ['plan-usage-words', 'the Plan usage item does not say where plan usage stands', "item.id === 'statusline' && ui.state.setup ? h('small'", "false ? h('small'"],
+    ['chip-own-count', 'the Setup chip counts from the report, not from the items the guide’s lamps use', "SETUP_STEPS.has(step) && guideStepState(step) !== 'done').length;", 'SETUP_STEPS.has(step) && !guideDone(step)).length;'],
+    ['plan-at-start', 'the items are read only when the guide opens, so the chip cannot count them', '  void loadPlan();\n}', '  void 0;\n}'],
     ['plan-change', 'the guide hides the change it would make', "                h('p', { class: 'change' }, item.detail),", "                null,"],
-    ['plan-done', 'a step that is done is not said to be', "            : h('small', { class: 'quiet' }, 'Done'),", "            : h('small', { class: 'quiet' }, ''),"],
+    ['plan-done', 'an item that is done is not said to be', "h('strong', {}, item.label, markWord(mark.lamp, mark.word)),", "h('strong', {}, item.label),"],
+  ]),
+  ...forModule('public/styles.css', GUIDE, [
+    ['step-word-wraps', 'the word of a guide step can wrap, one word of it left behind', '.guide-steps .mark-word {\n  white-space: nowrap;', '.guide-steps .mark-word {\n  white-space: normal;'],
   ]),
   // ---- activity.spec.ts: the line (more rows of its own in mutations-page.ts) ---
   ...forModule('public/app.js', ACTIVITY, [
