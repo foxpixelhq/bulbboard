@@ -96,6 +96,39 @@ export function claudeSetupText(setup) {
 }
 
 /**
+ * Whether plan usage is set up, in one place: the guide's item and step 5, the Setup chip, the sidebar's Plan usage and
+ * Health's Setup list all read this. `done` is Bulbboard's status line (with or without a first reading yet) or a
+ * status line of the person's own whose readings arrive; `needs-you` is their own status line that does not feed it;
+ * `todo` is no status line.
+ * @param {{ statusLine: 'bulbboard' | 'other' | 'none' }} setup
+ * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
+ * @returns {{ state: 'done' | 'todo' | 'needs-you', text: string }}
+ */
+export function usageState(setup, limits) {
+  const read = limits.readAt !== null;
+  if (setup.statusLine === 'bulbboard') {
+    return { state: 'done', text: read ? 'Read from the status line.' : 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.' };
+  }
+  if (setup.statusLine === 'other') {
+    return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };
+  }
+  const pauses = (limits.pauseAt?.fiveHour ?? 0) > 0 || (limits.pauseAt?.sevenDay ?? 0) > 0;
+  return { state: 'todo', text: `No status line, so usage is unknown${pauses ? ' and nothing pauses' : ''}.` };
+}
+
+/**
+ * The lamp and the word of a setup state, the board's lamp language: lit gold is set up or works, unlit is not set up
+ * yet, rose is broken or needs you; the word says the same for a screen reader and for colour-blind eyes.
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state
+ * @returns {{ lamp: import('./dom.js').LampState, word: string }}
+ */
+export function setupMark(state) {
+  if (state === 'done') return { lamp: 'busy', word: 'done' };
+  if (state === 'needs-you') return { lamp: 'warn', word: 'needs you' };
+  return { lamp: 'off', word: state === 'unavailable' ? 'not available' : 'to do' };
+}
+
+/**
  * What setup has and has not done, one sentence each; also counted on the Health tab.
  * @param {*} state
  * @param {(agent: string) => string} product the agent's program as the page names it
@@ -106,16 +139,7 @@ export function setupItems(state, product) {
   const command = setup.setupCommand ?? 'bulbboard setup';
   return [
     { ok: setup.claudeVersion !== null, label: product(setup.agent), text: claudeSetupText(setup) },
-    {
-      ok: setup.statusLine === 'bulbboard',
-      label: 'Plan usage',
-      text:
-        setup.statusLine === 'bulbboard'
-          ? 'Read from the status line.'
-          : setup.statusLine === 'other'
-            ? 'Your own status line does not feed it.'
-            : `No status line, so usage is unknown${limits.pauseAt.fiveHour > 0 || limits.pauseAt.sevenDay > 0 ? ' and nothing pauses' : ''}.`,
-    },
+    (({ state, text }) => ({ ok: state === 'done', label: 'Plan usage', text }))(usageState(setup, limits)),
     skillsItem(setup.skills, command),
     parkFindingOff(setup)
       ? { ok: true, label: 'Findings', text: 'The bulbboard-park-finding skill is turned off.' }

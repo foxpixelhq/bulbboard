@@ -55,7 +55,10 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
       const appReason = item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply) ? (todo.find((s) => s.id === 'app')?.detail ?? null) : null;
       const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : appReason;
       const steps = unavailable ? [] : todo;
+      // One state per item, for the lamp and its word: set up (done), to do, or only the person can finish it (needs-you).
+      const state = unavailable ? 'unavailable' : steps.some((s) => s.apply) ? 'todo' : steps.some((s) => s.needsYou) ? 'needs-you' : 'done';
       return {
+        state,
         id: item.id,
         step: item.step,
         label: item.label,

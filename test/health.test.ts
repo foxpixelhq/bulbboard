@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -85,6 +85,29 @@ describe('why Claude Code does not start, on the page', () => {
     }
     for (const [code, shown] of [[127, /^This terminal ended with exit code 127\. If it ended at once, Health and the server log/], [0, /^This terminal ended\. Close the tab/], [null, /^This terminal ended\. Close the tab/]] as const) {
       assert.match(terminalEnded(code), shown, String(code));
+    }
+  });
+});
+
+describe('Plan usage says one true thing', () => {
+  it('is set up, waiting, kept by your own status line or not set up, from the status line and whether a reading came: one state for the guide, the Setup chip, the sidebar and Health', () => {
+    const rows: Array<[string, number | null, string, RegExp, boolean]> = [
+      ['bulbboard', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
+      ['bulbboard', NOW, 'done', /^Read from the status line\.$/, true],
+      ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
+      ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
+      ['none', null, 'todo', /^No status line, so usage is unknown/, false],
+    ];
+    for (const [statusLine, readAt, state, text, ok] of rows) {
+      const s: Any = demoState(NOW);
+      s.setup = { ...s.setup, statusLine };
+      s.limits = { ...s.limits, readAt };
+      const got = usageState(s.setup, s.limits);
+      assert.equal(got.state, state, `${statusLine}, reading ${readAt}`);
+      assert.match(got.text, text, `${statusLine}, reading ${readAt}`);
+      // Health's Setup list says the same sentence and the same truth.
+      const health = (setupItems(s, product) as Any[]).find((i) => i.label === 'Plan usage');
+      assert.deepEqual([health.ok, health.text], [ok, got.text], `Health, ${statusLine}, reading ${readAt}`);
     }
   });
 });

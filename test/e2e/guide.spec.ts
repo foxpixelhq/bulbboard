@@ -245,6 +245,40 @@ function asTheMacApp(page: import('@playwright/test').Page) {
   });
 }
 
+test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('the guide’s item and step, the Setup chip and the sidebar say the same: your own status line needs you, Bulbboard’s waits for its first reading (set up, not a step left), and a done item says done once', async ({ app }) => {
+    const guide = guideActions(app);
+    const page = app.page;
+    const item = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: false });
+    const lamps = () => page.locator('#guide-steps li').evaluateAll((els) => els.map((el) => `${(el.textContent ?? '').trim()}|${el.querySelector('.lamp')?.getAttribute('data-activity')}`));
+    const rows: Array<[string, (s: DemoState) => void, string, string, string | null, RegExp]> = [
+      // [what, state, the item's state from the server, sidebar, chip, the step's lamp]
+      ['your own status line, no reading', (s) => { s.setup!.statusLine = 'other'; s.limits.readAt = null; }, 'needs-you', 'Plan usage: needs you', 'Setup · 1 left', /^4\. Connect to Claude Code needs you( · now)?\|warn$/],
+      ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, 'done', 'Plan usage: waiting for the first reading', null, /^4\. Connect to Claude Code done( · now)?\|busy$/],
+    ];
+    for (const [what, change, state, sidebar, chip, stepLamp] of rows) {
+      const demo = withSetup((s) => (s.statusLine = 'bulbboard'));
+      change(demo);
+      app.demo.useState(demo);
+      if (page.url() !== 'about:blank') await page.reload();
+      await openPage(app, 'repos');
+      await expect(page.locator('#usage'), what).toContainText(sidebar);
+      if (chip) await expect(page.locator('#setup-chip'), what).toHaveText(chip);
+      else await expect(page.locator('#setup-chip'), what).toBeHidden();
+      await openPage(app, 'setup');
+      await guide.openPlanStep('Connect to Claude Code', [{ ...item, state }]);
+      expect((await lamps()).find((l) => l.includes('Connect to Claude Code')), `${what}: step 4`).toMatch(stepLamp);
+      const row = page.locator('#guide-body .setup-items li[data-item="statusline"]');
+      await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', state === 'done' ? 'busy' : 'warn');
+      await expect(row.locator('strong .mark-word'), what).toHaveText(state === 'done' ? 'done' : 'needs you');
+      // Said once: no second "Done" in the row, and no leftover "Done." line.
+      await expect(row, what).not.toContainText(/Done/);
+    }
+  });
+});
+
 test.describe('the guide’s new steps and Add folder on the demo', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 

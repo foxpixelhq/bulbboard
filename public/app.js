@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, parkFindingOff, setupItems as healthSetupItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItems as healthSetupItems, setupMark, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -3651,11 +3651,13 @@ function renderUsage() {
   const { limits, setup } = ui.state;
   const el = $('usage');
   if (limits.readAt === null) {
+    // The same state as the guide's item, step 5 and Health (usageState): set up and waiting is not a step left.
+    const usage = setup ? usageState(setup, limits) : null;
     fill(
       el,
-      setup && setup.statusLine !== 'bulbboard'
-        ? button('Plan usage: set up', () => showView('health', $('setup-panel')), { key: 'usage-setup' })
-        : h('small', {}, 'Plan usage: no reading yet'),
+      usage && usage.state !== 'done'
+        ? button(usage.state === 'needs-you' ? 'Plan usage: needs you' : 'Plan usage: set up', () => showView('health', $('setup-panel')), { key: 'usage-setup' })
+        : h('small', { title: usage?.text }, usage ? 'Plan usage: waiting for the first reading' : 'Plan usage: no reading yet'),
     );
     return;
   }
@@ -4422,7 +4424,7 @@ function guideDone(step) {
       // Answered (or nothing to answer): the server asks no more.
       return !s.guide.findings;
     case 'connect':
-      return Boolean(s.setup && s.setup.statusLine === 'bulbboard' && s.setup.guardrails === 'yes' && ((s.setup.skill && s.setup.claudeMd) || parkFindingOff(s.setup)));
+      return Boolean(s.setup && usageState(s.setup, s.limits).state === 'done' && s.setup.guardrails === 'yes' && ((s.setup.skill && s.setup.claudeMd) || parkFindingOff(s.setup)));
     case 'start':
       // Bulbboard starts without a terminal: in the Mac app, from the app built (state.macApp), or at login; where
       // there is neither an app nor a login item to set up, there is nothing to do.
@@ -4432,6 +4434,25 @@ function guideDone(step) {
     default:
       return s.guide.status === 'finished';
   }
+}
+
+/**
+ * What a step's lamp says: set up (done), to do, or needs you. Connect to Claude Code needs you where plan usage does
+ * (your own status line that does not feed it); Sign in where Claude Code does not answer or is not signed in.
+ */
+function guideStepState(step) {
+  if (guideDone(step)) return 'done';
+  const s = ui.state;
+  if (step === 'connect' && s.setup && usageState(s.setup, s.limits).state === 'needs-you') return 'needs-you';
+  if (step === 'signin' && s.setup) return 'needs-you';
+  return 'todo';
+}
+
+/** An item of a change list: the server's state (done, to do, needs you, not available), plan usage as the page's other places say it. */
+function itemState(item) {
+  const s = ui.state;
+  if (item.id === 'statusline' && item.state === 'needs-you' && s.setup && usageState(s.setup, s.limits).state === 'done') return 'done';
+  return item.state ?? (item.unavailable ? 'unavailable' : item.canApply ? 'todo' : 'done');
 }
 
 /** One call for the guide; its answer lands in ui.guide and redraws the guide. */
@@ -4467,8 +4488,8 @@ function renderGuide() {
         h(
           'button',
           { type: 'button', 'aria-current': step === current ? 'step' : null, onclick: () => goToStep(step) },
-          lamp(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', 'small'),
-          h('span', {}, `${i + 1}. ${label}`, markWord(guideDone(step) ? 'ok' : step === current ? 'warn' : 'off', guideDone(step) ? 'done' : step === current ? 'now' : 'to do')),
+          lamp(setupMark(guideStepState(step)).lamp, 'small'),
+          h('span', {}, `${i + 1}. ${label}`, markWord(setupMark(guideStepState(step)).lamp, `${setupMark(guideStepState(step)).word}${step === current ? ' · now' : ''}`)),
         ),
       ),
     ),
@@ -4871,18 +4892,22 @@ function setupItemList(title, items) {
     items.map((item) => {
       const key = `guide:item:${item.id}`;
       const pending = ui.pending.has(key);
+      const mark = setupMark(itemState(item));
       return h(
         'li',
         { dataset: { item: item.id } },
-        lamp(item.canApply || item.unavailable ? 'off' : 'ok', 'small'),
+        lamp(mark.lamp, 'small'),
         h(
           'div',
           {},
-          h('strong', {}, item.label, markWord(item.canApply || item.unavailable ? 'off' : 'ok', item.unavailable ? 'not available' : item.canApply ? 'to do' : 'done')),
+          h('strong', {}, item.label, markWord(mark.lamp, mark.word)),
           h('small', { class: 'block' }, item.why),
           // Where the platform has no such step, its own reason stands in for the change.
           item.unavailable
             ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
+            : mark.word === 'needs you'
+            ? // Only you can finish it: what to do is the text, not a change behind a toggle.
+              h('small', { class: 'block', dataset: { key: `${key}:needs-you` } }, item.detail)
             : h(
                 'details',
                 {},
@@ -4890,7 +4915,8 @@ function setupItemList(title, items) {
                 h('p', { class: 'change' }, item.detail),
                 item.canUndo && item.undoDetail ? h('p', { class: 'change' }, h('strong', {}, 'Undo: '), item.undoDetail) : null,
               ),
-          flashLine(key),
+          // A change that worked is the lamp's word turning done, said once; only a failure is a line of its own.
+          failLine(key),
         ),
         h(
           'div',
@@ -4899,7 +4925,7 @@ function setupItemList(title, items) {
             ? h('small', { class: 'quiet' }, 'Not available yet')
             : item.canApply
             ? button('Set it up', () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `Set it up: ${item.label}` })
-            : h('small', { class: 'quiet' }, 'Done'),
+            : null,
           item.canUndo ? button('Undo', () => act('setup.undo', { id: item.id }, key).then(reload), { key: `${key}:undo`, pending, name: `Undo: ${item.label}` }) : null,
         ),
       );
@@ -7543,10 +7569,11 @@ function renderUsageDetail() {
   const { limits, setup } = ui.state;
   const el = $('usage-detail');
   if (limits.readAt === null) {
+    const usage = setup ? usageState(setup, limits) : null;
     fill(
       el,
-      h('p', {}, setup && setup.statusLine !== 'bulbboard' ? 'No readings: Bulbboard’s status line is not set up.' : 'No reading yet. One arrives after a session replies.'),
-      setup && setup.statusLine !== 'bulbboard' ? button('See Health', () => showView('health', $('setup-panel')), { key: 'usage-health' }) : null,
+      h('p', {}, usage ? (usage.state === 'done' ? usage.text : `No readings: ${usage.state === 'needs-you' ? 'your own status line does not feed Bulbboard' : 'Bulbboard’s status line is not set up'}.`) : 'No reading yet.'),
+      usage && usage.state !== 'done' ? button('See Health', () => showView('health', $('setup-panel')), { key: 'usage-health' }) : null,
     );
     return;
   }
