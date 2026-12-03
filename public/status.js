@@ -57,7 +57,7 @@ const MOOD = { offline: 'off', link: 'quiet', error: 'alert' };
 const BOARD_STATE = { quiet: 'quiet', alert: 'waiting' };
 
 /** What the screen says while Bulbboard works, as an operator did while she patched a line through; the detail line under it says what is happening in plain words. */
-const WAIT_TITLE = 'One moment, please…';
+export const WAIT_TITLE = 'One moment, please…';
 
 /** No answer for this long after the last one, and the page says Bulbboard is not running. */
 const OFFLINE_AFTER_MS = 5_000;

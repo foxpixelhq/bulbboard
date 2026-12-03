@@ -63,7 +63,7 @@ export const SPEC_FILES: Record<string, string[]> = {
   'roadmap.spec.ts': ['public/board.js', 'public/idea-moves.js', 'public/task-moves.js'],
   'rules.spec.ts': [],
   'states.spec.ts': [],
-  'status.spec.ts': ['public/capitals.js', 'public/exchange.js', 'public/map.js', 'public/status.js', 'public/world.js'],
+  'status.spec.ts': ['public/capitals.js', 'public/exchange.js', 'public/loading.html', 'public/loading.js', 'public/map.js', 'public/status.js', 'public/world.js'],
   'task-edit.spec.ts': ['public/board.js', 'public/idea-moves.js', 'public/task-moves.js'],
   'task-proposals.spec.ts': ['public/needs.js'],
   'team.spec.ts': ['public/team.js'],

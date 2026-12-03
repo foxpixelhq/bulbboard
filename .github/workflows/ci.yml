@@ -138,6 +138,11 @@ jobs:
     # against the demo build and a real server, which run there. A test that needs macOS skips on Linux, by name, on
     # test/allowed-skips.json.
     runs-on: ubuntu-latest
+    # Playwright's official image: Chromium, WebKit and the system libraries they need are in it, so no run installs
+    # browsers (a slow Ubuntu mirror ate the whole 30 minutes twice; the one apt step left is below). The tag is the version of
+    # @playwright/test in package.json (test/visual-config.test.ts checks it): change both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
     # 8 minutes at most on a normal runner (every spec at one worker), 3 times that on a slow one.
     timeout-minutes: 30
     name: page tests of the change
@@ -149,21 +154,29 @@ jobs:
         with:
           # The base commit must be there to diff against.
           fetch-depth: 0
+      # In the container the workspace belongs to another user than the one running git, which refuses it ("detected dubious
+      # ownership", PR #37), so test-diff finds no origin/<base>. Before everything that runs git. Beside this: the image
+      # sets PLAYWRIGHT_BROWSERS_PATH (scripts/e2e-run.ts reads it, so the test runs find the browsers though their HOME is
+      # a scratch folder), the job runs as root (no sudo), and nothing reads a path outside the workspace.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.3.0'
           cache: npm
-      - run: npm ci
-      # Chromium for every spec, WebKit for the tagged ones (CI is set, so test/e2e/playwright.config.ts runs them, 8 specs
-      # of them); with the system libraries they need on Linux. apt's mirrors time out now and then (a gate failed on
-      # one), so the install is tried up to 3 times. Browsers already downloaded are kept between the tries.
+      # node-pty (a dependency, for the terminals) has no linux-x64 prebuild, so npm ci builds it from source, and the image
+      # has no make or g++ (PR #37: "gyp ERR! not found: make"). The one apt step left: in the container apt goes to
+      # archive.ubuntu.com, not to the runner's slow azure.archive.ubuntu.com mirror; two small packages, each try cut off
+      # after 2 minutes (timeout), up to 3 tries. The job runs as root, so no sudo.
       - run: |
           for try in 1 2 3; do
-            npx playwright install --with-deps chromium webkit && exit 0
-            echo "playwright install: try ${try} of 3 failed" >&2
+            timeout 120 sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends make g++' && exit 0
+            echo "apt: try ${try} of 3 failed" >&2
             sleep 15
           done
           exit 1
+      - run: npm ci
+      # Chromium for every spec, WebKit for the tagged ones (CI is set, so test/e2e/playwright.config.ts runs them, 8 specs
+      # of them): both are in the image, with their system libraries, so no browser is installed here.
       # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:

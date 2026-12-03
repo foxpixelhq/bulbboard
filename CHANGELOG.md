@@ -16,6 +16,10 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Changed
 
+- While Bulbboard's server starts, the Mac app's window shows the page's own loading screen, the world map of the
+  exchange with "One moment, please…", instead of the plain "Starting Bulbboard…" text. It comes from the installed
+  package's own files (no network, no server needed), gives way to the page as soon as the server answers, follows
+  reduced motion, and shows "not running" and "did not start" in the same screen. Rebuild the app (`bulbboard app`) to get it.
 - The guide's fifth step is called **Bulbboard powers** (it was "Connect to Claude Code", which read like signing in
   again). Each power is a switch with one sentence of what it gives you, beside its lamp and word: on is set up,
   switching off takes the change back (it replaces Undo). The guide no longer shows the change behind "Show the
