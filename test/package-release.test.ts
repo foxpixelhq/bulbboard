@@ -11,7 +11,7 @@ import path from 'node:path';
 import { parseFormula } from '../src/registry.ts';
 import { type RunResult, type Runner, run } from '../src/run.ts';
 import { LIMITS, type PackInfo, checkContents, checkTree, inspectUnpacked, publishSteps, registryTime, renderFormula, restrictToMac, scanText, smokeFromCopy, smokePacked, smokePlan, writeChecksums, youngDependencies } from '../scripts/package.ts';
-import { type Artifact, type CiRun, type Exec, MIN_NPM, atLeast, checkArtifact, checkEnvironment, checkOnMain, ciVerdict, githubRelease, npmDecision, publishToNpm, releaseVersion, runCheck, waitForGreenCi } from '../scripts/publish.ts';
+import { type Artifact, type CiRun, type Exec, MIN_NPM, atLeast, checkArtifact, checkEnvironment, checkOnMain, ciRuns, ciVerdict, githubRelease, npmDecision, publishToNpm, releaseVersion, runCheck, waitForGreenCi } from '../scripts/publish.ts';
 import { scratch, withoutCompileCache } from './helpers.ts';
 
 /** The real runner, for the tests that run the real npm without leaving a compile cache in the temp folder. */
@@ -610,7 +610,7 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
     const check = async (dryRun: boolean, answers: Record<string, unknown> = SETTINGS) => {
       const calls: string[] = [];
       const log: string[] = [];
-      const run = github({ ...answers, [`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=100`]: runs }, async (command, args) => {
+      const run = github({ ...answers, [`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=100`]: runs, 'actions/workflows/ci.yml/runs?per_page=100': runs }, async (command, args) => {
         if (command === 'tar') return { code: 0, stdout: execFileSync('tar', args, { encoding: 'utf8' }), stderr: '' };
         if (command === 'npm') return { code: 0, stdout: '11.19.1\n', stderr: '' };
         // git: the tag on the run's commit, which is on origin's main.
@@ -633,7 +633,7 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
 
     const dry = await check(true);
     await dry.done;
-    assert.deepEqual(dry.calls, [...settings, 'npm --version', 'tar -xzOf', 'gh actions/workflows/ci.yml/runs'], 'no git: no tag and no check of main');
+    assert.deepEqual(dry.calls, [...settings, 'npm --version', 'tar -xzOf', 'gh actions/workflows/ci.yml/runs', 'gh actions/workflows/ci.yml/runs'], 'no git: no tag and no check of main');
     assert.match(dry.log.join('\n'), /CI's runs of a{40}: CI has no full run of this commit yet[^]*read once[^]*Dry run: there is no tag/);
 
     const loosened = await check(true, { ...SETTINGS, 'environments/npm': undefined });
@@ -661,31 +661,44 @@ describe('the release job (scripts/publish.ts): what it checks before it publish
     }
   });
 
-  it("waits while CI's full run runs, and stops at a failed run, at none, and at its time limit", async () => {
-    /** gh api answering, one call after the other, with these runs; the clock moves a minute per sleep. */
-    const sequence = (...answers: CiRun[][]) => {
+  it("waits while CI's full run runs, also when GitHub's filtered lists do not show it, and stops at a failed run, at none, and at its time limit", async () => {
+    type Answer = { filtered?: CiRun[]; latest?: CiRun[] };
+    /** gh api answering one round (the head_sha list, then the unfiltered list) after the other; the clock moves a minute per sleep. */
+    const sequence = (...answers: Answer[]) => {
       let clock = 0;
-      let calls = 0;
+      let rounds = 0;
       const run: Exec = async (command, args) => {
-        assert.deepEqual([command, ...args], ['gh', 'api', 'repos/o/r/actions/workflows/ci.yml/runs?head_sha=abc&per_page=100']);
-        const runs = answers[Math.min(calls++, answers.length - 1)]!;
-        return { code: 0, stdout: JSON.stringify({ workflow_runs: runs }), stderr: '' };
+        const url = args[1]!;
+        const filtered = url === 'repos/o/r/actions/workflows/ci.yml/runs?head_sha=abc&per_page=100';
+        assert.ok(command === 'gh' && (filtered || url === 'repos/o/r/actions/workflows/ci.yml/runs?per_page=100'), url);
+        const answer = answers[Math.min(rounds, answers.length - 1)]!;
+        if (!filtered) rounds++;
+        return { code: 0, stdout: JSON.stringify({ workflow_runs: (filtered ? answer.filtered : answer.latest) ?? [] }), stderr: '' };
       };
-      return { options: { repo: 'o/r', sha: 'abc', run, sleep: async () => void (clock += 60_000), now: () => clock, timeoutMs: 10 * 60_000, noneMs: 3 * 60_000 }, calls: () => calls };
+      return { options: { repo: 'o/r', sha: 'abc', run, sleep: async () => void (clock += 60_000), now: () => clock, timeoutMs: 10 * 60_000, noneMs: 3 * 60_000 }, rounds: () => rounds };
     };
-    const running = [{ event: 'push', status: 'in_progress', conclusion: null }];
-    const passed = [{ event: 'push', status: 'completed', conclusion: 'success' }];
-    const failed = [{ event: 'push', status: 'completed', conclusion: 'failure' }];
-    const green = sequence([], running, running, passed);
+    const tag = (status: string, conclusion: string | null): CiRun => ({ event: 'push', status, conclusion, id: 1, head_sha: 'abc' });
+    const other: CiRun = { event: 'push', status: 'completed', conclusion: 'success', id: 9, head_sha: 'def' };
+    const running = [tag('in_progress', null)];
+    const passed = [tag('completed', 'success')];
+    const failed = [tag('completed', 'failure')];
+    const green = sequence({}, { filtered: running }, { filtered: running }, { filtered: passed });
     assert.match(await waitForGreenCi(green.options), /full run passed/);
-    assert.equal(green.calls(), 4);
-    const red = sequence(running, failed);
+    assert.equal(green.rounds(), 4);
+    const red = sequence({ filtered: running }, { filtered: failed });
     await assert.rejects(waitForGreenCi(red.options), /did not pass[^]*Nothing was published/);
-    const none = sequence([]);
+    // v1.0.5: the head_sha list stayed empty while the run ran and after it ended; the unfiltered list had it.
+    const lagging = sequence({ latest: [other] }, { latest: [other, ...running] }, { latest: running }, { latest: running }, { latest: [...passed, other] });
+    assert.match(await waitForGreenCi(lagging.options), /full run passed/);
+    assert.equal(lagging.rounds(), 5, "a run of the tag in the unfiltered list alone keeps the wait going past noneMs (3 minutes) until it ends");
+    await assert.rejects(waitForGreenCi(sequence({ latest: failed }).options), /did not pass[^]*Nothing was published/);
+    // The same run in both lists counts once; another commit's run counts never.
+    assert.deepEqual(await ciRuns('o/r', 'abc', sequence({ filtered: running, latest: [other, ...running] }).options.run), running);
+    const none = sequence({ latest: [other] });
     await assert.rejects(waitForGreenCi(none.options), /no full run of this commit yet[^]*after 3 minutes/);
-    assert.equal(none.calls(), 4);
-    const slow = sequence(running);
-    await assert.rejects(waitForGreenCi(slow.options), /in_progress \(push\) after 10 minutes, the longest this job waits/);
+    assert.equal(none.rounds(), 4);
+    await assert.rejects(waitForGreenCi(sequence({ latest: running }).options), /in_progress \(push\) after 10 minutes, the longest this job waits/);
+    assert.equal(await ciRuns('o/r', 'abc', async () => ({ code: 1, stdout: '', stderr: 'gh: down' })), null);
   });
 });
 
