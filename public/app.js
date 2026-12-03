@@ -3668,9 +3668,10 @@ function clearTasksControls(count) {
 function renderUsage() {
   const { limits, setup } = ui.state;
   const el = $('usage');
-  if (limits.readAt === null) {
-    // The same state as the guide's item, step 5 and Health (usageState): set up and waiting is not a step left.
-    const usage = setup ? usageState(setup, limits) : null;
+  // The same state as the guide's item, step 5 and Health (usageState): set up and waiting is not a step left, and a
+  // reading left from before the status line changed is old, so no meter draws it as now.
+  const usage = setup ? usageState(setup, limits) : null;
+  if (limits.readAt === null || (usage && usage.state !== 'done')) {
     fill(
       el,
       usage && usage.state !== 'done'
@@ -7627,11 +7628,11 @@ function fleetControls() {
 function renderUsageDetail() {
   const { limits, setup } = ui.state;
   const el = $('usage-detail');
-  if (limits.readAt === null) {
-    const usage = setup ? usageState(setup, limits) : null;
+  const usage = setup ? usageState(setup, limits) : null;
+  if (limits.readAt === null || (usage && usage.state !== 'done')) {
     fill(
       el,
-      h('p', {}, usage ? (usage.state === 'done' ? usage.text : `No readings: ${usage.state === 'needs-you' ? 'your own status line does not feed Bulbboard' : 'Bulbboard’s status line is not set up'}.`) : 'No reading yet.'),
+      h('p', {}, usage ? usage.text : 'No reading yet.'),
       usage && usage.state !== 'done' ? button('See Health', () => showView('health', $('setup-panel')), { key: 'usage-health' }) : null,
     );
     return;

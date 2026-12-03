@@ -99,7 +99,8 @@ export function claudeSetupText(setup) {
  * Whether plan usage is set up, in one place: the guide's item and step 5, the Setup chip, the sidebar's Plan usage and
  * Health's Setup list all read this. `done` is Bulbboard's status line, alone or around the person's own (with or without a
  * first reading yet), or a status line of the person's own whose readings arrive; `needs-you` is their own status line that
- * does not feed it, or a Bulbboard status line whose script is gone (a brew upgrade removed it); `todo` is no status line.
+ * does not feed it, or a Bulbboard status line whose script or node is gone (a brew upgrade removed it); `todo` is no status
+ * line. Readings count only where the state is done: anywhere else they are left from before, and the sidebar shows none.
  * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' }} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {{ state: 'done' | 'todo' | 'needs-you', text: string }}
@@ -116,6 +117,8 @@ export function usageState(setup, limits) {
   if (setup.statusLine === 'other') {
     return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };
   }
+  // Readings stay for days after the status line was removed (TIMING.limitsMaxAgeMs): they are old, and the page shows none of them.
+  if (read) return { state: 'todo', text: 'No status line now: the last reading is old and gets no newer.' };
   const pauses = (limits.pauseAt?.fiveHour ?? 0) > 0 || (limits.pauseAt?.sevenDay ?? 0) > 0;
   return { state: 'todo', text: `No status line, so usage is unknown${pauses ? ' and nothing pauses' : ''}.` };
 }
@@ -136,11 +139,10 @@ export function setupItemState(item, setup, limits) {
   if (item.unavailable) return 'unavailable';
   if (item.id === 'statusline' && setup) {
     const { state } = usageState(setup, limits);
-    if (item.canApply) {
-      // Your own status line that already feeds it needs nothing, though the page could still offer to wrap it.
-      if (state === 'needs-you') return 'needs-you';
-      return setup.statusLine === 'other' ? 'done' : 'todo';
-    }
+    // What can be written changes nothing about where plan usage stands (the sidebar says the same): a line that works is
+    // done, though the server could still point it at this install or wrap your own; where nothing can be written, a
+    // missing status line needs you.
+    if (item.canApply) return state;
     return state === 'todo' ? 'needs-you' : state;
   }
   // A change that fixes something wrong (an old command that hides the installed one) needs you; one that switches a power on is to do.

@@ -127,6 +127,8 @@ describe('Plan usage says one true thing', () => {
       ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
       ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
       ['none', null, 'todo', /^No status line, so usage is unknown/, false],
+      // Readings stay for days after the status line was removed or replaced: old, so not "unknown", and not done.
+      ['none', NOW, 'todo', /^No status line now: the last reading is old and gets no newer\.$/, false],
     ];
     for (const [statusLine, readAt, state, text, ok] of rows) {
       const s: Any = demoState(NOW);
@@ -157,7 +159,11 @@ describe('the states of the guide’s items and steps have one owner', () => {
       ['plan usage: Bulbboard’s script is gone, and it can be pointed at this install', item('statusline', true), 'stale', null, 'needs-you'],
       ['plan usage: Bulbboard’s script is gone, a reading from before does not hide it', item('statusline', true), 'stale', NOW, 'needs-you'],
       ['plan usage: Bulbboard’s script is gone and cannot be repointed here (a run from npx)', item('statusline', false), 'stale', null, 'needs-you'],
-      ['plan usage: Bulbboard’s, an older form to rewrite', item('statusline', true), 'bulbboard', NOW, 'todo'],
+      // A line that works is done though the server could point it at this install: the sidebar shows its readings too.
+      ['plan usage: Bulbboard’s, an older form that could be rewritten, readings arrive', item('statusline', true), 'bulbboard', NOW, 'done'],
+      ['plan usage: around your own, pointing at another install that is still there, readings arrive', item('statusline', true), 'wrapped', NOW, 'done'],
+      ['plan usage: around your own, pointing at another install, no reading yet', item('statusline', true), 'wrapped', null, 'done'],
+      ['plan usage: no status line now, an old reading left', item('statusline', true), 'none', NOW, 'todo'],
       ['plan usage: around your own, set', item('statusline', false), 'wrapped', null, 'done'],
       ['plan usage: Bulbboard’s, no reading yet', item('statusline', false), 'bulbboard', null, 'done'],
       ['plan usage: nothing to write and no status line (settings.json unreadable, a run from npx)', item('statusline', false), 'none', null, 'needs-you'],

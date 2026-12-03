@@ -252,8 +252,8 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('the guide’s item and step, the Setup chip and the sidebar say the same: your own status line needs you, Bulbboard’s waits for its first reading (set up, not a step left), a step is what its items say, and a done item says done once and is announced', async ({ app }) => {
-    // Seven states, each a reload and two views: too long for the default limit when three runs share a machine.
-    test.setTimeout(test.info().timeout * 3);
+    // Ten states, each a reload and two views: too long for the default limit when three runs share a machine.
+    test.setTimeout(test.info().timeout * 4);
     const guide = guideActions(app);
     const page = app.page;
     // Set up, and it can be taken back; nothing to make or to take back (settings.json unreadable, a run from npx, your own line that feeds it).
@@ -261,10 +261,13 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
     const nothing = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false, canUndo: false });
     // What the server offers for a status line of your own and for one whose Bulbboard is gone: switching on makes the change.
     const offer = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: true, canUndo: false });
+    // A working line the server could still point at this install (another install's, or an older form): it can also be taken back.
+    const repoint = planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: true, canUndo: true });
     const council = planItem('council', 'connect', 'Council review and analysis');
     const lamps = () => page.locator('#guide-steps li').evaluateAll((els) => els.map((el) => `${(el.textContent ?? '').trim()}|${el.querySelector('.lamp')?.getAttribute('data-activity')}`));
     const needsYou = /^4\. Bulbboard powers needs you( · now)?\|warn$/;
     const done = /^4\. Bulbboard powers done( · now)?\|busy$/;
+    const toDo = /^4\. Bulbboard powers to do( · now)?\|off$/;
     const waiting = /Waiting for the first reading: it arrives with the next reply of any Claude Code session\./;
     // [what, state, the plan's items, the item's lamp, sidebar, chip, the item's own words about plan usage, the step's lamp, its switch]
     // The switch is on when set up (and then it takes the change back) and off when not (and then it makes it); it is
@@ -277,6 +280,11 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       ['Bulbboard’s script is gone (a brew upgrade removed it): switching on points it at this install', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = null; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line points at a Bulbboard that is gone/, needsYou, ['off', 'enabled']],
       ['Bulbboard’s status line around your own, no reading yet', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
       ['Bulbboard’s status line, no reading yet', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = null; }, [item], 'busy', 'Plan usage: waiting for the first reading', null, waiting, done, ['on', 'enabled']],
+      // Around your own, pointing at another install that is still there: readings arrive, so done everywhere, though the server could point it here.
+      ['Bulbboard’s status line around your own, from another install, readings arrive', (s) => { s.setup!.statusLine = 'wrapped'; s.limits.readAt = Date.now(); }, [repoint], 'busy', '46%', null, /Read through the status line, yours kept\./, done, ['on', 'enabled']],
+      // The status line was removed, a reading from before is left (readings stay for days): old, so no meter, and to do everywhere.
+      ['no status line now, an old reading left', (s) => { s.setup!.statusLine = 'none'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'off', 'Plan usage: set up', 'Setup · 1 left', /No status line now: the last reading is old/, toDo, ['off', 'enabled']],
+      ['Bulbboard’s script is gone, a reading from before is left', (s) => { s.setup!.statusLine = 'stale'; s.limits.readAt = Date.now() - 3_600_000; }, [offer], 'warn', 'Plan usage: needs you', 'Setup · 1 left', /Its status line points at a Bulbboard that is gone/, needsYou, ['off', 'enabled']],
       // The setup report says every step is done, but an item of the step is still to do: the step’s lamp is the item’s.
       ['a reading came, and another item is still to do', (s) => { s.setup!.statusLine = 'bulbboard'; s.limits.readAt = Date.now(); }, [item, council], 'busy', '46%', null, /Read from the status line\./, /^4\. Bulbboard powers to do( · now)?\|off$/, ['on', 'enabled']],
     ];
@@ -287,6 +295,8 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       if (page.url() !== 'about:blank') await page.reload();
       await openPage(app, 'repos');
       await expect(page.locator('#usage'), what).toContainText(sidebar);
+      // A meter only for a reading that is now: one left from before the status line changed is not drawn as now.
+      await expect(page.locator('#usage .meter'), `${what}: meters`).toHaveCount(sidebar === '46%' ? 2 : 0);
       if (chip) await expect(page.locator('#setup-chip'), what).toHaveText(chip);
       else await expect(page.locator('#setup-chip'), what).toBeHidden();
       await openPage(app, 'setup');
@@ -294,7 +304,7 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       expect((await lamps()).find((l) => l.includes('Bulbboard powers')), `${what}: step 4`).toMatch(stepLamp);
       const row = page.locator('#guide-body .setup-items li[data-item="statusline"]');
       await expect(row.locator('.lamp'), what).toHaveAttribute('data-activity', lamp);
-      await expect(row.locator('strong .mark-word'), what).toHaveText(lamp === 'busy' ? 'done' : 'needs you');
+      await expect(row.locator('strong .mark-word'), what).toHaveText({ busy: 'done', warn: 'needs you', off: 'to do' }[lamp]!);
       await expect(row.locator('[data-key="guide:item:statusline:usage"]'), `${what}: the item says where plan usage stands`).toContainText(words);
       // One switch, named by its power: on when set up, and disabled where there is nothing to make or to take back.
       const power = guide.power('Plan usage and the pause');
