@@ -463,8 +463,14 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-unavailable-reason', 'the guide’s plan does not give the platform’s reason', "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)", "? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, 'Not available')"],
     ['plan-unavailable-word', 'the guide’s plan does not say not available yet', "? h('small', { class: 'quiet' }, 'Not available yet')", "? h('small', { class: 'quiet' }, 'Done')"],
     ['plan-set-up', 'the guide offers no Set it up where a change can be made', "? button('Set it up', () => act('setup.apply'", "? button('Apply', () => act('setup.apply'"],
+    ['plan-announce', 'a change that worked is not announced to a screen reader', "said once on screen and announced once (quietLine).\n          quietLine(key),", "said once on screen and announced once (quietLine).\n          failLine(key),"],
+    ['step-from-items', 'a step’s lamp does not come from its items', 'if (fromItems) return fromItems;', 'if (false) return fromItems;'],
+    ['plan-usage-words', 'the Plan usage item does not say where plan usage stands', "item.id === 'statusline' && ui.state.setup ? h('small'", "false ? h('small'"],
     ['plan-change', 'the guide hides the change it would make', "                h('p', { class: 'change' }, item.detail),", "                null,"],
     ['plan-done', 'an item that is done is not said to be', "h('strong', {}, item.label, markWord(mark.lamp, mark.word)),", "h('strong', {}, item.label),"],
+  ]),
+  ...forModule('public/styles.css', GUIDE, [
+    ['step-word-wraps', 'the word of a guide step can wrap, one word of it left behind', '.guide-steps .mark-word {\n  white-space: nowrap;', '.guide-steps .mark-word {\n  white-space: normal;'],
   ]),
   // ---- activity.spec.ts: the line (more rows of its own in mutations-page.ts) ---
   ...forModule('public/app.js', ACTIVITY, [

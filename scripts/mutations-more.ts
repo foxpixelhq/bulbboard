@@ -389,6 +389,9 @@ export const MORE: Mutation[] = [
   ]),
   ...forModule('public/health.js', ['test/health.test.ts'], [
     ['gh-tile', 'the page draws no tile for gh', '  if (state.ghReady) tiles.push(', '  if (false) tiles.push('],
+    ['item-needs-you-blocked', 'plan usage that cannot be written is done, not needs you', "return state === 'todo' ? 'needs-you' : state;", 'return state;'],
+    ['step-needs-you-first', 'a step with an item that needs you is not rose', "counted.includes('needs-you') ? 'needs-you' :", "false ? 'needs-you' :"],
+    ['tile-own-filter', 'Health’s tiles do not take what needs you from claudeNeeds', 'for (const need of state.checkup ? claudeNeeds(state.checkup) : [])', 'for (const need of [])'],
   ]),
   ...forModule('src/pushBranch.ts', ['test/push-branch.test.ts'], [
     ['auto-merge-off', 'a push to a pull request with auto-merge on leaves it on', 'if (open?.autoMergeRequest) {', 'if (false) {'],
@@ -785,8 +788,8 @@ export const MORE: Mutation[] = [
     ['text-max', 'the limit on a Health sentence is a thousand characters', 'export const HEALTH_TEXT_MAX = 100;', 'export const HEALTH_TEXT_MAX = 1000;'],
     ['person-only-tile', 'a session that tried to act as the person is not said on Health', '  if (state.personOnly) tiles.push(', '  if (false) tiles.push('],
     ['tile-long', 'a tile says its long words instead of one sentence', "text: 'A setting applies after a restart.' });", "text: 'A setting applies after a restart. Bulbboard cannot apply it for you while sessions run. Restart it from a terminal.' });"],
-    ['docs-anchor-gone', 'a link of Health points at a heading docs/health.md does not have', "docs: check.docs ?? 'changed-surface'", "docs: check.docs ?? 'changed-surfaces'"],
-    ['outlived-short', 'a failed outlived-login check falls back to the changed-surface sentence', 'text: check.short ?? ', 'text: '],
+    ['docs-anchor-gone', 'a link of Health points at a heading docs/health.md does not have', "docs: c.docs ?? 'changed-surface'", "docs: c.docs ?? 'changed-surfaces'"],
+    ['outlived-short', 'a failed outlived-login check falls back to the changed-surface sentence', 'text: c.short ?? ', 'text: '],
     ['skills-both', 'skills out of date and missing are not both named', "...(missing.length ? [`missing: ${someNames(missing)}`] : [])", '...[]'],
     ['skills-cap', 'a list of skills is not cut after two names', 'function someNames(list, max = 2)', 'function someNames(list, max = 20)'],
     ['awake-stops', 'Keep awake does not say when it stops', 'if (status.mode !== \'always\' && status.stopsAt) return', 'if (false) return'],
