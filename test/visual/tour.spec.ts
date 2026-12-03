@@ -68,6 +68,9 @@ for (const state of ['empty', 'typical'] as const) {
   for (const width of ['phone', 'desktop'] as const) {
     for (const scheme of ['light', 'dark'] as const) {
       test(`${state} state, ${width} (${WIDTHS[width].width} px), ${scheme}: every step of the tour`, async ({ page }) => {
+        // Twelve steps, each held to the layout rules, axe and the contrast check: about 10 s here, but 30 to 56 s
+        // in WebKit on CI's three workers (v1.0.4 to v1.0.6), and over 60 s on the typical desktop runs of v1.0.6.
+        test.setTimeout(180_000);
         await page.setViewportSize(WIDTHS[width]);
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'no-preference' });
         await openPage(page, { fixture: fixture(state) });
