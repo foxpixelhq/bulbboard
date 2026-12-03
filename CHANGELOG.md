@@ -28,6 +28,10 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - Every step of the guide ends the same way: Back on the left (not on the first step) and one filled button on the
   right, Continue, which is always enabled and saves what the step asks; on the last step it is Open the dashboard.
   Before, steps ended with Next, Skip this step or a button of their own in different places.
+- Plan usage that needs you has a button that clears it ("Add the reading to my status line", "Point it at this
+  install") in place of an off switch; once done, its switch is on and takes the change back. The sidebar says Plan
+  usage's state in the guide's words (to do, needs you). A button or a reason in a power sits under its sentence, so
+  every power's text keeps the same width.
 - The guide's list of steps keeps each step on one line; the step you are on is marked by its bar, not by "now".
 - On a phone, Calls for you shows the whole call and its repo and task, wrapped, instead of cutting them off.
 - On a Homebrew or npm install the `bulbboard` command is no longer a power and setup writes no `~/.local/bin/bulbboard`:
