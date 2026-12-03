@@ -29,9 +29,8 @@ export const INBOX: Mutation[] = [
   ]),
   ...forModule('public/app.js', ['test/e2e/inbox.spec.ts'], [
     ['inbox-reviews-counted', 'a finished review counts as something to decide', 'const inbox = blockingNeeds().length;', 'const inbox = blockingNeeds().length + (s.reviews?.items ?? []).filter(reviewToRead).length;'],
-    ['inbox-slot-twice', 'the call the slot holds is listed again in To decide', 'items: nowCalls().slice(1).map((c) => waiting(c.need)),', 'items: nowCalls().map((c) => waiting(c.need)),'],
-    ['inbox-slot-line-missing', 'To decide says nothing when the slot holds the only call', 'line: waitingForYou().length === 1 ?', 'line: false ?'],
-    ['inbox-slot-line-none', 'To decide points at a call above when no session waits', 'line: waitingForYou().length === 1 ?', 'line: waitingForYou().length < 2 ?'],
+    ['inbox-slot-no-row', 'the call the slot holds has no row of its own in To decide, so the badge counts a call nothing lists', 'items: nowCalls().map((c) => waiting(c.need, c.since)),', 'items: nowCalls().slice(1).map((c) => waiting(c.need, c.since)),'],
+    ['inbox-row-since', 'a call’s row does not say since when it waits', 'since ? waitedFor(since) : null].filter(Boolean)', 'null].filter(Boolean)'],
     ['task-review-link', 'the details of a task list the reviews of other tasks', '(ui.state.reviews?.items ?? []).filter((r) => r.task === task.id);', '(ui.state.reviews?.items ?? []).filter((r) => r.task !== task.id);'],
     ['task-review-part', 'the details of a task do not list its reviews', "      taskReviews(task),\n      detailPart('History'", "      detailPart('History'"],
     ['task-review-stays-open', 'the link to a review leaves the details of the task open over Agent notes', 'closeTaskDetail(false);\n    showReview(id);', 'showReview(id);'],

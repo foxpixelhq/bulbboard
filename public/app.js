@@ -6625,22 +6625,22 @@ const activeGuardrail = (l) => (l.approved || Boolean(l.autoActive)) && l.retire
 const reviewToRead = (r) => r.seenAt === null && (r.status === 'done' || r.status === 'failed' || r.status === 'stopped');
 
 /**
- * The Inbox's queue: only the questions that wait for you, each in one place. The call slot on top holds the oldest, this
- * list the others; when the slot holds the only one, a line says so. Findings, guardrails and reviews are for the agents:
+ * The Inbox's queue: only the questions that wait for you, every one a row (who waits, since when, and its Answer in the
+ * panel beside it), the oldest also in the call slot on top, so the badge is never a number with nothing under it. Findings, guardrails and reviews are for the agents:
  * they are in Agent notes (a global guardrail that waits for your tap is one quiet notice under For your information, not a
- * row here). The badge still counts every session that waits.
+ * row here). The badge counts every session that waits: one row each.
  */
 function inboxGroups() {
-  const waiting = (n) => ({
+  const waiting = (n, since) => ({
     key: `waiting:${n.sessionId}`,
     kind: 'waiting',
     lamp: n.fresh ? 'idle' : 'waiting',
     title: n.fresh ? `${n.name} is ready for its first task` : canReply(n) ? `${n.name} asked you a question` : n.needs ? `${n.name} is stuck on a startup dialog` : `${n.name} is waiting for you`,
     // The task the wait holds up, as Now says it.
-    meta: n.task ? `${n.where} · Task ${n.task.id}: ${n.task.title}` : n.where,
+    meta: [n.task ? `${n.where} · Task ${n.task.id}: ${n.task.title}` : n.where, since ? waitedFor(since) : null].filter(Boolean).join(' · '),
     need: n,
   });
-  return [{ label: '', items: nowCalls().slice(1).map((c) => waiting(c.need)), line: waitingForYou().length === 1 ? 'The one call that waits is shown above, in Calls for you.' : null }];
+  return [{ label: '', items: nowCalls().map((c) => waiting(c.need, c.since)), line: null }];
 }
 
 /** The repos the page knows, as the filter and the notes name them. */
