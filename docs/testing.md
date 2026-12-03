@@ -481,7 +481,9 @@ npx playwright install --with-deps chromium webkit    # once, for npm run test:v
 ```
 
 - **Browsers for the page tests**: Playwright's own (`npx playwright install --with-deps chromium`); without
-  them the page tests are not run and say `Playwright's Chromium is not installed`; with `CI` set they fail.
+  them the page tests are not run and say `Playwright's Chromium is not installed`; with `CI` set they fail. CI's Linux
+  page tests (`pages-diff`) install no browser: they run in Playwright's official image (tag = the version of
+  `@playwright/test`), which adds only `make` and `g++` by apt for node-pty's build.
 - **Platform code runs on every OS.** The Linux, unknown-system and macOS branches of load, memory,
   notifications, iCloud, opening the page, start at login and the listener check are tested with the
   platform given (`'linux'`, `'win32'`, `'freebsd'`, `'darwin'`) and every command faked, so a Mac runs

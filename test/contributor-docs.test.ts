@@ -112,8 +112,9 @@ describe('CONTRIBUTING.md', () => {
     // the nightly one, a tag and a manual run do.
     assert.match(job('unit'), /runs-on: \$\{\{ \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && 'ubuntu-latest' \|\| 'macos-latest' \}\}/);
     assert.match(job('pages-diff'), /runs-on: ubuntu-latest/);
-    // apt's mirrors time out now and then: what the Ubuntu jobs install from them is tried up to 3 times.
-    assert.match(job('pages-diff'), /for try in 1 2 3; do\n\s+npx playwright install --with-deps chromium webkit && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1/);
+    // apt's mirrors time out now and then: what the Ubuntu jobs install from them is tried up to 3 times. The page tests run in
+    // Playwright's image (browsers inside) and add only make and g++ for node-pty's build, each try cut off by timeout, before npm ci.
+    assert.match(job('pages-diff'), /for try in 1 2 3; do\n\s+timeout \d+ sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends make g\+\+' && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1\n\s+- run: npm ci/);
     assert.match(job('unit'), /for try in 1 2 3; do\n\s+sudo apt-get update -qq && sudo apt-get install -y -qq zsh && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1/);
     assert.match(ci, /^  push:\n(?:    #.*\n)*    tags: \['v\*'\]\n(?!    branches)/m, 'a push starts CI for a v* tag only, never for main');
     assert.doesNotMatch(ci, /branches: \[main\]/);

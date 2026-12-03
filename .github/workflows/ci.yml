@@ -139,7 +139,7 @@ jobs:
     # test/allowed-skips.json.
     runs-on: ubuntu-latest
     # Playwright's official image: Chromium, WebKit and the system libraries they need are in it, so no run installs
-    # browsers or apt packages (a slow Ubuntu mirror ate the whole 30 minutes twice). The tag is the version of
+    # browsers (a slow Ubuntu mirror ate the whole 30 minutes twice; the one apt step left is below). The tag is the version of
     # @playwright/test in package.json (test/visual-config.test.ts checks it): change both together.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -158,9 +158,20 @@ jobs:
         with:
           node-version: '24.3.0'
           cache: npm
+      # node-pty (a dependency, for the terminals) has no linux-x64 prebuild, so npm ci builds it from source, and the image
+      # has no make or g++ (PR #37: "gyp ERR! not found: make"). The one apt step left: in the container apt goes to
+      # archive.ubuntu.com, not to the runner's slow azure.archive.ubuntu.com mirror; two small packages, each try cut off
+      # after 2 minutes (timeout), up to 3 tries. The job runs as root, so no sudo.
+      - run: |
+          for try in 1 2 3; do
+            timeout 120 sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends make g++' && exit 0
+            echo "apt: try ${try} of 3 failed" >&2
+            sleep 15
+          done
+          exit 1
       - run: npm ci
       # Chromium for every spec, WebKit for the tagged ones (CI is set, so test/e2e/playwright.config.ts runs them, 8 specs
-      # of them): both are in the image, with their system libraries, so nothing is installed here.
+      # of them): both are in the image, with their system libraries, so no browser is installed here.
       # CI is set, so a skipped test fails it. A change that reaches no page test runs none and says so.
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:
