@@ -154,6 +154,11 @@ jobs:
         with:
           # The base commit must be there to diff against.
           fetch-depth: 0
+      # In the container the workspace belongs to another user than the one running git, which refuses it ("detected dubious
+      # ownership", PR #37), so test-diff finds no origin/<base>. Before everything that runs git. Beside this: the image
+      # sets PLAYWRIGHT_BROWSERS_PATH (scripts/e2e-run.ts reads it, so the test runs find the browsers though their HOME is
+      # a scratch folder), the job runs as root (no sudo), and nothing reads a path outside the workspace.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.3.0'

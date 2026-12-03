@@ -114,6 +114,8 @@ describe('CONTRIBUTING.md', () => {
     assert.match(job('pages-diff'), /runs-on: ubuntu-latest/);
     // apt's mirrors time out now and then: what the Ubuntu jobs install from them is tried up to 3 times. The page tests run in
     // Playwright's image (browsers inside) and add only make and g++ for node-pty's build, each try cut off by timeout, before npm ci.
+    // Git refuses the container's workspace (another owner) unless it is marked safe, and the step comes before the first use of git.
+    assert.match(job('pages-diff'), /fetch-depth: 0\n[^]*- run: git config --global --add safe\.directory "\$GITHUB_WORKSPACE"\n[^]*- run: npm ci[^]*test-diff\.ts/);
     assert.match(job('pages-diff'), /for try in 1 2 3; do\n\s+timeout \d+ sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends make g\+\+' && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1\n\s+- run: npm ci/);
     assert.match(job('unit'), /for try in 1 2 3; do\n\s+sudo apt-get update -qq && sudo apt-get install -y -qq zsh && exit 0[^]*sleep \d+\n\s+done\n\s+exit 1/);
     assert.match(ci, /^  push:\n(?:    #.*\n)*    tags: \['v\*'\]\n(?!    branches)/m, 'a push starts CI for a v* tag only, never for main');
