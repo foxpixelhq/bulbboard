@@ -292,12 +292,14 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(page.locator('#setup-chip'), 'the new step counts').toHaveText('Setup · 1 left');
     await openPage(app, 'setup');
     await guide.assertSteps(WITH_FINDINGS, '4. Findings you have');
-    const own = page.getByRole('radio', { name: /Keep them apart/ });
-    const adopt = page.getByRole('radio', { name: /Adopt ~\/\.claude\/findings/ });
+    await expect(page.getByText('A finding is a note a session leaves about something it noticed. Nothing is deleted either way.')).toBeVisible();
+    const own = page.getByRole('radio', { name: /Start with an empty Inbox/ });
+    const adopt = page.getByRole('radio', { name: /Use my existing findings/ });
+    await expect(page.getByText(/Keep them apart|Adopt ~/), 'the old labels are gone').toHaveCount(0);
     await expect(own).toBeChecked();
     await expect(adopt).not.toBeChecked();
-    await expect(own).toHaveAccessibleDescription(/leaves the 3 files in ~\/\.claude\/findings as they are\./);
-    await expect(adopt).toHaveAccessibleDescription(/The Inbox shows its 3 files as findings/);
+    await expect(own).toHaveAccessibleDescription('Your 3 files in ~/.claude/findings stay where they are.');
+    await expect(adopt).toHaveAccessibleDescription('The Inbox shows them, and sessions add new ones there.');
     await guide.pressInStep('Save the findings choice');
     await guide.assertHeading('Connect to Claude Code');
     await guide.openStep('Findings you have');

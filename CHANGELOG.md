@@ -9,6 +9,9 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Changed
 
+- The setup guide's Findings step names its two choices "Start with an empty Inbox" and "Use my existing findings",
+  each with one line on what happens to your files and the Inbox, and says what a finding is. Settings (Findings
+  folder) and the docs use the same words. What each choice does is unchanged.
 - The setup guide shows every step and every item with a lamp and its word: lit gold is set up (done), unlit is to
   do, rose needs you. An item that is done says so once, no longer three times.
 - Health › Claude Code says "Works with Claude Code <version>" first and then only what needs you, each with what
@@ -17,6 +20,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ### Fixed
 
+- The release job's wait for CI finds the tag's own run while it runs and after it ended, even when GitHub's
+  filtered run lists do not show it yet; 1.0.5 gave up after 15 minutes on a run that was in progress.
 - Plan usage said different things in the guide ("done"), step 5 ("to do"), the Setup chip and the sidebar
   ("set up") when you keep a status line of your own. They now agree: your own status line that does not feed
   Bulbboard needs you; Bulbboard's own status line before its first reading says it waits for the next reply of any

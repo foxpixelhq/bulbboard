@@ -236,6 +236,8 @@ export interface CiRun {
   status: string;
   conclusion: string | null;
   html_url?: string;
+  id?: number;
+  head_sha?: string;
 }
 export type CiState = { state: 'green' | 'pending' | 'red' | 'none'; detail: string };
 
@@ -256,9 +258,8 @@ export function ciVerdict(runs: CiRun[]): CiState {
   return { state: 'red', detail: `CI's full run did not pass: ${full.map((r) => `${r.event} ${r.conclusion} ${r.html_url ?? ''}`.trim()).join('; ')}` };
 }
 
-/** CI's runs (ci.yml) of one commit, from the API; null when gh did not answer. Throws on an answer it cannot read. */
-export async function ciRuns(repo: string, sha: string, run: Exec = exec): Promise<CiRun[] | null> {
-  const ran = await run('gh', ['api', `repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=100`]);
+async function workflowRuns(run: Exec, endpoint: string): Promise<CiRun[] | null> {
+  const ran = await run('gh', ['api', endpoint]);
   if (ran.code !== 0) return null;
   try {
     const runs = (JSON.parse(ran.stdout) as { workflow_runs?: unknown }).workflow_runs;
@@ -267,6 +268,24 @@ export async function ciRuns(repo: string, sha: string, run: Exec = exec): Promi
   } catch {
     throw new Error(`gh api said something this script cannot read: ${ran.stdout.slice(0, 200)}`);
   }
+}
+
+/**
+ * CI's runs (ci.yml) of one commit, from the API; null when gh did not answer, or answered for one list only and that one has no run of the tag. Throws on an answer it cannot
+ * read. GitHub's filtered run lists (head_sha, event, branch) lag behind the unfiltered one (v1.0.5: 0 runs for
+ * minutes after the tag's run had ended), so the answer is the filtered list joined with the newest runs, unfiltered,
+ * matched on head_sha here. A run that either list shows counts.
+ */
+export async function ciRuns(repo: string, sha: string, run: Exec = exec): Promise<CiRun[] | null> {
+  const base = `repos/${repo}/actions/workflows/ci.yml/runs`;
+  const filtered = await workflowRuns(run, `${base}?head_sha=${sha}&per_page=100`);
+  const latest = await workflowRuns(run, `${base}?per_page=100`);
+  const mine = (latest ?? []).filter((r) => r.head_sha === sha);
+  const seen = new Set(mine.map((r) => r.id).filter((id) => id !== undefined));
+  const joined = [...mine, ...(filtered ?? []).filter((r) => r.id === undefined || !seen.has(r.id))];
+  // A list gh could not read may have held the tag's run: an empty answer is then not "none", ask again.
+  if ((filtered === null || latest === null) && !joined.length) return null;
+  return joined;
 }
 
 export interface WaitOptions {

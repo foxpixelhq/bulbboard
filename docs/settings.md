@@ -505,7 +505,8 @@ removed the same way; 0 keeps any number ([cleaning up](#cleaning-up-stopped-ses
 
 ### Findings folder
 
-Where the bulbboard-park-finding skill writes findings and the inbox reads them.
+Where findings are saved and the Inbox reads them: an empty Inbox, or your existing findings. The
+bulbboard-park-finding skill writes there. The setup guide asks, when ~/.claude/findings already holds files another tool left, whether to start with an empty Inbox (a folder of Bulbboard's own) or use your existing findings; your files stay where they are either way.
 
 ### Check for updates
 

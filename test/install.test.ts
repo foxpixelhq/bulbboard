@@ -162,9 +162,9 @@ describe('planInstall', () => {
       for (const name of names) writeFileSync(path.join(home, '.claude', 'findings', name), '{}');
     };
     const rows: Array<{ names: string[] | null; findings?: 'adopt' | 'own'; saved: Record<string, unknown>; said: RegExp | null }> = [
-      { names: ['a.json', 'b.json', 'c.json'], saved: { findingsDir: '~/.config/bulbboard/findings' }, said: /~\/\.claude\/findings holds 3 files that Bulbboard did not create.*uses its own folder ~\/\.config\/bulbboard\/findings/ },
+      { names: ['a.json', 'b.json', 'c.json'], saved: { findingsDir: '~/.config/bulbboard/findings' }, said: /~\/\.claude\/findings holds 3 files that Bulbboard did not create\. Start with an empty Inbox: your 3 files stay where they are, and Bulbboard uses its own folder ~\/\.config\/bulbboard\/findings/ },
       { names: ['a.json', 'b.json', 'c.json'], findings: 'own', saved: { findingsDir: '~/.config/bulbboard/findings' }, said: /holds 3 files/ },
-      { names: ['a.json'], findings: 'adopt', saved: {}, said: /~\/\.claude\/findings holds 1 file that Bulbboard did not create.*adopts it/ },
+      { names: ['a.json'], findings: 'adopt', saved: {}, said: /~\/\.claude\/findings holds 1 file that Bulbboard did not create\. Use my existing findings: the Inbox shows them.*Your files stay where they are\./ },
       { names: [], saved: {}, said: null },
       { names: null, saved: {}, said: null },
     ];
