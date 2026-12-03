@@ -164,7 +164,7 @@ test.describe('the guide’s first steps on the demo', () => {
     }));
     await guide.open();
     await guide.openStep('Sign in');
-    await guide.assertSays(/Claude Code\s*needs you\s*Not on the server's PATH: run bulbboard setup in a terminal where it works\./);
+    await guide.assertSays(/Claude Code\s*needs you\s*Not found on the server’s PATH\./);
   });
 
 
@@ -347,8 +347,63 @@ test.describe('the Setup chip from the first paint', () => {
   });
 });
 
-test.describe('every step ends the same way, and no item overflows its card', () => {
+test.describe('the guide as a whole: no path and no command, one rule for its lamps, steps that end alike, items that stay in their cards', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('no step draws a folder path or a shell command, in a quiet state and in a troubled one; a done item and a check that is fine are lit gold, what needs you is rose, what is off or not known is unlit', async ({ app }) => {
+    test.setTimeout(test.info().timeout * 3);
+    const guide = guideActions(app);
+    const page = app.page;
+    const labels = ['Choose your agent', 'Sign in', 'You and your repos', 'Findings you have', 'Bulbboard powers', 'The app and start at login', 'The orchestrator', 'How it works'];
+    // A path (~/…, /a/b, a/b/c, a file name with an extension) or a command (a program and its arguments, a flag).
+    const PATH_OR_COMMAND = /~\/|\/[\w.-]+\/|\b[\w.-]+\/[\w.-]+\/|\.(json|md|mjs|log|plist|swift|sh)\b|\b(xcode-select|npm run|npm i|brew |claude auth|git config|sudo)\b|\bbulbboard (setup|serve|app|open|sessions)\b| --\w/;
+    const quiet = withSetup();
+    quiet.guide = { ...quiet.guide, findings: { dir: '~/.claude/findings', count: 3 } };
+    quiet.startAtLogin = { on: false, file: '/Users/ada/Library/LaunchAgents/com.bulbboard.server.plist' };
+    const troubled = withSetup((s) => {
+      s.claudeVersion = null;
+      s.git = null;
+      s.auth = { ...s.auth, loggedIn: false };
+      s.statusLine = 'stale';
+    });
+    troubled.guide = { ...troubled.guide, findings: { dir: '~/.claude/findings', count: 3 } };
+    troubled.macApp = { installed: false, problem: NO_TOOLS };
+    const items = [
+      planItem('statusline', 'connect', 'Plan usage and the pause'),
+      planItem('guardrails', 'connect', 'Guardrails in every new session', { canApply: false, canUndo: true }),
+      planItem('cli', 'connect', 'The bulbboard command', { fix: 'Remove the old command' }),
+      planItem('trust', 'connect', 'Trust for Bulbboard’s own folders', { canApply: false }),
+      planItem('app', 'start', 'The Mac app', { canApply: false, unavailable: 'The Xcode Command Line Tools are not installed, so the app cannot be built here.' }),
+      planItem('login', 'start', 'Start at login', { canApply: false, canUndo: true }),
+    ];
+    // What each lamp is, by the word beside it: the word of a done item or an ok check is lit gold (busy), what needs you is rose (warn), the rest unlit.
+    const lampProblems = () =>
+      page.evaluate(() => {
+        const out: string[] = [];
+        for (const mark of document.querySelectorAll<HTMLElement>('#guide-body .mark-word, #guide-steps .mark-word')) {
+          const lamp = mark.closest('li, button')?.querySelector<HTMLElement>('.lamp');
+          if (!lamp || mark.closest('.how')) continue;
+          const word = (mark.textContent ?? '').trim().replace(/ · now$/, '');
+          const want = /^(done|ok)$/.test(word) ? 'busy' : /^(needs you|check|failed)$/.test(word) ? 'warn' : /^(to do|not available|unknown|off)$/.test(word) ? 'off' : null;
+          const got = lamp.dataset.activity;
+          if (want === null) out.push(`a word the rule does not know: "${word}" (lamp ${got})`);
+          else if (got !== want) out.push(`"${word}" has a ${got} lamp, not ${want}`);
+        }
+        return out;
+      });
+    for (const [what, state] of [['quiet', quiet], ['troubled', troubled]] as const) {
+      app.demo.useState(state);
+      await guide.open();
+      await guide.openPlanStep('Bulbboard powers', items);
+      for (const label of labels) {
+        await guide.openStep(label);
+        expect(await page.locator('#guide-body').innerText(), `${what}: ${label}`).not.toMatch(PATH_OR_COMMAND);
+        const placeholders = await page.locator('#guide-body [placeholder]').evaluateAll((els) => els.map((el) => el.getAttribute('placeholder')));
+        for (const placeholder of placeholders) expect(placeholder, `${what}: ${label}: a field’s hint`).not.toMatch(PATH_OR_COMMAND);
+        expect(await lampProblems(), `${what}: ${label}: lamps`).toEqual([]);
+      }
+    }
+  });
 
   test('a step ends with one primary button that goes on, Back before it: its own (Continue with Claude Code, Save and show my repos, Open the dashboard) or Continue, which is always enabled and goes to the next step', async ({ app }) => {
     const guide = guideActions(app);
@@ -453,7 +508,7 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(page.getByText(/Keep them apart|Adopt ~/), 'the old labels are gone').toHaveCount(0);
     await expect(own).toBeChecked();
     await expect(adopt).not.toBeChecked();
-    await expect(own).toHaveAccessibleDescription('Your 3 files in ~/.claude/findings stay where they are.');
+    await expect(own).toHaveAccessibleDescription('Your 3 files in findings stay where they are.');
     await expect(adopt).toHaveAccessibleDescription('The Inbox shows them, and sessions add new ones there.');
     await guide.pressInStep('Save the findings choice');
     await guide.assertHeading('Bulbboard powers');
@@ -493,14 +548,14 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     expect((await app.demo.sent('setup.plan')).every((a) => a.body.inApp === false), 'a browser asks for the app’s item').toBe(true);
 
     // A Mac without the Command Line Tools: the state's macApp as the server gives it (src/macApp.ts AppWatch), and the
-    // notice says how to get them (xcode-select --install, then bulbboard again) in place of how to build.
+    // notice says in one sentence what is missing, in place of how to build; the advice with its command is Health's.
     const noTools = withSetup();
     noTools.macApp = { installed: false, problem: NO_TOOLS };
     expect(NO_TOOLS).toContain('xcode-select --install');
     app.demo.useState(noTools);
     await guide.open();
-    await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: `Skipped: ${NO_TOOLS}` } : i)));
-    await expect(page.locator('#guide-body [data-key="guide-app-problem"]')).toHaveText(NO_TOOLS);
+    await guide.openPlanStep('The app and start at login', PLAN.map((i) => (i.id === 'app' ? { ...i, canApply: false, detail: '', unavailable: 'The Xcode Command Line Tools are not installed, so the app cannot be built here.' } : i)));
+    await expect(page.locator('#guide-body [data-key="guide-app-problem"]')).toHaveText('The Xcode Command Line Tools are not installed, so the app cannot be built here.');
     await expect(notice).not.toContainText('Switch it on below');
     await expect(guide.power('The Mac app'), 'no switch where the app cannot be built').toHaveCount(0);
   });
@@ -519,8 +574,8 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
 
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: '2 repos.', outcome: 'chosen', path: '/Users/ada/work', repos: 2, risk: null } });
     await choose.click();
-    await expect(status).toHaveText('Added ~/work: 2 repos.');
-    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /~\/work/ })).toBeChecked();
+    await expect(status).toHaveText('Added work: 2 repos.');
+    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /^work/ })).toBeChecked();
     await expect(choose).toBeFocused();
 
     await app.demo.reply('folders.choose', { ok: true, body: { ok: true, message: 'No folder chosen.', outcome: 'cancelled' } });
@@ -535,7 +590,7 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await app.demo.reply('guide.count', { ok: true, body: { ok: true, message: '1 repos.', path: '/Users/ada/notes', repos: 1, risk: null } });
     await typed.fill('~/notes');
     await page.locator('#guide-body').getByRole('button', { name: 'Add folder', exact: true }).click();
-    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /~\/notes/ })).toBeChecked();
+    await expect(page.locator('#guide-body').getByRole('checkbox', { name: /^notes/ })).toBeChecked();
     expect((await app.demo.sent('guide.count')).map((a) => a.body)).toEqual([{ path: '~/notes' }]);
 
     // Settings, as in the guide: Choose folder… the main button, the folder a line of the field (saved with Save), the typed
@@ -584,7 +639,7 @@ test.describe('the guide’s new steps and Add folder on the demo', () => {
     await expect(status).toHaveText(/The folder window is open/);
     await app.demo.reply('guide.count', { ok: true, body: { ok: true, message: '3 repos.', path: '/Users/ada/src', repos: 3, risk: null } });
     await page.evaluate(() => (window as unknown as { answerFolder: (a: unknown) => void }).answerFolder({ outcome: 'chosen', path: '/Users/ada/src' }));
-    await expect(status).toHaveText('Added ~/src: 3 repos.');
+    await expect(status).toHaveText('Added src: 3 repos.');
     await expect(choose).toBeFocused();
     expect((await app.demo.sent('guide.count')).map((a) => a.body), 'the app’s folder is counted as a typed one').toEqual([{ path: '/Users/ada/src' }]);
     expect(await app.demo.sent('folders.choose'), 'the server opens no window of its own').toEqual([]);

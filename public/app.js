@@ -713,6 +713,11 @@ function tilde(p) {
   return home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p;
 }
 
+/** A folder by its last part (the guide names folders so, never by path): `/Users/ada/Developer` is `Developer`. */
+function folderName(p) {
+  return p.split('/').filter(Boolean).pop() ?? p;
+}
+
 function sourceTime(source, ts) {
   const el = time(ts);
   el.dataset.source = source;
@@ -4541,8 +4546,9 @@ function goToStep(step) {
 }
 
 function checkRow(ok, label, text) {
-  const state = ok === null ? 'unknown' : ok ? 'ok' : 'warn';
-  return h('li', {}, lamp(state, 'small'), h('strong', {}, label, markWord(state)), h('span', {}, text));
+  // The guide's lamps: what is fine is lit gold (as a done item is), what needs you is rose, what is not known is unlit.
+  const state = ok === null ? 'unknown' : ok ? 'busy' : 'warn';
+  return h('li', {}, lamp(state, 'small'), h('strong', {}, label, markWord(state, ok ? 'ok' : undefined)), h('span', {}, text));
 }
 
 /** The setup summary's line about the Preferred language: where it is set, and what stays English. */
@@ -4678,8 +4684,9 @@ function guideSignIn() {
     h(
       'ul',
       { class: 'check-rows' },
-      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', claudeSetupText(setup)),
-      checkRow(Boolean(setup?.git), 'git', setup?.git ?? 'Not found. Install it with xcode-select --install.'),
+      // No command to run is drawn here (Health says what to run): the guide says what is missing, in a sentence.
+      checkRow(Boolean(setup?.claudeVersion), 'Claude Code', setup?.claudeVersion ?? (setup?.agents?.some((a) => a.id === setup.agent && !a.onPath) ? 'Not found on the server’s PATH.' : 'Does not answer.')),
+      checkRow(Boolean(setup?.git), 'git', setup?.git ?? 'Not found. Install git, then check again.'),
       checkRow(signedIn ?? null, 'Signed in', signedIn ? how || 'Yes' : signedIn === null ? 'Claude Code did not answer in time.' : 'No'),
     ),
     signedIn === false
@@ -4687,7 +4694,7 @@ function guideSignIn() {
           'div',
           { class: 'detail-actions' },
           button('Sign in in a terminal', () => act('terminals.open', { kind: 'auth' }, key), { key, quiet: false, pending: ui.pending.has(key) }),
-          h('small', {}, 'Claude Code opens your browser; this page notices when you are done. Or run ', h('code', {}, 'claude auth login'), ' yourself.'),
+          h('small', {}, 'Claude Code opens your browser; this page notices when you are done.'),
         )
       : null,
     h('div', { class: 'detail-actions' }, button('Check again', () => refresh({ source: 'setup' }), { key: 'guide-check' })),
@@ -4779,14 +4786,14 @@ function guideYou() {
           'label',
           {},
           h('input', { type: 'checkbox', checked: you.chosen.has(f.path), onchange: (e) => (e.target.checked ? you.chosen.add(f.path) : you.chosen.delete(f.path)) }),
-          h('code', {}, tilde(f.path)),
+          h('strong', {}, folderName(f.path)),
           h('small', {}, f.repos ? plural(f.repos, 'repo') : 'no repos'),
           f.risk ? h('small', { class: 'block', dataset: { tone: 'warn' } }, f.risk) : null,
         ),
       ),
       guideFolderPicker(you, key),
       h('small', {}, 'Bulbboard reads folder names only. Files that iCloud moved to the cloud are never downloaded.'),
-      risky.length && ui.guide.advice ? h('p', { class: 'hint', dataset: { tone: 'warn' } }, ui.guide.advice) : null,
+      risky.length && ui.guide.advice ? h('p', { class: 'hint', dataset: { tone: 'warn' } }, 'Desktop, Documents and Downloads need a macOS permission, and iCloud can move files there to the cloud. A folder of its own, such as Developer, has neither problem.') : null,
     ),
     h(
       'fieldset',
@@ -4811,7 +4818,7 @@ function guideYou() {
             goToStep(stepAfter('you'));
           }
         }), { key: 'guide-save', quiet: false, pending: ui.pending.has(key), disabled: you.chosen.size === 0 }),
-      h('small', {}, 'Saved to ', h('code', {}, tilde(s.settings.file)), '. Settings has the rest.'),
+      h('small', {}, 'Saved in Settings, which has the rest.'),
     ),
     flashLine(key),
   );
@@ -4838,7 +4845,7 @@ function guideFolderPicker(you, key) {
     const result = await chooseFolder();
     if (result.outcome === 'chosen') addGuideFolder(you, result);
     if (result.outcome === 'blocked') ui.guide.typePath = true;
-    ui.guide.pick = { state: result.outcome, message: result.outcome === 'chosen' ? `Added ${tilde(result.path)}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.` : result.message };
+    ui.guide.pick = { state: result.outcome, message: result.outcome === 'chosen' ? `Added ${folderName(result.path)}: ${result.repos ? plural(result.repos, 'repo') : 'no repos'}.` : result.message };
     ui.guide = { ...ui.guide };
     renderGuide();
     document.querySelector(`[data-key="${result.outcome === 'blocked' ? 'guide-extra' : 'guide-choose'}"]`)?.focus();
@@ -4868,7 +4875,7 @@ function guideFolderPicker(you, key) {
       h(
         'div',
         { class: 'form-row' },
-        h('label', { class: 'field' }, h('span', {}, 'Folder path'), h('input', { type: 'text', placeholder: '~/work', value: ui.guide.extra, dataset: { key: 'guide-extra' }, oninput: (e) => (ui.guide.extra = e.target.value) })),
+        h('label', { class: 'field' }, h('span', {}, 'Folder path'), h('input', { type: 'text', placeholder: 'A folder with repos', value: ui.guide.extra, dataset: { key: 'guide-extra' }, oninput: (e) => (ui.guide.extra = e.target.value) })),
         button('Add folder', () => void typed(), { key: 'guide-add' }),
       ),
     ),
@@ -5024,7 +5031,7 @@ function guideFindings() {
   }
   const files = plural(offer.count, 'file');
   const choices = [
-    ['own', 'Start with an empty Inbox', `Your ${files} in ${offer.dir} ${offer.count === 1 ? 'stays' : 'stay'} where ${offer.count === 1 ? 'it is' : 'they are'}.`],
+    ['own', 'Start with an empty Inbox', `Your ${files} in ${folderName(offer.dir)} ${offer.count === 1 ? 'stays' : 'stay'} where ${offer.count === 1 ? 'it is' : 'they are'}.`],
     ['adopt', 'Use my existing findings', 'The Inbox shows them, and sessions add new ones there.'],
   ];
   return h(
@@ -5082,7 +5089,8 @@ function guideStart() {
           s.macApp?.problem
             ? [
                 h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar.'),
-                h('p', { dataset: { tone: 'warn', key: 'guide-app-problem' } }, s.macApp.problem),
+                // The advice with its command is Health's and the docs'; here one sentence says what is missing.
+                h('p', { dataset: { tone: 'warn', key: 'guide-app-problem' } }, 'The Xcode Command Line Tools are not installed, so the app cannot be built here.'),
               ]
             : h('p', {}, 'You are using Bulbboard in a browser. The Mac app gives it its own window and a lamp on the menu bar. Switch it on below (about 20 s, nothing is downloaded).'),
         )
@@ -5103,7 +5111,7 @@ function guideOrchestrator() {
     h('h3', { tabindex: -1 }, 'The orchestrator'),
     h('p', {}, 'A Claude Code session you give requests to. It starts workers in your repos, waits for them and reports back; it never edits a repo itself.'),
     orch?.live
-      ? h('ul', { class: 'check-rows' }, checkRow(true, 'Running', `${activityText(orch)}, in ~/.config/bulbboard/orchestrator`))
+      ? h('ul', { class: 'check-rows' }, checkRow(true, 'Running', activityText(orch)))
       : h(
           'div',
           { class: 'detail-actions' },

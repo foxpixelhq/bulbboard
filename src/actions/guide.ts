@@ -60,7 +60,14 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
       const undo = fix ? [] : remove.filter((s) => item.steps.includes(s.id) && s.apply && !(s.id === 'runtime' && keepsRuntime(item.id)));
       // The runtime step is planned either way, but it is not this item's job where there is no login item to start
       // with it; an app that cannot be built here says why (no Swift compiler, a run through npx) in its place.
-      const appReason = item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply) ? (todo.find((s) => s.id === 'app')?.detail ?? null) : null;
+      // One sentence of what is missing, no path and no command: the page draws it as it is (the advice is Health's and the docs').
+      const appStep = todo.find((s) => s.id === 'app');
+      const appReason =
+        item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply)
+          ? appStep?.detail.startsWith('Skipped:')
+            ? 'The Xcode Command Line Tools are not installed, so the app cannot be built here.'
+            : 'Bulbboard runs through npx here, so the app cannot be built.'
+          : null;
       const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : appReason;
       const steps = unavailable ? [] : todo;
       return {
