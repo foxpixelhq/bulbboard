@@ -197,7 +197,8 @@ describe('bulbboard setup and a findings folder another tool filled', () => {
         continue;
       }
       assert.match(out, /~\/\.claude\/findings holds 2 files that Bulbboard did not create/, what);
-      assert.match(out, expected === 'own' ? /uses its own folder/ : /adopts it/, what);
+      assert.match(out, expected === 'own' ? /Start with an empty Inbox: your 2 files stay where they are/ : /Use my existing findings: the Inbox shows them.*Your files stay where they are/, what);
+      assert.doesNotMatch(out, /leaves yours alone|Bulbboard adopts it/, `${what}: the old words are gone`);
     }
   });
 });

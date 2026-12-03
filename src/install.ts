@@ -690,10 +690,10 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     if (foreign) {
       const files = `${foreign.count} file${foreign.count === 1 ? '' : 's'}`;
       if (options.findings === 'adopt') {
-        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create; Bulbboard adopts it and shows them in the inbox.`;
+        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create. Use my existing findings: the Inbox shows them, and sessions add new ones there. Your files stay where they are.`;
       } else {
         initial.findingsDir = ownFindingsDir(ctx.home, ctx.env);
-        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create, so Bulbboard uses its own folder ${initial.findingsDir} and leaves yours alone (rerun setup with --adopt-findings to read yours instead).`;
+        findingsNote = ` ${foreign.dir} holds ${files} that Bulbboard did not create. Start with an empty Inbox: your ${files} stay where they are, and Bulbboard uses its own folder ${initial.findingsDir} (rerun setup with --adopt-findings to use your existing findings instead).`;
       }
     }
     steps.push({

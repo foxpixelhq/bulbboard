@@ -7,6 +7,12 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Changed
+
+- The setup guide's Findings step names its two choices "Start with an empty Inbox" and "Use my existing findings",
+  each with one line on what happens to your files and the Inbox, and says what a finding is. Settings (Findings
+  folder) and the docs use the same words. What each choice does is unchanged.
+
 ## [1.0.5] - 2026-12-02
 
 ### Added

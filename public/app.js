@@ -4944,16 +4944,15 @@ function guideFindings() {
     );
   }
   const files = plural(offer.count, 'file');
-  const own = tilde(s.settings.file).replace(/[^/]+$/, 'findings');
   const choices = [
-    ['own', 'Keep them apart', `Bulbboard keeps its own findings in ${own} and leaves the ${files} in ${offer.dir} as they are.`],
-    ['adopt', `Adopt ${offer.dir}`, `The Inbox shows its ${files} as findings, and sessions park new ones there too.`],
+    ['own', 'Start with an empty Inbox', `Your ${files} in ${offer.dir} ${offer.count === 1 ? 'stays' : 'stay'} where ${offer.count === 1 ? 'it is' : 'they are'}.`],
+    ['adopt', 'Use my existing findings', 'The Inbox shows them, and sessions add new ones there.'],
   ];
   return h(
     'section',
     { class: 'guide-step' },
     h('h3', { tabindex: -1 }, 'Findings you have'),
-    h('p', {}, `${offer.dir} holds ${files} that Bulbboard did not create, left there by another tool. Bulbboard reads one findings folder; say which.`),
+    h('p', {}, 'A finding is a note a session leaves about something it noticed. Nothing is deleted either way.'),
     h(
       'fieldset',
       { class: 'folder-choice findings-choice' },
@@ -4974,7 +4973,7 @@ function guideFindings() {
         act('guide.findings', { choice: ui.guide.findingsChoice }, key).then((r) => {
           if (r.ok) goToStep(stepAfter('findings'));
         }), { key: 'guide-findings-save', quiet: false, pending: ui.pending.has(key) }),
-      h('small', {}, 'Saved as the Findings folder setting. Nothing in ', h('code', {}, offer.dir), ' is moved or changed either way.'),
+      h('small', {}, 'Saved as the Findings folder setting.'),
     ),
     flashLine(key),
   );
