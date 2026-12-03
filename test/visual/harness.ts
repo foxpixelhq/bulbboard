@@ -78,6 +78,8 @@ function staticFile(pathname: string): { file: string; type: string } | null {
   const vendor = Object.fromEntries(Object.entries(files).map(([name, file]) => [`/vendor/${name}`, file]));
   const types: Record<string, string> = { html: 'text/html; charset=utf-8', mjs: 'text/javascript; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
   if (pathname === '/') return { file: path.join(PUBLIC, 'index.html'), type: types.html! };
+  // The Mac app's loading screen, which the app hands out itself; here it is served like the page.
+  if (pathname === '/loading.html') return { file: path.join(PUBLIC, 'loading.html'), type: types.html! };
   if (vendor[pathname]) return { file: vendor[pathname], type: types[pathname.split('.').pop()!]! };
   const flat = /^\/([\w-]+)\.(js|css|svg|woff2)$/.exec(pathname);
   return flat ? { file: path.join(PUBLIC, `${flat[1]}.${flat[2]}`), type: types[flat[2]!]! } : null;
@@ -286,6 +288,8 @@ export interface OpenOptions extends Backend {
   ready?: boolean;
   /** The page's query, such as ?modules=off. */
   search?: string;
+  /** Another page of public/ than the board (loading.html, the Mac app's loading screen). */
+  file?: 'loading.html';
 }
 
 /** Opens the page at NOW on the frozen clock, served by `backend`, and waits until it shows the view. */
@@ -299,7 +303,7 @@ export async function openPage(page: Page, options: OpenOptions = {}): Promise<v
   await page.routeWebSocket(/\/api\/terminals\/[\w-]+\/socket$/, (ws) => terminal(ws, options, sent));
   const route = options.view ? `/${options.view}` : '';
   const hash = options.token === false ? (route ? `#${route}` : '') : `#${route ? `${route}&` : ''}token=${TOKEN}`;
-  await page.goto(`${ORIGIN}/${options.search ?? ''}${hash}`);
+  await page.goto(`${ORIGIN}/${options.file ?? ''}${options.search ?? ''}${options.file ? '' : hash}`);
   if (options.ready !== false && options.unreadable === undefined) {
     // The status screen closes once the first state is drawn.
     await expect(page.getByRole('dialog')).toHaveCount(0);

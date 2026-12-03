@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bulbboard</title>
+    <!-- The Mac app's loading screen (mac/Bulbboard.swift, loading.js): the status screen of index.html (the
+         same dialog, test/loading-screen.test.ts keeps them equal) on its own, shown from the package's own
+         files while Bulbboard's server starts. No server, no token, no board behind it. -->
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="palette.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="loading.js"></script>
+  </head>
+  <body>
+    <dialog class="status-screen" id="status-screen" open aria-labelledby="status-title" data-kind="starting" data-mood="live">
+      <div class="status-exchange" aria-hidden="true"><div class="exchange-stage" id="status-exchange"></div></div>
+      <div class="status-board" aria-hidden="true"><div class="status-lights" id="status-lights"></div></div>
+      <div class="status-message" id="status-message" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">
+        <h2 class="status-title" id="status-title">One moment, please…</h2>
+        <div class="status-steps" id="status-steps" hidden></div>
+        <div class="status-detail" id="status-detail">Starting Bulbboard…</div>
+      </div>
+      <p class="status-retry" id="status-retry" hidden></p>
+      <div class="status-actions" id="status-actions"></div>
+    </dialog>
+  </body>
+</html>

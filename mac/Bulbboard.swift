@@ -846,6 +846,86 @@ final class AppBridge: NSObject, WKScriptMessageHandlerWithReply {
   }
 }
 
+// MARK: loading screen
+
+// Loading screen: begin (test/loading-screen.test.ts compiles this block as it is, with Foundation only)
+/// The scheme the loading screen loads under (bulbboard-app://page/loading.html). WebKit does not run ES modules
+/// from file://, and the screen is the page's own modules, so the package's files are handed out here instead.
+let packageScheme = "bulbboard-app"
+
+/// The content type of a file of public/ the loading screen may ask for, by extension; nil for anything else.
+func packageFileType(_ name: String) -> String? {
+  switch (name as NSString).pathExtension {
+  case "html": return "text/html; charset=utf-8"
+  case "js": return "text/javascript; charset=utf-8"
+  case "css": return "text/css; charset=utf-8"
+  case "svg": return "image/svg+xml"
+  case "woff2": return "font/woff2"
+  default: return nil
+  }
+}
+
+/// A flat file of the package's public/ folder by plain name (letters, digits, - _ and one dot), so no path can
+/// climb out of the folder, and only one of the types above, as src/server.ts's PUBLIC_NAME allows. Nil otherwise.
+func packageFile(in folder: URL, path: String) -> (url: URL, type: String)? {
+  let name = String(path.drop(while: { $0 == "/" }))
+  guard name.range(of: #"^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$"#, options: .regularExpression) != nil,
+    let type = packageFileType(name)
+  else { return nil }
+  return (folder.appendingPathComponent(name), type)
+}
+
+/// What the window's own screen says (the loading screen, or plain words when its files are not there).
+enum Screen: String {
+  /// Bulbboard's server is starting.
+  case starting
+  /// Bulbboard is not running and this app cannot start it.
+  case offline
+  /// Something went wrong: the title says what, the detail why.
+  case error
+}
+
+/// The address of the loading screen for these words (loading.js reads them from the query).
+func loadingScreenURL(_ screen: Screen, title: String?, detail: String?) -> URL? {
+  var parts = URLComponents()
+  parts.scheme = packageScheme
+  parts.host = "page"
+  parts.path = "/loading.html"
+  parts.queryItems = [URLQueryItem(name: "kind", value: screen.rawValue)]
+    + [("title", title), ("detail", detail)].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+  return parts.url
+}
+// Loading screen: end
+
+/// Where the loading screen is: public/loading.html of the installed package (the folder setup recorded, else
+/// the one the app was built for). Nil when there is no such file, and the window then says its words plainly.
+func loadingScreenFolder() -> URL? {
+  guard let root = projectRoot() else { return nil }
+  let folder = URL(fileURLWithPath: (root as NSString).appendingPathComponent("public"), isDirectory: true)
+  return FileManager.default.fileExists(atPath: folder.appendingPathComponent("loading.html").path) ? folder : nil
+}
+
+/// Hands the loading screen its files from disk: no network, and no server needed.
+final class PackageFiles: NSObject, WKURLSchemeHandler {
+  func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+    guard let url = urlSchemeTask.request.url, let folder = loadingScreenFolder(),
+      let file = packageFile(in: folder, path: url.path),
+      let data = try? Data(contentsOf: file.url),
+      let response = HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+        headerFields: ["Content-Type": file.type, "Content-Length": String(data.count), "Cache-Control": "no-store"])
+    else {
+      urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+      return
+    }
+    urlSchemeTask.didReceive(response)
+    urlSchemeTask.didReceive(data)
+    urlSchemeTask.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKNavigationDelegate,
   WKUIDelegate, UNUserNotificationCenterDelegate
 {
@@ -1003,6 +1083,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     let config = WKWebViewConfiguration()
     config.userContentController.addScriptMessageHandler(AppBridge(owner: self), contentWorld: .page, name: "bulbboardApp")
+    config.setURLSchemeHandler(PackageFiles(), forURLScheme: packageScheme)
     let webView = WKWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self
     webView.uiDelegate = self
@@ -1023,7 +1104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     self.webView = webView
     window.makeKeyAndOrderFront(nil)
 
-    showMessage("Starting Bulbboard…")
+    showMessage(.starting, detail: "Starting Bulbboard…")
     Task { await connect(intent) }
   }
 
@@ -1072,7 +1153,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func connect(_ intent: Intent? = nil) async {
     if !(await serverAnswers()) {
       guard let root = projectRoot() else {
-        showMessage("Bulbboard is not running, and this app does not know where it is installed. Rebuild it with bulbboard app.")
+        showMessage(
+          .offline, title: "Bulbboard isn’t running",
+          detail: "This app does not know where Bulbboard is installed, so it cannot start it. Rebuild the app with bulbboard app.")
         return
       }
       starting = true
@@ -1101,9 +1184,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let url = URL(string: "http://127.0.0.1:\(port)/?load=\(loads)\(extra)#token=\(token)")
     else {
       if let why = portProblem {
-        showMessage("Could not check who listens on port \(port) (\(why)), so the page was not opened: its link holds the token.")
+        showMessage(
+          .error, title: "The page was not opened",
+          detail: "Could not check who listens on port \(port) (\(why)), so the page was not opened: its link holds the token.")
       } else {
-        showMessage("Bulbboard did not start. Run npm start in \(projectRoot() ?? "the project folder") to see why; its log is in ~/.config/bulbboard.")
+        showMessage(
+          .error, title: "Bulbboard did not start",
+          detail: "Run npm start in \(projectRoot() ?? "the project folder") to see why; its log is in ~/.config/bulbboard.")
       }
       return
     }
@@ -1130,7 +1217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let script = (root as NSString).appendingPathComponent("bin/bulbboard.mjs")
     guard isProject(root) else {
       showMessage(
-        "Bulbboard cannot start: \(script) was not found (uninstalled or moved). "
+        .error, title: "Bulbboard cannot start",
+        detail: "\(script) was not found (uninstalled or moved). "
           + "Run setup again to fix it: bulbboard setup (in a clone: npm run setup)")
       return false
     }
@@ -1138,7 +1226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let recorded = recordedNode() {
       guard FileManager.default.isExecutableFile(atPath: recorded) else {
         showMessage(
-          "Bulbboard cannot start: node was not found at \(recorded). It moved, for example after an nvm or fnm upgrade. "
+          .error, title: "Bulbboard cannot start",
+          detail: "node was not found at \(recorded). It moved, for example after an nvm or fnm upgrade. "
             + "Run setup again to fix it: bulbboard setup (in a clone: npm run setup)")
         return false
       }
@@ -1163,7 +1252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       try process.run()
       server = process
     } catch {
-      showMessage("Could not start Bulbboard: \(error.localizedDescription)")
+      showMessage(.error, title: "Bulbboard did not start", detail: error.localizedDescription)
       return false
     }
     return true
@@ -1206,13 +1295,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     return kill(pid, SIGTERM) == 0 ? nil : "Could not stop the server (pid \(pid)): \(String(cString: strerror(errno)))."
   }
 
-  func showMessage(_ text: String) {
-    let escaped = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-    let html = """
-      <body style="margin:0;display:grid;place-items:center;height:100vh;background:#1d0f23;color:#dcc6d4;\
-      font:15px -apple-system,sans-serif"><p style="max-width:48ch;text-align:center">\(escaped)</p></body>
-      """
-    DispatchQueue.main.async { self.webView?.loadHTMLString(html, baseURL: nil) }
+  /// Says `detail` in the window: on the loading screen (the page's status screen with the map, public/loading.html,
+  /// from the package's own files), else, when those files are not there, as plain words. A loading screen that is
+  /// up already changes its words and is not loaded again, so the map does not start over.
+  func showMessage(_ screen: Screen, title: String? = nil, detail: String) {
+    DispatchQueue.main.async {
+      guard let webView = self.webView else { return }
+      guard loadingScreenFolder() != nil, let url = loadingScreenURL(screen, title: title, detail: detail) else {
+        let escaped = detail.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        let html = """
+          <body style="margin:0;display:grid;place-items:center;height:100vh;background:#1d0f23;color:#dcc6d4;\
+          font:15px -apple-system,sans-serif"><p style="max-width:48ch;text-align:center">\(escaped)</p></body>
+          """
+        webView.loadHTMLString(html, baseURL: nil)
+        return
+      }
+      let words: [String: String] = ["kind": screen.rawValue, "title": title ?? "", "detail": detail]
+      if webView.url?.scheme == packageScheme, !webView.isLoading,
+        let json = try? JSONSerialization.data(withJSONObject: words), let text = String(data: json, encoding: .utf8)
+      {
+        webView.evaluateJavaScript("window.bulbboardLoading?.say(\(text))", completionHandler: nil)
+      } else {
+        _ = webView.load(URLRequest(url: url))
+      }
+    }
   }
 
   // MARK: menu bar
@@ -1337,7 +1443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     waiter.standardOutput = FileHandle.nullDevice
     waiter.standardError = FileHandle.nullDevice
     do { try waiter.run() } catch {
-      showMessage("Could not relaunch: \(error.localizedDescription)")
+      showMessage(.error, title: "Could not relaunch", detail: error.localizedDescription)
       return
     }
     quitDecided = true
@@ -1442,7 +1548,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let now = Date()
     crashReloads = crashReloads.filter { now.timeIntervalSince($0) < 60 } + [now]
     guard crashReloads.count <= 3 else {
-      showMessage("The page stopped \(crashReloads.count) times within a minute, so it was not loaded again. Use View, Reload when you want to try again.")
+      showMessage(
+        .error, title: "The page stopped",
+        detail: "It stopped \(crashReloads.count) times within a minute, so it was not loaded again. Use View, Reload when you want to try again.")
       return
     }
     Task { await connect() }

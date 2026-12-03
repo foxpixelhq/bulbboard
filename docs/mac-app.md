@@ -21,6 +21,15 @@ sends the token, it checks that the listener on the port runs as you; the open w
 asking that port afterwards ([security model](security-model.md#where-the-lines-are)). Links to GitHub open in
 your browser. It is built on your machine and signed only for it; giving it to others needs a Developer ID and notarisation.
 
+While the server starts, and when it is not running or did not start, the window shows the page's own status
+screen (the world map of the exchange, "One moment, please…"), not a line of plain text. It is
+`public/loading.html` of the installed package, drawn by the same `status.js` and `exchange.js` as the page's
+screen, handed to the window by the app itself under its own scheme (`bulbboard-app://`, which serves only the flat
+files of `public/` and only to this window): no network and no server are needed, and WebKit does not run the page's
+modules from `file://`. It follows reduced motion as the page does. The window changes over to the page when the
+server answers. Without the package's files (the app does not know where Bulbboard is installed) the window says the
+same words as plain text.
+
 The lamp is the page's lamp component ([lamps.md](lamps.md)) at its small size, in the page's three looks and no
 others ([The lamps](features.md#the-lamps)): rose with its ring apart from it when a session calls (waits for you, with
 how many beside it), full while sessions work (with how many; one that waits on another session is "on hold" and does

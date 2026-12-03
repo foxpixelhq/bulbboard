@@ -50,6 +50,11 @@
     "reason": "test/mac-notice.test.ts: compiles the Mac app with swiftc, which exists on macOS only"
   },
   {
+    "name": "mac app: the loading screen",
+    "os": "linux",
+    "reason": "test/loading-screen.test.ts: compiles the Mac app's loading screen block with swiftc, which exists on macOS only"
+  },
+  {
     "name": "is how npm start --open opens the page: open gets the redirect file, no command line holds the token",
     "os": "linux",
     "reason": "test/launch.test.ts: opens the page with macOS's /usr/bin/open and osascript, which the test fakes by path"
