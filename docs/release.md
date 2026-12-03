@@ -57,7 +57,10 @@ A person decides steps 1, 3 (the merge), 5 and 6. Nothing in CI makes a tag or m
      schedule or by hand; a pull request's run is the lighter gate and does not count. While the tag's own run is
      running (up to about 45 minutes), the job waits for it. It stops at a failed run of the tag (even when another
      full run of the commit passed: re-run the tag's run to go on), at a failed full run with none that passed, at
-     no full run after 15 minutes, and after 100 minutes in all. Nothing is published then.
+     no full run after 15 minutes, and after 100 minutes in all. Nothing is published then. It asks GitHub twice
+     per round, for the runs of the commit (`head_sha`) and for the newest runs of `ci.yml` unfiltered, and matches
+     the commit itself: GitHub's filtered lists showed no run for minutes after the tag's run had ended (1.0.5), and
+     "no full run" is only said when neither list has a run of the tag.
   3. `github-release`: `gh release create vX.Y.Z <tgz> <tgz>.sha256 --verify-tag` with the version's CHANGELOG.md
      section as notes. `--verify-tag`: the Release is made for the pushed tag, never for a new one.
   4. `npm`, last: `npm publish <tgz> --provenance --access public --ignore-scripts`, then
@@ -85,6 +88,12 @@ breaks first.
 counts as made, and a version npm already has with the same `dist.integrity` counts as published. With another
 tarball, either one fails the job and nothing is changed: a published version is never replaced, a fix is a new
 version. So a run that failed halfway (npm down, a slow CI) is fixed by **Re-run failed jobs**.
+
+**When the release job stopped before publishing** (`wait-ci` gave up or found a failed run; the log ends with
+"Nothing was published."): wait until CI's full run of the tag (`ci.yml`, event push) has passed, re-running that
+run first if it failed. Then open the `package.yml` run of the tag and choose **Re-run failed jobs** once. The job
+asks CI again and goes on to the Release and npm. Nothing is published twice: the steps after `wait-ci` had not
+run, and any that had counts as done (see above).
 
 **The window before the tap.** Between step 4 of the job and step 6 above, npm has the new version while the tap
 still has the old formula. A Homebrew install reads the tap's formula, not npm's `latest`, so it offers the version

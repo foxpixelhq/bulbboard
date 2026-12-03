@@ -13,6 +13,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   each with one line on what happens to your files and the Inbox, and says what a finding is. Settings (Findings
   folder) and the docs use the same words. What each choice does is unchanged.
 
+### Fixed
+
+- The release job's wait for CI finds the tag's own run while it runs and after it ended, even when GitHub's
+  filtered run lists do not show it yet; 1.0.5 gave up after 15 minutes on a run that was in progress.
+
 ## [1.0.5] - 2026-12-02
 
 ### Added
