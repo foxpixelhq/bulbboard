@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeLine, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItems, skillsItem, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -86,6 +86,27 @@ describe('why Claude Code does not start, on the page', () => {
     for (const [code, shown] of [[127, /^This terminal ended with exit code 127\. If it ended at once, Health and the server log/], [0, /^This terminal ended\. Close the tab/], [null, /^This terminal ended\. Close the tab/]] as const) {
       assert.match(terminalEnded(code), shown, String(code));
     }
+  });
+});
+
+describe('Health › Claude Code says one line first, then only what needs you', () => {
+  it('works with the version, or how many surfaces changed; a check that could not be told is no problem and never a "?"', () => {
+    const ok = { surface: 'a', ok: true, detail: 'fine' };
+    const unknown = { surface: 'Flags', ok: null, detail: 'Claude Code 2.1.999 is newer than 2.1.332.' };
+    const bad = { surface: 'Job files', ok: false, detail: 'long', short: 'Job files changed.', docs: 'changed-surface' };
+    const rows: Array<[Array<unknown>, RegExp, string[]]> = [
+      [[ok, unknown], /^Works with Claude Code 2\.1\.999$/, []],
+      [[ok, bad, { ...bad, surface: 'Transcripts', short: undefined, docs: undefined }], /^Claude Code 2\.1\.999: 2 surfaces changed\.$/, ['Job files changed.', 'Claude Code changed something Bulbboard reads.']],
+    ];
+    for (const [checks, line, needs] of rows) {
+      const report: Any = { agent: 'claude', version: '2.1.999', checks };
+      assert.match(claudeLine(report), line);
+      assert.deepEqual((claudeNeeds(report) as Any[]).map((n) => n.text), needs);
+      const words = (claudeChecks(report) as Any[]).map((c) => c.word);
+      assert.equal(words.length, checks.length, 'the details list every check');
+      assert.ok(words.every((w: string) => ['ok', 'changed', 'not checked'].includes(w)), words.join());
+    }
+    assert.equal((claudeChecks({ checks: [unknown] } as Any) as Any[])[0].word, 'not checked');
   });
 });
 

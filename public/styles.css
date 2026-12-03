@@ -9386,3 +9386,26 @@ a.doc-link:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Health › Claude Code: the full checkup behind Details, one line per check in the page's small text. */
+.claude-details {
+  margin-top: 10px;
+}
+
+.claude-details .check-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+.claude-details .check-list strong {
+  font-weight: 500;
+}
+
+.claude-details [data-check='bad'] strong {
+  color: var(--bad-ink);
+}

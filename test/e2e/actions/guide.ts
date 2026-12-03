@@ -118,7 +118,7 @@ export const guideActions = (app: App) => {
       await expect(page.locator('#guide-body input, #guide-body textarea')).toHaveCount(0);
       await expect.poll(() => page.locator('#guide-body select').evaluateAll((ss) => ss.map((s) => (s as HTMLElement).dataset.key))).toEqual(['guide-defaultModel', 'guide-defaultEffort']);
     },
-    /** A step's lamp, by what it says (ok when done). */
+    /** A step's lamp, by what it says (busy, the gold lamp, when done). */
     assertStepLamp: (label: string, activity: RegExp, done: boolean) => {
       const lamp = page.locator('#guide-steps').getByRole('button', { name: new RegExp(label) }).locator('.lamp');
       return done ? expect(lamp).toHaveAttribute('data-activity', activity) : expect(lamp).not.toHaveAttribute('data-activity', activity);

@@ -107,6 +107,18 @@ describe('the checkup', () => {
     assert.equal(current.checks.find((c) => c.surface === CLAUDE_VERSION_CHECK)?.ok, true);
   });
 
+  it('a claude newer than the recorded --help is not a problem: its flag and command checks are "not checked", worded calmly, and the line Health says is that it works', async () => {
+    const newer = await runCheckup({ run: claudeAt('2.1.999'), timeoutMs: 1000, limits: null, transcripts: null });
+    const unchecked = newer.checks.filter((c) => c.surface.startsWith('Flags:') || c.surface.startsWith('Commands:'));
+    assert.equal(unchecked.length, 2);
+    for (const c of unchecked) {
+      assert.equal(c.ok, null, c.surface);
+      assert.match(c.detail, /is newer than .*Nothing is known to have changed/, c.surface);
+      assert.doesNotMatch(c.detail, /outside/, c.surface);
+    }
+    assert.equal(newer.checks.some((c) => c.ok === false && c.surface.startsWith('Flags:')), false);
+  });
+
   it('leaves the version check open when claude gave no version (claude --version already fails then)', async () => {
     const none: Runner = async () => result({ code: null, spawnError: 'spawn claude ENOENT' });
     const report = await runCheckup({ run: none, timeoutMs: 1000, limits: null, transcripts: null });

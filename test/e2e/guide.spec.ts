@@ -41,7 +41,7 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   app.demo.useState(mac);
   await guide.open();
   await guide.openPlanStep('The app and start at login', [item({ canApply: false })]);
-  await guide.assertPlan([/Start at login/, /Done/], /Set it up|Not available yet/);
+  await guide.assertPlan([/Start at login\s+done/], /Set it up|Not available yet/);
   await guide.assertPanel([/Bulbboard starts when you log in \(LaunchAgent\)/], [/systemd/]);
 
   // Elsewhere: "not available yet" with the platform's reason, not counted as left to set up.
@@ -172,7 +172,7 @@ test.describe('the guide’s first steps on the demo', () => {
     expect(found.repos.length, 'the demo finds repos').toBeGreaterThan(0);
     app.demo.useState(found);
     await guide.open();
-    await guide.assertStepLamp('You and your repos', /^ok$/, true);
+    await guide.assertStepLamp('You and your repos', /^busy$/, true);
     await openPage(app, 'repos', { load: 'chip' });
     await expect(app.page.locator('#setup-chip'), 'every step before How it works is done').toBeHidden();
     // The setup is done, so the guide is not a second place for the settings it set: each of its steps points to Settings, which has
@@ -192,7 +192,7 @@ test.describe('the guide’s first steps on the demo', () => {
     none.repos = [];
     app.demo.useState(none);
     await openPage(app, 'setup', { load: 'none' });
-    await guide.assertStepLamp('You and your repos', /^ok$/, false);
+    await guide.assertStepLamp('You and your repos', /^busy$/, false);
 
     // A first start: the steps to How it works, no tour while the guide runs, the tour once it ends.
     const first = withSetup();

@@ -415,7 +415,7 @@ export async function assertNowLooks(app: App, expected: string[]): Promise<void
 export async function assertGuideSteps(app: App, activities: string[]): Promise<void> {
   await expect.poll(async () => (await lampMarks(app, '#guide-steps')).map((m) => m.activity), 'the state of each step of the guide').toEqual(activities);
   const steps = await lampMarks(app, '#guide-steps');
-  for (const m of steps) expect(m.text, `its word: ${m.text}`).toMatch(({ ok: /done/, warn: /now/ } as Record<string, RegExp>)[m.activity]!);
+  for (const m of steps) expect(m.text, `its word: ${m.text}`).toMatch(({ busy: /done/, warn: /needs you/, off: /to do/ } as Record<string, RegExp>)[m.activity]!);
   expect(steps.find((m) => m.activity === 'warn')?.state, 'the step you are on is Calling').toBe('waiting');
 }
 

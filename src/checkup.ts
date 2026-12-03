@@ -247,7 +247,9 @@ export async function runCheckup({ agent = DEFAULT_AGENT, run, timeoutMs, limits
           detail:
             v === null
               ? 'claude gave no version, so the recorded claude --help could not be matched.'
-              : `Claude Code ${v} is outside ${MIN_CLAUDE_VERSION} to ${HELP_RECORDED_VERSION}, the versions whose claude --help was recorded. The checkup does not run --help (without a terminal it can start a model turn): compare claude --help in a terminal.`,
+              : compareVersions(v, HELP_RECORDED_VERSION) > 0
+                ? `Claude Code ${v} is newer than ${HELP_RECORDED_VERSION}, the version whose claude --help was recorded, so these were not compared. Nothing is known to have changed; the other checks cover what Bulbboard reads. To compare, run claude --help in a terminal (the checkup does not: without a terminal it can start a model turn).`
+                : `Claude Code ${v} is older than ${MIN_CLAUDE_VERSION}, the oldest version whose claude --help was recorded, so these were not compared. To compare, run claude --help in a terminal (the checkup does not: without a terminal it can start a model turn).`,
         };
   checks.push({ surface: 'Flags: --bg, --resume, --name, --model, --effort', ...fromHelp('All') });
   checks.push({ surface: `Commands: ${COMMANDS.join(', ')}`, ...fromHelp('All') });

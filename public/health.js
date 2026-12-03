@@ -168,12 +168,38 @@ export const trustErrorText = (file, tilde) => `Cannot read ${tilde(file)}.`;
 export const trustAsk = (names) => (names.length === 1 ? `Trust ${names[0]} so Claude Code runs its hooks and MCP servers?` : `Trust these ${names.length} folders so Claude Code runs their hooks and MCP servers?`);
 
 /**
- * The line under Claude Code's version: whether every surface Bulbboard reads is as expected.
- * @param {{ checks: Array<{ ok: boolean | null }> }} report
+ * The first line of Health › Claude Code, the one a person understands: it works with this version, or how many
+ * surfaces changed. A check that could not be told (null: a version newer than the recorded --help, no reading yet) is
+ * no problem and is not counted; the full list is behind Details (claudeChecks).
+ * @param {{ version: string | null, checks: Array<{ ok: boolean | null }> }} report
+ * @param {string} [product] the agent's name
  */
-export function claudeLine(report) {
+export function claudeLine(report, product = 'Claude Code') {
   const changed = report.checks.filter((c) => c.ok === false).length;
-  return changed ? `${changed} ${changed === 1 ? 'surface' : 'surfaces'} changed.` : 'Every surface Bulbboard reads is as expected.';
+  const name = `${product}${report.version ? ` ${report.version}` : ''}`;
+  return changed ? `${name}: ${changed} ${changed === 1 ? 'surface' : 'surfaces'} changed.` : `Works with ${name}`;
+}
+
+/**
+ * What needs the person under the first line, each with what to do: the checks that failed, in one short sentence
+ * with the heading of docs/health.md that says what to do.
+ * @param {{ checks: Array<{ ok: boolean | null, surface: string, short?: string, docs?: string }> }} report
+ * @returns {Array<{ surface: string, text: string, docs: string }>}
+ */
+export function claudeNeeds(report) {
+  return report.checks
+    .filter((c) => c.ok === false)
+    .map((c) => ({ surface: c.surface, text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface' }));
+}
+
+/**
+ * The full checkup, for Details: every check with a plain word (a check that could not be told is "not checked", not a
+ * question mark).
+ * @param {{ checks: Array<{ ok: boolean | null, surface: string, detail: string }> }} report
+ * @returns {Array<{ state: 'ok' | 'bad' | 'quiet', word: string, surface: string, detail: string }>}
+ */
+export function claudeChecks(report) {
+  return report.checks.map((c) => ({ state: c.ok === false ? 'bad' : c.ok ? 'ok' : 'quiet', word: c.ok === false ? 'changed' : c.ok ? 'ok' : 'not checked', surface: c.surface, detail: c.detail }));
 }
 
 /**

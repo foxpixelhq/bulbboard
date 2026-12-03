@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeLine, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItems as healthSetupItems, setupMark, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItems as healthSetupItems, setupMark, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -133,6 +133,8 @@ const ui = {
   confirmStopAll: false,
   /** Clear finished older than a week waits for its confirmation. */
   confirmClearTasks: false,
+  /** Health › Claude Code's Details toggle, kept open across redraws. */
+  claudeDetails: false,
   /** Tasks: the repo whose tasks show (its path), 'none' for the ones in no repo, or 'all'; remembered in this browser. */
   taskRepo: readRepoChoice(TASK_REPO_KEY),
   /** The Roadmap: the same for its ideas, remembered apart from Tasks'. */
@@ -7859,21 +7861,41 @@ function renderClaude() {
     fill($('claude'), h('p', { class: 'quiet', dataset: { healthText: '' } }, 'Checking once the first sessions are read.'));
     return;
   }
-  const changed = report.checks.some((c) => c.ok === false);
+  const needs = claudeNeeds(report);
   fill(
     $('claude'),
     h(
       'ul',
       { class: 'mcp-list', 'aria-labelledby': 'claude-title' },
+      // First one line a person understands, then only what needs them, each with what to do.
       h(
         'li',
-        { dataset: { health: changed ? 'failed' : 'connected' } },
-        lamp(healthLamp(changed ? 'bad' : 'ok'), 'small'),
-        h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, `${agentProduct(report.agent)} ${report.version ?? ''}`.trim()), h('span', { dataset: { healthText: '' } }, claudeLine(report)))),
+        { dataset: { health: needs.length ? 'failed' : 'connected' } },
+        lamp(healthLamp(needs.length ? 'bad' : 'ok'), 'small'),
+        h('div', {}, h('div', { class: 'mcp-line' }, h('strong', { dataset: { healthText: '' } }, claudeLine(report, agentProduct(report.agent))))),
+      ),
+      needs.map((n) =>
+        h(
+          'li',
+          { dataset: { health: 'failed' } },
+          lamp(healthLamp('bad'), 'small'),
+          h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, n.surface), h('span', { dataset: { healthText: '' } }, n.text), healthLink(n.docs))),
+        ),
       ),
     ),
     button(pending ? 'Checking…' : 'Check again', () => act('checkup.run', {}, key), { key: 'checkup-run', pending }),
-    flashLine(key),
+    failLine(key),
+    // Every check Bulbboard ran, for whoever wants it: the checks that could not be told say "not checked", not "?".
+    h(
+      'details',
+      { class: 'claude-details', dataset: { healthExempt: '' }, open: ui.claudeDetails === true, ontoggle: (e) => (ui.claudeDetails = e.target.open) },
+      h('summary', { class: 'quiet' }, 'Details'),
+      h(
+        'ul',
+        { class: 'check-list' },
+        claudeChecks(report).map((c) => h('li', { dataset: { check: c.state } }, h('strong', {}, c.word), ' ', `${c.surface}: ${c.detail}`)),
+      ),
+    ),
   );
 }
 
