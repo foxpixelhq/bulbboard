@@ -7,6 +7,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-03
+
 ### Changed
 
 - The setup guide's Findings step names its two choices "Start with an empty Inbox" and "Use my existing findings",
