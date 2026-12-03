@@ -13,9 +13,13 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   each with one line on what happens to your files and the Inbox, and says what a finding is. Settings (Findings
   folder) and the docs use the same words. What each choice does is unchanged.
 - The setup guide shows every step and every item with a lamp and its word: lit gold is set up (done), unlit is to
-  do, rose needs you. An item that is done says so once, no longer three times.
+  do, rose needs you (something broken, or only you can finish it). Sign in without Claude Code or a login is to do,
+  the normal next step on a new Mac. An item that is done says so once, no longer three times.
+- The Inbox lists every call that waits for you as a row (who waits, since when, and its Answer in the panel beside
+  it), the oldest included, so the number on the Inbox is never a count with nothing under it. Before, the only call
+  was left to "shown above, in Calls for you".
 - Health › Claude Code says "Works with Claude Code <version>" first and then only what needs you, each with what
-  to do; the full checkup is behind Details. A Claude Code newer than the `claude --help` Bulbboard recorded is
+  to do; the full checkup is behind Details, with the review-isolation hint for those who run a clone. A Claude Code newer than the `claude --help` Bulbboard recorded is
   "not checked", no longer a wall of question marks.
 
 ### Fixed

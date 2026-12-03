@@ -175,10 +175,10 @@ export async function checkCounts(page: Page, state: DashboardState, view: View,
     const calls = state.needsYou.filter((n) => n.kind === 'waiting' && n.weight === 'blocking').length;
     // The Inbox has no tabs: findings, guardrails and reviews are in Agent notes.
     soft('tabs in the Inbox', await page.getByRole('tablist', { name: 'What to show' }).count(), 0);
-    // The Inbox lists the questions that wait for you, the sessions that call, each in one place: the call slot on top holds
-    // the oldest, the list the others (no findings, guardrails or reviews), and a line says so when the slot holds the only one.
+    // The Inbox lists the questions that wait for you, the sessions that call, each one row (no findings, guardrails or
+    // reviews): the badge counts every call, so every call is under it, the one the call slot on top holds too.
     const items = await page.locator('#inbox-list').getByRole('list').getByRole('button').count();
-    soft('rows in the To decide queue', items, Math.max(calls - 1, 0));
+    soft('rows in the To decide queue', items, calls);
     // Needs you, at the Inbox's top: the blockers the state weighs as such, a call left to To decide.
     const blocking = needsBand(state.needsYou);
     // Plus one line while decisions wait for your Confirm (the Decisions view holds them).
