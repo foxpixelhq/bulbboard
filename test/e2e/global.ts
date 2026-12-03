@@ -325,7 +325,9 @@ export async function assertNowStickyCard(app: App): Promise<void> {
   await app.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const where = await app.page.evaluate(() => ({ now: Math.round(document.querySelector('#now')!.getBoundingClientRect().top), toolbar: Math.round(document.querySelector('.toolbar')!.getBoundingClientRect().bottom) }));
   expect(Math.abs(where.now - where.toolbar), `under the toolbar after a scroll: ${JSON.stringify(where)}`).toBeLessThanOrEqual(1);
-  expect((await measureNow(app)).strip, 'compact').toBeLessThanOrEqual(200);
+  // Compact: the call wraps whole (WCAG 1.4.10) and the card grows with it, but it keeps most of the screen for the page.
+  const screen = await app.page.evaluate(() => innerHeight);
+  expect((await measureNow(app)).strip, `compact: at most 40% of a ${screen} px tall screen`).toBeLessThanOrEqual(0.4 * screen);
   const targets = await now(app).getByRole('button').evaluateAll((bs) => bs.filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().height));
   expect(targets.length > 0 && targets.every((h) => h >= 44), `buttons 44 px tall or more for a finger: ${targets.join(', ') || 'no button'}`).toBe(true);
 }

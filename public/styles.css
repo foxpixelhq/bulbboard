@@ -4206,19 +4206,26 @@ small.block {
     box-shadow: 0 10px 20px rgb(0 0 0 / 0.25);
   }
 
-  /* Lamp; "Calls for you · waiting 3 min", the call and "+1 more" on three short lines; the button beside them. */
+  /* Lamp; "Calls for you · waiting 3 min" and "+1 more", then the call and its repo and task; the button beside them. The call
+     and its line under it wrap rather than being cut (WCAG 1.4.10), so the card is as tall as they need. */
   .now-call {
     flex: none;
-    height: 72px;
+    height: auto;
+    min-height: 72px;
     grid-template-rows: repeat(3, auto);
     align-content: center;
     gap: 1px 8px;
     padding: 6px 8px;
   }
 
-  .now-call-text,
-  .now-call-kicker {
+  .now-call-text {
     display: contents;
+  }
+
+  /* "Calls for you · 3 min" and "+1 more" share the first line, as on a wide screen: the call has the lines below. */
+  .now-call-kicker {
+    grid-area: 1 / 2;
+    gap: 8px;
   }
 
   .now-call > .jack-socket {
@@ -4231,22 +4238,22 @@ small.block {
     --size: var(--lamp-size-medium);
   }
 
-  .now-call-when {
-    grid-area: 1 / 2;
-  }
-
   .now-call-title {
     grid-area: 2 / 2;
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
     font-size: 14px;
   }
 
-  .now-more {
+  .now-call-meta {
     grid-area: 3 / 2;
-    margin-left: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-size: 12.5px;
+  }
+
+  .now-more {
     font-size: 12px;
   }
 
@@ -4254,11 +4261,7 @@ small.block {
     grid-area: 1 / 2 / -1 / 3;
   }
 
-  .now-call-meta {
-    display: none;
-  }
-
-  /* A failed Answer's error is the one meta line a phone shows: under the three lines, the card grows. */
+  /* A failed Answer's error comes under the lines of the call. */
   .now-call[data-failed] {
     height: auto;
     min-height: 72px;
@@ -4367,19 +4370,26 @@ small.block {
     box-shadow: 0 10px 20px rgb(0 0 0 / 0.25);
   }
 
-  /* Lamp; "Calls for you · waiting 3 min", the call and "+1 more" on three short lines; the button beside them. */
+  /* Lamp; "Calls for you · waiting 3 min" and "+1 more", then the call and its repo and task; the button beside them. The call
+     and its line under it wrap rather than being cut (WCAG 1.4.10), so the card is as tall as they need. */
   .now-call {
     flex: none;
-    height: 72px;
+    height: auto;
+    min-height: 72px;
     grid-template-rows: repeat(3, auto);
     align-content: center;
     gap: 1px 8px;
     padding: 6px 8px;
   }
 
-  .now-call-text,
-  .now-call-kicker {
+  .now-call-text {
     display: contents;
+  }
+
+  /* "Calls for you · 3 min" and "+1 more" share the first line, as on a wide screen: the call has the lines below. */
+  .now-call-kicker {
+    grid-area: 1 / 2;
+    gap: 8px;
   }
 
   .now-call > .jack-socket {
@@ -4392,22 +4402,22 @@ small.block {
     --size: var(--lamp-size-medium);
   }
 
-  .now-call-when {
-    grid-area: 1 / 2;
-  }
-
   .now-call-title {
     grid-area: 2 / 2;
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
     font-size: 14px;
   }
 
-  .now-more {
+  .now-call-meta {
     grid-area: 3 / 2;
-    margin-left: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-size: 12.5px;
+  }
+
+  .now-more {
     font-size: 12px;
   }
 
@@ -4415,11 +4425,7 @@ small.block {
     grid-area: 1 / 2 / -1 / 3;
   }
 
-  .now-call-meta {
-    display: none;
-  }
-
-  /* A failed Answer's error is the one meta line a phone shows: under the three lines, the card grows. */
+  /* A failed Answer's error comes under the lines of the call. */
   .now-call[data-failed] {
     height: auto;
     min-height: 72px;
