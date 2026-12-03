@@ -176,7 +176,8 @@ export function setupFix(item, setup, state) {
   if (state !== 'needs-you' || !item.canApply || item.unavailable) return null;
   if (item.fix) return item.fix;
   if (item.id !== 'statusline' || !setup) return null;
-  return { other: 'Add the reading to my status line', stale: 'Point it at this install' }[setup.statusLine] ?? null;
+  if (setup.statusLine === 'other') return 'Add the reading to my status line';
+  return setup.statusLine === 'stale' ? 'Point it at this install' : null;
 }
 
 /**
