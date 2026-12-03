@@ -97,17 +97,21 @@ export function claudeSetupText(setup) {
 
 /**
  * Whether plan usage is set up, in one place: the guide's item and step 5, the Setup chip, the sidebar's Plan usage and
- * Health's Setup list all read this. `done` is Bulbboard's status line (with or without a first reading yet) or a
- * status line of the person's own whose readings arrive; `needs-you` is their own status line that does not feed it;
- * `todo` is no status line.
- * @param {{ statusLine: 'bulbboard' | 'other' | 'none' }} setup
+ * Health's Setup list all read this. `done` is Bulbboard's status line, alone or around the person's own (with or without a
+ * first reading yet), or a status line of the person's own whose readings arrive; `needs-you` is their own status line that
+ * does not feed it, or a Bulbboard status line whose script is gone (a brew upgrade removed it); `todo` is no status line.
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' }} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {{ state: 'done' | 'todo' | 'needs-you', text: string }}
  */
 export function usageState(setup, limits) {
   const read = limits.readAt !== null;
-  if (setup.statusLine === 'bulbboard') {
-    return { state: 'done', text: read ? 'Read from the status line.' : 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.' };
+  if (setup.statusLine === 'bulbboard' || setup.statusLine === 'wrapped') {
+    const waiting = 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.';
+    return { state: 'done', text: read ? (setup.statusLine === 'wrapped' ? 'Read through the status line, yours kept.' : 'Read from the status line.') : waiting };
+  }
+  if (setup.statusLine === 'stale') {
+    return { state: 'needs-you', text: 'Its status line points at a Bulbboard that is gone, so no readings arrive.' };
   }
   if (setup.statusLine === 'other') {
     return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };
@@ -119,19 +123,40 @@ export function usageState(setup, limits) {
 /**
  * The state of one item of a guide step's change list: the one place that decides it. The server says whether the
  * change can be made (canApply) or not here (unavailable); the rest is what is set up now. Plan usage is not "nothing left
- * to write": a status line of your own that does not feed it needs you, and one that cannot be written (settings.json
- * unreadable, a run from npx) needs you too, while readings that arrive make it done (usageState).
+ * to write": a status line of your own that does not feed it needs you, with its button (keep it and add the reading), and
+ * so does a Bulbboard one whose script is gone (point it at this install); one that cannot be written (settings.json
+ * unreadable, a run from npx) needs you without a button; readings that arrive make it done (usageState).
  * @param {{ id: string, canApply: boolean, unavailable: string | null }} item
- * @param {{ statusLine: 'bulbboard' | 'other' | 'none' } | null | undefined} setup
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {'done' | 'todo' | 'needs-you' | 'unavailable'}
  */
 export function setupItemState(item, setup, limits) {
   if (item.unavailable) return 'unavailable';
-  if (item.canApply) return 'todo';
-  if (item.id !== 'statusline' || !setup) return 'done';
-  const { state } = usageState(setup, limits);
-  return state === 'todo' ? 'needs-you' : state;
+  if (item.id === 'statusline' && setup) {
+    const { state } = usageState(setup, limits);
+    if (item.canApply) {
+      // Your own status line that already feeds it needs nothing, though the page could still offer to wrap it.
+      if (state === 'needs-you') return 'needs-you';
+      return setup.statusLine === 'other' ? 'done' : 'todo';
+    }
+    return state === 'todo' ? 'needs-you' : state;
+  }
+  return item.canApply ? 'todo' : 'done';
+}
+
+/**
+ * The word on the button that makes a change: plan usage names what it does to a status line that is there, the rest
+ * is "Set it up".
+ * @param {{ id: string }} item
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
+ * @returns {string}
+ */
+export function setupButtonWord(item, setup) {
+  if (item.id !== 'statusline') return 'Set it up';
+  if (setup?.statusLine === 'other') return 'Keep mine and add the reading';
+  if (setup?.statusLine === 'stale') return 'Point it at this install';
+  return 'Set it up';
 }
 
 /**

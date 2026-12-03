@@ -3,9 +3,12 @@
 // Claude Code status line for Bulbboard. Claude Code runs it with the session as JSON on stdin; it
 // saves the plan usage windows for the dashboard and prints one short line back.
 //
-// Use it as your statusLine command, or pipe your own status line's input into it:
+// Use it as your statusLine command, or keep a status line of your own with --wrap '<your command>': this script then
+// records the usage, runs your command with the same input and prints what it prints, byte for byte (the setup guide's
+// button writes this form for you and Undo puts your command back):
 //   { "statusLine": { "type": "command", "command": "/path/to/bin/statusline.mjs", "refreshInterval": 30 } }
 
+import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -61,10 +64,17 @@ const TAIL_BYTES = 256 * 1024;
 
 const dir = path.join(chooseAppDir(process.env, homedir(), existsSync).dir, 'limits');
 
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => (input += chunk));
+// --wrap '<command>': the person's own status line, run around this one.
+const wrapAt = process.argv.indexOf('--wrap', 2);
+const wrapped = wrapAt >= 0 ? process.argv[wrapAt + 1] : undefined;
+
+/** @type {Buffer[]} */
+const chunks = [];
+process.stdin.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
 process.stdin.on('end', () => {
+  // The bytes as they came: --wrap passes them on untouched.
+  const raw = Buffer.concat(chunks);
+  const input = raw.toString('utf8');
   /** @type {StatusInput} */
   let data = {};
   try {
@@ -79,7 +89,14 @@ process.stdin.on('end', () => {
   } catch {
     // A status line must never fail loudly.
   }
-  process.stdout.write(line(data));
+  if (wrapped === undefined) {
+    process.stdout.write(line(data));
+    return;
+  }
+  // Their command prints the line, as it would without this script; its exit code is ours.
+  const run = spawnSync(wrapped, { shell: true, input: raw, stdio: ['pipe', 'pipe', 'inherit'], maxBuffer: 16 * 1024 * 1024 });
+  if (run.stdout?.length) process.stdout.write(run.stdout);
+  process.exitCode = run.status ?? 1;
 });
 
 /**

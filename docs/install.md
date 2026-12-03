@@ -133,7 +133,7 @@ The setup guide's buttons, and `bulbboard setup --yes`, can:
 | Copy the `bulbboard-park-finding` skill to `~/.claude/skills` and add one line to `~/.claude/CLAUDE.md` | Sessions park findings instead of fixing them in the wrong branch | `--no-skill` |
 | Copy the `bulbboard-council-review`, `bulbboard-council-analysis` and `bulbboard-backlog-cleanup` skills to `~/.claude/skills` (a step of its own, "Council skills") | Any session can ask for a council; the orchestrator cleans up the backlog when a plan item closes | `--no-skill` |
 | Add two lines to `~/.claude/CLAUDE.md`: how to record a guardrail, and `@~/.config/bulbboard/guardrails.md` | New sessions start with the active guardrails | `--no-guardrails` |
-| Set `statusLine` in `~/.claude/settings.json` to run `bin/statusline.mjs` with this install's `node`, only if you have none (a copy is kept as `settings.json.before-bulbboard`) | Plan usage readings | `--no-statusline` |
+| Set `statusLine` in `~/.claude/settings.json` to run `bin/statusline.mjs` with this install's `node`, only if you have none; one of your own is kept, and only the page's button wraps it ([below](#your-own-status-line)). A copy is kept as `settings.json.before-bulbboard` | Plan usage readings | `--no-statusline` |
 | Write `~/.local/bin/bulbboard`, a two-line `sh` script that runs the CLI with this install's `node` (an older link to the CLI is replaced) | `bulbboard` in your terminal (a clone has no other), whichever `node` is first on your `PATH` | `--no-cli` |
 | Write `~/.config/bulbboard/runtime.json` with the kind of install, its `node`, its folder and the server's `PATH` (below) | The Mac app starts the server with them, and finds an install that moved | |
 | Write a LaunchAgent (it starts that same `node` by its full path, with the server's `PATH`) and start it | Bulbboard runs from login | `--no-login` |
@@ -191,7 +191,17 @@ terminals are disconnected, the CLI and the Mac app follow, and an open page nee
 
 ## Your own status line
 
-If you keep your own status line, have it also pass its input to `bin/statusline.mjs` in the Bulbboard
+Setup never changes a status line of your own. The setup guide's **Plan usage** item offers one button, **Keep mine
+and add the reading**, that keeps yours: `statusLine.command` becomes
+`'<node>' '<bulbboard>/bin/statusline.mjs' --wrap '<your command>'`, so `bin/statusline.mjs` records the usage, runs
+your command with the same input and prints what it prints, byte for byte (its exit code is the script's). Nothing
+else in the entry (padding, refresh interval) changes, and **Undo** (or `bulbboard setup --remove`) puts your
+command back exactly as it was. A copy of `settings.json` is kept as `settings.json.before-bulbboard`.
+
+A status line that names a Bulbboard script that is gone (a Homebrew upgrade removed its old folder) shows as needing
+you; the same item has a button, **Point it at this install**, and keeps your command when it was wrapped around one.
+
+Without the button, you can have your own status line pass its input to `bin/statusline.mjs` in the Bulbboard
 folder; that script prints a short line (`Opus · context 33% · 5h 42% · week 12%`) you can use or ignore.
 
 ## Updating

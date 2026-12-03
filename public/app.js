@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupItemState, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupButtonWord, setupItemState, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -4393,7 +4393,7 @@ const GUIDE_STEPS = [
   ['signin', 'Sign in'],
   ['you', 'You and your repos'],
   ['findings', 'Findings you have'],
-  ['connect', 'Connect to Claude Code'],
+  ['connect', 'Add Bulbboard to Claude Code'],
   ['start', 'The app and start at login'],
   ['orchestrator', 'The orchestrator'],
   ['how', 'How it works'],
@@ -4450,7 +4450,7 @@ function guideDone(step) {
 }
 
 /**
- * What a step's lamp says: set up (done), to do, or needs you. Where the step has a change list (Connect to Claude Code, The
+ * What a step's lamp says: set up (done), to do, or needs you. Where the step has a change list (Add Bulbboard to Claude Code, The
  * app and start at login) and it is read, the lamp comes from the items' lamps (stepFromItems), so the two never disagree;
  * before that, from what the setup report says (guideDone, and plan usage that needs you). Sign in without Claude Code or a
  * login is to do, not rose: on a new Mac it is the normal next step.
@@ -4936,6 +4936,9 @@ function setupItemList(title, items) {
       const key = `guide:item:${item.id}`;
       const pending = ui.pending.has(key);
       const mark = setupMark(itemState(item));
+      // A change that can be made is offered unless the item is done anyway (a status line of your own that already feeds Plan usage).
+      const offer = item.canApply && mark.word !== 'done';
+      const change = offer || !item.canApply ? item.detail : null;
       return h(
         'li',
         { dataset: { item: item.id } },
@@ -4950,16 +4953,18 @@ function setupItemList(title, items) {
           // Where the platform has no such step, its own reason stands in for the change.
           item.unavailable
             ? h('small', { class: 'block', dataset: { key: `${key}:unavailable` } }, item.unavailable)
-            : mark.word === 'needs you'
+            : mark.word === 'needs you' && !item.canApply
             ? // Only you can finish it: what to do is the text, not a change behind a toggle.
               h('small', { class: 'block', dataset: { key: `${key}:needs-you` } }, item.detail)
-            : h(
+            : change || (item.canUndo && item.undoDetail)
+            ? h(
                 'details',
                 {},
                 h('summary', { class: 'quiet', 'aria-label': `Show the change: ${item.label}` }, 'Show the change'),
-                h('p', { class: 'change' }, item.detail),
+                change ? h('p', { class: 'change' }, change) : null,
                 item.canUndo && item.undoDetail ? h('p', { class: 'change' }, h('strong', {}, 'Undo: '), item.undoDetail) : null,
-              ),
+              )
+            : null,
           // A change that worked is the lamp's word turning done, said once on screen and announced once (quietLine).
           quietLine(key),
         ),
@@ -4968,8 +4973,8 @@ function setupItemList(title, items) {
           { class: 'button-row' },
           item.unavailable
             ? h('small', { class: 'quiet' }, 'Not available yet')
-            : item.canApply
-            ? button('Set it up', () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `Set it up: ${item.label}` })
+            : offer
+            ? button(setupButtonWord(item, ui.state.setup), () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(reload), { key: `${key}:apply`, quiet: false, pending, name: `${setupButtonWord(item, ui.state.setup)}: ${item.label}` })
             : null,
           item.canUndo ? button('Undo', () => act('setup.undo', { id: item.id }, key).then(reload), { key: `${key}:undo`, pending, name: `Undo: ${item.label}` }) : null,
         ),
@@ -4989,10 +4994,10 @@ function guideConnect() {
   return h(
     'section',
     { class: 'guide-step' },
-    h('h3', { tabindex: -1 }, 'Connect to Claude Code'),
-    h('p', {}, 'Each change edits a file outside Bulbboard’s own folder, so each has its own button and its own undo. Nothing here is needed to use the board.'),
+    h('h3', { tabindex: -1 }, 'Add Bulbboard to Claude Code'),
+    h('p', {}, 'Signing in was step 2; these changes add Bulbboard’s own pieces to every Claude Code session. Each edits a file outside Bulbboard’s own folder, so each has its own button and its own undo. Nothing here is needed to use the board.'),
     plan.length === 0 ? h('p', { class: 'quiet' }, 'Reading what is set up…') : null,
-    setupItemList('Connect to Claude Code', items),
+    setupItemList('Add Bulbboard to Claude Code', items),
     setupFooter(),
   );
 }

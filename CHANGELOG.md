@@ -7,6 +7,24 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- Plan usage with a status line of your own: the setup guide's item offers one button, **Keep mine and add the
+  reading**. Your status line keeps printing exactly what it printed (Bulbboard runs your command with the same
+  input and passes its output on unchanged) and the usage reading arrives. **Undo** puts your command back as it was.
+  Before, the guide asked you to edit the line by hand.
+
+### Changed
+
+- The guide's fifth step is called **Add Bulbboard to Claude Code** (it was "Connect to Claude Code", which read like
+  signing in again). Its first line says signing in was step 2 and that these changes add Bulbboard's pieces to every
+  session.
+
+### Fixed
+
+- A status line that points at a Bulbboard script that no longer exists (Homebrew removed the old folder on an
+  upgrade) is no longer shown as plan usage "set up". It needs you, with a button that points it at this install.
+
 ## [1.0.6] - 2026-12-03
 
 ### Changed

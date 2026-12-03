@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type PauseState, PauseNotices, pauseState, readLimits } from '../src/limits.ts';
@@ -257,6 +257,31 @@ describe('bin/statusline.mjs', () => {
     for (const input of ['null', '42', '"text"', 'true']) {
       assert.equal(execFileSync(process.execPath, [statusline], { input, env }).toString(), '', input);
     }
+  });
+
+  it('--wrap runs your command with the same input and prints what it prints, whatever it prints, and the reading is saved even when it fails', () => {
+    const home = scratch(null, 'home');
+    const env = { ...process.env, BULBBOARD_HOME: home };
+    const rate_limits = { five_hour: { used_percentage: 7, resets_at: 1_900_000_000 } };
+    const input = `${JSON.stringify({ session_id: 'wrap-1', model: { display_name: 'Opus' }, rate_limits })}\n`;
+    const run = (command: string) => spawnSync(process.execPath, [statusline, '--wrap', command], { input, env });
+    // Rows: what it prints on stdout (bytes, nothing, an input echo), and its exit code, which is ours; stderr is not stdout.
+    const rows: Array<[string, string, Buffer, number]> = [
+      ['bytes that are not UTF-8, colour codes, no newline', `printf '\\033[1mx\\033[0m \\377'`, Buffer.from([0x1b, 0x5b, 0x31, 0x6d, 0x78, 0x1b, 0x5b, 0x30, 0x6d, 0x20, 0xff]), 0],
+      ['what it reads is the input as it came', 'cat', Buffer.from(input), 0],
+      ['nothing', 'true', Buffer.alloc(0), 0],
+      ['a failing command', `printf 'half'; echo oops >&2; exit 3`, Buffer.from('half'), 3],
+      ['a command that does not exist', 'no-such-command-for-bulbboard 2>/dev/null', Buffer.alloc(0), 127],
+    ];
+    for (const [what, command, out, code] of rows) {
+      rmSync(path.join(home, 'limits'), { recursive: true, force: true });
+      const got = run(command);
+      assert.ok(got.stdout.equals(out), `${what}: stdout`);
+      assert.equal(got.status, code, `${what}: exit code`);
+      assert.deepEqual(JSON.parse(readFileSync(path.join(home, 'limits', 'wrap-1.json'), 'utf8')).fiveHour, { used_percentage: 7, resets_at: 1_900_000_000 }, `${what}: the reading`);
+    }
+    // Without --wrap, the line is its own, as before.
+    assert.equal(execFileSync(process.execPath, [statusline], { input, env }).toString(), 'Opus · 5h 7%');
   });
 });
 

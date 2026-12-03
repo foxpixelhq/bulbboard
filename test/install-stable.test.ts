@@ -8,8 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type InstallContext, planInstall, planRemove, setStartAtLogin, shellWords, wrapperPair } from '../src/install.ts';
+import { type InstallContext, planInstall, planRemove, setStartAtLogin, wrapperPair } from '../src/install.ts';
 import { loginCommand, shellInner } from '../src/platform/loginCommand.ts';
+import { shellWords } from '../src/shellQuote.ts';
 import { type InstallFs, type InstallInfo, installInfo } from '../src/installKind.ts';
 import { scratch } from './helpers.ts';
 

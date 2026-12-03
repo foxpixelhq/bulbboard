@@ -41,7 +41,7 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
     // The platform layer decides what start at login is here (LaunchAgent, systemd unit, or nothing).
     const machine = { ...(await installContext(projectRoot)), home, platform };
     const withApp = platform.os === 'darwin' && !inApp;
-    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true, app: withApp });
+    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true, app: withApp, wrapOwnStatusLine: true });
     const remove = await planRemove(machine);
     // runtime.json serves both the Mac app and the login item: one item's undo leaves it while the other still needs it.
     const appBuilt = platform.os === 'darwin' && (await builtFrom(appBundle(home))) !== null;

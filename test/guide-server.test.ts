@@ -130,14 +130,33 @@ describe('the setup guide on a first start', () => {
     assert.deepEqual(readdirSync(path.join(g.home, '.claude', 'findings')), [FOREIGN], 'and stays where it was');
     assert.equal((await g.page('guide.findings', { choice: 'adopt' })).ok, false, 'asked once');
 
-    // A status line of your own is kept: nothing to apply, and the change says why, in words that name it. Whether that is
-    // done or needs you is the page's to say from the readings (public/health.js setupItemState), never the server's.
+    // A status line of your own is kept, and one change adds the reading to it: the change names yours and says its output
+    // stays. Whether that is done or needs you is the page's to say from the readings (public/health.js setupItemState),
+    // never the server's. Undo gives back the same entry.
     mkdirSync(path.join(g.home, '.claude'), { recursive: true });
-    writeFileSync(path.join(g.home, '.claude', 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: '~/bin/my-line.sh' } }));
-    const mine = ((await g.page('setup.plan', {})) as { items: Array<{ id: string; canApply: boolean; unavailable: string | null; detail: string }> }).items.find((i) => i.id === 'statusline')!;
-    assert.deepEqual([mine.canApply, mine.unavailable], [false, null], 'kept');
-    assert.match(mine.detail, /your own status line/);
+    const settingsFile = path.join(g.home, '.claude', 'settings.json');
+    const original = { statusLine: { type: 'command', command: '~/bin/my-line.sh', padding: 1 } };
+    writeFileSync(settingsFile, JSON.stringify(original));
+    type PlanItem = { id: string; canApply: boolean; canUndo: boolean; unavailable: string | null; detail: string; undoDetail: string };
+    const statusItem = async () => ((await g.page('setup.plan', {})) as { items: PlanItem[] }).items.find((i) => i.id === 'statusline')!;
+    const mine = await statusItem();
+    assert.deepEqual([mine.canApply, mine.canUndo, mine.unavailable], [true, false, null], 'yours is offered to be kept with the reading added');
+    assert.match(mine.detail, /Keep your own status line and add the reading.*~\/bin\/my-line\.sh.*unchanged/);
     assert.equal('state' in mine, false, 'the server sends no state of its own for the page to disagree with');
+    assert.deepEqual(onDisk(path.dirname(settingsFile), 'settings.json'), original, 'planning changed nothing');
+    assert.equal((await g.page('setup.apply', { id: 'statusline', detail: 'stale' })).ok, false, 'not on a plan the page did not see');
+
+    assert.equal((await g.page('setup.apply', { id: 'statusline', detail: mine.detail })).ok, true);
+    const wrapped = onDisk(path.dirname(settingsFile), 'settings.json').statusLine as { type: string; command: string; padding: number };
+    assert.match(wrapped.command, / --wrap '~\/bin\/my-line\.sh'$/);
+    assert.deepEqual([wrapped.type, wrapped.padding], ['command', 1]);
+    const set = await statusItem();
+    assert.deepEqual([set.canApply, set.canUndo], [false, true], 'set, and it can be taken back');
+    assert.match(set.undoDetail, /Put your own status line back.*~\/bin\/my-line\.sh/);
+    assert.ok(readFileSync(path.join(g.appDir, 'changes.log'), 'utf8').includes('applied statusline:'), 'written to the change log');
+
+    assert.equal((await g.page('setup.undo', { id: 'statusline' })).ok, true);
+    assert.deepEqual(onDisk(path.dirname(settingsFile), 'settings.json'), original, 'the same entry as before');
   });
 
   it('still asks after a restart once settings.json was saved, keeps the other tool’s findings out of the Inbox until then, and adopt lists them, after a restart too', async () => {

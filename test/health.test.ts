@@ -119,6 +119,11 @@ describe('Plan usage says one true thing', () => {
     const rows: Array<[string, number | null, string, RegExp, boolean]> = [
       ['bulbboard', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
       ['bulbboard', NOW, 'done', /^Read from the status line\.$/, true],
+      ['wrapped', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
+      ['wrapped', NOW, 'done', /^Read through the status line, yours kept\.$/, true],
+      // Its script is gone (a Cellar a brew upgrade removed): no reading can arrive, whatever came before.
+      ['stale', null, 'needs-you', /^Its status line points at a Bulbboard that is gone, so no readings arrive\.$/, false],
+      ['stale', NOW, 'needs-you', /^Its status line points at a Bulbboard that is gone, so no readings arrive\.$/, false],
       ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
       ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
       ['none', null, 'todo', /^No status line, so usage is unknown/, false],
@@ -145,8 +150,15 @@ describe('the states of the guide’s items and steps have one owner', () => {
       ['not available here', item('login', false, 'Not on this system.'), null, null, 'unavailable'],
       ['nothing left to make', item('cli', false), null, null, 'done'],
       ['plan usage to set up', item('statusline', true), 'none', null, 'todo'],
-      ['plan usage: your own status line, kept, no reading', item('statusline', false), 'other', null, 'needs-you'],
+      ['plan usage: your own status line, kept, no reading (it can be wrapped: needs you, with its button)', item('statusline', true), 'other', null, 'needs-you'],
+      ['plan usage: your own status line, readings arrive (nothing to press)', item('statusline', true), 'other', NOW, 'done'],
+      ['plan usage: your own status line that cannot be wrapped, no reading', item('statusline', false), 'other', null, 'needs-you'],
       ['plan usage: your own status line, readings arrive', item('statusline', false), 'other', NOW, 'done'],
+      ['plan usage: Bulbboard’s script is gone, and it can be pointed at this install', item('statusline', true), 'stale', null, 'needs-you'],
+      ['plan usage: Bulbboard’s script is gone, a reading from before does not hide it', item('statusline', true), 'stale', NOW, 'needs-you'],
+      ['plan usage: Bulbboard’s script is gone and cannot be repointed here (a run from npx)', item('statusline', false), 'stale', null, 'needs-you'],
+      ['plan usage: Bulbboard’s, an older form to rewrite', item('statusline', true), 'bulbboard', NOW, 'todo'],
+      ['plan usage: around your own, set', item('statusline', false), 'wrapped', null, 'done'],
       ['plan usage: Bulbboard’s, no reading yet', item('statusline', false), 'bulbboard', null, 'done'],
       ['plan usage: nothing to write and no status line (settings.json unreadable, a run from npx)', item('statusline', false), 'none', null, 'needs-you'],
     ];
@@ -186,7 +198,7 @@ describe('Health says one short sentence per item', () => {
       ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
       ...[1, MAX_SEEN].flatMap((n) => sentences({ ...troubled(), configSeen: configSeenTile(Array.from({ length: n }, () => ({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], seen: { how: 'not-held' as const }, seenAt: 1 }))) })),
       ...sentences({ ...troubled(), ghReady: ghTile(`The GitHub CLI (gh) is not installed or not on Bulbboard's PATH. ${GH_INSTALL}`) }),
-      ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
+      ...(['bulbboard', 'wrapped', 'stale', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
       ...sentences(offPath(troubled())),
     ];
     assert.ok(all.length > 40, `the states exercise every item (${all.length})`);

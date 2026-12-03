@@ -7,6 +7,7 @@ import type { InstallKind } from './installKind.ts';
 import { appPaths } from './paths.ts';
 import { isRecord } from './parsers/errors.ts';
 import type { Runner } from './run.ts';
+import { type StatusLineKind, statusLineKind } from './statusLine.ts';
 import { TIMING } from './timing.ts';
 
 export { LAUNCH_AGENT_LABEL };
@@ -58,8 +59,11 @@ export interface SetupReport {
   auth: AuthStatus;
   git: string | null;
   node: string;
-  /** Whose status line runs: Bulbboard's (usage readings work), someone else's, or none. */
-  statusLine: 'bulbboard' | 'other' | 'none';
+  /**
+   * Whose status line runs: Bulbboard's (usage readings work), Bulbboard's around the person's own (`wrapped`: they work too),
+   * Bulbboard's script that is no longer there (`stale`: a brew upgrade removed it), someone else's, or none (src/statusLine.ts).
+   */
+  statusLine: StatusLineKind;
   skill: boolean;
   /** The skills this version ships against the copies in ~/.claude/skills: which differ from the package's and which are not there. */
   skills: SkillsReport;
@@ -143,8 +147,7 @@ export async function readSetup(
   let statusLine: SetupReport['statusLine'] = 'none';
   try {
     const settings: unknown = settingsText ? JSON.parse(settingsText) : null;
-    const command = isRecord(settings) && isRecord(settings.statusLine) ? settings.statusLine.command : undefined;
-    if (typeof command === 'string') statusLine = command.includes('statusline.mjs') ? 'bulbboard' : 'other';
+    statusLine = statusLineKind(isRecord(settings) && isRecord(settings.statusLine) ? settings.statusLine.command : undefined);
   } catch {
     // Unreadable settings: report none rather than guess.
   }
