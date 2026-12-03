@@ -219,7 +219,7 @@ const ui = {
   tourStarted: false,
   /** The guide's open step; null until it opens, when it starts on the first step not done (firstGuideStep). */
   guideStep: null,
-  guide: { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
+  guide: { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false },
   theme: readTheme(),
   view: routeView(),
   /**
@@ -4413,7 +4413,7 @@ function guideSteps() {
 /** Where the guide opens: the first step not done yet, else the last one (How it works, with Open the dashboard). */
 function firstGuideStep() {
   const steps = guideSteps();
-  return (steps.find(([step]) => !guideDone(step)) ?? steps[steps.length - 1])[0];
+  return (steps.find(([step]) => guideStepState(step) !== 'done') ?? steps[steps.length - 1])[0];
 }
 
 /** The step after `step`, as this guide shows them. */
@@ -4485,7 +4485,9 @@ async function guideFetch(name, body, store) {
 function renderGuide() {
   const s = ui.state;
   const steps = guideSteps();
-  const left = steps.filter(([step]) => SETUP_STEPS.has(step) && !guideDone(step)).length;
+  // The chip counts what the guide's lamps say (guideStepState), from the same items: the list is read at the start, below.
+  ensurePlan();
+  const left = steps.filter(([step]) => SETUP_STEPS.has(step) && guideStepState(step) !== 'done').length;
   const chip = $('setup-chip');
   chip.hidden = left === 0 || ui.view === 'setup';
   chip.textContent = `Setup · ${left} left`;
@@ -4515,7 +4517,7 @@ function renderGuide() {
     'div',
     { class: 'guide-nav' },
     at > 0 ? button('Back', () => goToStep(steps[at - 1][0]), { key: 'guide-back' }) : null,
-    next ? button(guideDone(current) ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: !guideDone(current) }) : null,
+    next ? button(guideStepState(current) === 'done' ? 'Next' : 'Skip this step', () => goToStep(next), { key: 'guide-next', quiet: guideStepState(current) !== 'done' }) : null,
   );
   const body = { agent: guideAgent, signin: guideSignIn, you: guideYou, findings: guideFindings, connect: guideConnect, start: guideStart, orchestrator: guideOrchestrator, how: guideHow }[current]();
   fill($('guide-body'), body, nav);
@@ -4523,7 +4525,7 @@ function renderGuide() {
 
 function goToStep(step) {
   // A change list is read again each time its step opens: a terminal's setup may have changed it meanwhile.
-  if (step === 'connect' || step === 'start') ui.guide.plan = null;
+  if (step === 'connect' || step === 'start') ui.guide.planFor = null;
   ui.guideStep = step;
   renderGuide();
   $('guide-body').querySelector('h3')?.focus?.();
@@ -4629,7 +4631,7 @@ const ACCESS_KINDS = [
  * shows that step's fields; once all of them are done it shows one line and a link to the setting's place in Settings.
  */
 function guideSetupDone() {
-  return guideSteps().every(([step]) => !SETUP_STEPS.has(step) || guideDone(step));
+  return guideSteps().every(([step]) => !SETUP_STEPS.has(step) || guideStepState(step) === 'done');
 }
 
 function guideInSettings(text, section) {
@@ -4885,14 +4887,40 @@ async function chooseFolder() {
   }
 }
 
-/** The setup items (setup.plan), read once per opening of the guide; `inApp` leaves the Mac app's own item out. */
+/**
+ * The setup items (setup.plan), read at the start of the page and again when a step opens or the setup report changed, so
+ * the Setup chip, the guide's step lamps and its items all count from the same list. \`inApp\` leaves the Mac app's own item out.
+ * The list read before stays until the new one comes, so a lamp does not flicker.
+ */
 function setupPlan() {
-  if (ui.guide.plan === null && !inTouch()) defer(SECTION.guide);
-  else if (ui.guide.plan === null) {
-    ui.guide.plan = [];
-    void guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
-  }
   return ui.guide.plan ?? [];
+}
+
+/** What the plan was read for: the setup report it saw. */
+const planKey = () => JSON.stringify(ui.state.setup ?? null);
+
+/** Reads the plan when none was read for this setup report yet; out of touch with the server, after the next good poll. */
+function ensurePlan() {
+  if (!ui.state?.setup || ui.guide.planFor === planKey() || ui.guide.planLoading) return;
+  if (!inTouch()) {
+    defer(SECTION.guide);
+    return;
+  }
+  void loadPlan();
+}
+
+/** One read of the plan; its answer lands in ui.guide and redraws the guide and the chip. */
+async function loadPlan() {
+  const key = planKey();
+  ui.guide.planLoading = true;
+  try {
+    await guideFetch('setup.plan', { inApp: inMacApp() }, (data) => {
+      ui.guide.plan = data.items ?? ui.guide.plan ?? [];
+      ui.guide.planFor = key;
+    });
+  } finally {
+    ui.guide.planLoading = false;
+  }
 }
 
 /**
@@ -4900,7 +4928,7 @@ function setupPlan() {
  * (with what Undo takes back). Every button names its item, so a screen reader tells them apart.
  */
 function setupItemList(title, items) {
-  const reload = () => guideFetch('setup.plan', { inApp: inMacApp() }, (data) => (ui.guide.plan = data.items ?? []));
+  const reload = () => loadPlan();
   return h(
     'ul',
     { class: 'setup-items', 'aria-label': title },
@@ -8433,7 +8461,7 @@ function helpLinks() {
         onclick: () =>
           closeSettings(() => {
             ui.guideStep = null;
-            ui.guide = { folders: null, gitName: null, you: null, plan: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
+            ui.guide = { folders: null, gitName: null, you: null, plan: null, planFor: null, extra: '', proposed: null, advice: null, pick: null, typePath: false, findingsChoice: 'own', findingsShown: false };
             showView('setup');
           }),
       },

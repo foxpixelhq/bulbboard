@@ -466,6 +466,8 @@ export const E2E_BATCH_1: Mutation[] = [
     ['plan-announce', 'a change that worked is not announced to a screen reader', "said once on screen and announced once (quietLine).\n          quietLine(key),", "said once on screen and announced once (quietLine).\n          failLine(key),"],
     ['step-from-items', 'a step’s lamp does not come from its items', 'if (fromItems) return fromItems;', 'if (false) return fromItems;'],
     ['plan-usage-words', 'the Plan usage item does not say where plan usage stands', "item.id === 'statusline' && ui.state.setup ? h('small'", "false ? h('small'"],
+    ['chip-own-count', 'the Setup chip counts from the report, not from the items the guide’s lamps use', "SETUP_STEPS.has(step) && guideStepState(step) !== 'done').length;", 'SETUP_STEPS.has(step) && !guideDone(step)).length;'],
+    ['plan-at-start', 'the items are read only when the guide opens, so the chip cannot count them', '  void loadPlan();\n}', '  void 0;\n}'],
     ['plan-change', 'the guide hides the change it would make', "                h('p', { class: 'change' }, item.detail),", "                null,"],
     ['plan-done', 'an item that is done is not said to be', "h('strong', {}, item.label, markWord(mark.lamp, mark.word)),", "h('strong', {}, item.label),"],
   ]),

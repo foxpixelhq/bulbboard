@@ -299,6 +299,25 @@ test.describe('plan usage in the guide, the Setup chip and the sidebar', () => {
       const split = await page.locator('#guide-steps .mark-word').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 1).map((el) => el.textContent));
       expect(split, `a step’s word wraps at ${width}px`).toEqual([]);
     }
+
+  });
+});
+
+// The Setup chip counts from the same items as the guide's lamps, from the first paint: the setup report says all is set up,
+// an item (Council) is still to do, and the chip, step 4 and the item agree, before the guide was ever opened.
+test.describe('the Setup chip from the first paint', () => {
+  const report = withSetup((x) => (x.statusLine = 'bulbboard'));
+  report.limits.readAt = Date.now();
+  const plan = [planItem('statusline', 'connect', 'Plan usage and the pause', { canApply: false }), planItem('council', 'connect', 'Council review and analysis')];
+  test.use({ viewport: { width: 1440, height: 900 }, demoState: report, demoReplies: { 'setup.plan': { ok: true, body: { ok: true, message: 'Planned.', items: plan } } } });
+
+  test('counts an item that is to do while the setup report says all is set up, and step 4 says the same', async ({ app }) => {
+    await openPage(app, 'repos');
+    await expect(app.page.locator('#setup-chip'), 'the report is all set up, an item is to do').toHaveText('Setup · 1 left');
+    await openPage(app, 'setup');
+    const step = app.page.locator('#guide-steps li', { hasText: 'Connect to Claude Code' });
+    await expect(step.locator('.lamp'), 'step 4 says what the chip says').toHaveAttribute('data-activity', 'off');
+    await expect(step.locator('.mark-word')).toContainText('to do');
   });
 });
 
