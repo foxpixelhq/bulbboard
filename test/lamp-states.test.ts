@@ -195,6 +195,15 @@ describe('the lamp component', () => {
     }
   });
 
+  it('has every look named in the design system: docs/design-system.md, Lamps, has a row for each', () => {
+    const union = /@typedef \{([^}]*)\} LampLook/.exec(read('dom.js'))?.[1] ?? assert.fail('dom.js names the LampLook union');
+    const looks = new Set([...union.matchAll(/'([a-z]+)'/g), ...read('styles.css').matchAll(/^\.lamp\[data-state='([a-z]+)'\]/gm)].map((m) => m[1]!));
+    for (const look of LOOKS) assert.ok(looks.has(look), `reads the ${look} look of the union and of the lamp block`);
+    const designSystem = readFileSync(new URL('../docs/design-system.md', import.meta.url), 'utf8');
+    const lamps = /^## Lamps\n([^]*?)^## /m.exec(designSystem)?.[1] ?? assert.fail('docs/design-system.md has a Lamps section');
+    for (const look of looks) assert.match(lamps, new RegExp(`^\\| [A-Z][a-z]+ \\| \`${look}\` \\|`, 'm'), `docs/design-system.md has the row of the ${look} look`);
+  });
+
   it('lets the rules around a lamp set its position and its --size and nothing else', () => {
     const outside = read('styles.css').replace(BLOCK, (m) => m.replace(/[^\n]/g, ' '));
     const found: string[] = [];

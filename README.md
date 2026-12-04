@@ -239,6 +239,7 @@ Versions follow [semantic versioning](https://semver.org/), and 1.0.0 is the fir
 | [modules.md](docs/modules.md) | Writing a module of your own |
 | [claude-dependencies.md](docs/claude-dependencies.md) | Every part of Claude Code that Bulbboard reads |
 | [testing.md](docs/testing.md) | The test suites, for contributors |
+| [design-system.md](docs/design-system.md) | The page's tokens, lamps, components and rules, for contributors |
 
 <p align="center"><img src="docs/images/phone.png" alt="On a phone: the board with Calls for you, and the Inbox" width="560" /></p>
 

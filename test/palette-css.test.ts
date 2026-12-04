@@ -107,6 +107,14 @@ describe('the colour palette has one source', () => {
     assert.ok(css.includes('animation: var(--lamp-call-pulse)'), 'a calling lamp pulses by the palette’s pulse');
   });
 
+  it('the design system (docs/design-system.md) names every token of the palette and of the page’s :root', () => {
+    const designSystem = readFileSync(new URL('../docs/design-system.md', import.meta.url), 'utf8');
+    const pageTokens = customProperties(read('styles.css')).filter((d) => d.where === ':root').map((d) => d.name);
+    assert.ok(pageTokens.includes('--gutter') && tokens.has('--lamp-call-ring'), 'reads the tokens it checks');
+    const unnamed = [...new Set([...tokens, ...pageTokens])].filter((name) => !designSystem.includes(`\`${name}\``));
+    assert.deepEqual(unnamed, [], 'a token is added without its row in docs/design-system.md, Tokens');
+  });
+
   it('the page loads palette.css before styles.css', () => {
     const html = read('index.html');
     const palettePosition = html.indexOf('href="palette.css"');
