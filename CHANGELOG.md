@@ -7,11 +7,13 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-04
+
 ### Added
 
 - Plan usage with a status line of your own: switching on Plan usage in the setup guide keeps your status line and adds
   the reading. Your status line keeps printing exactly what it printed (Bulbboard runs your command with the same input
-  and passes its output on unchanged), its `refreshInterval` and every other field stay, and the usage reading arrives.
+  and passes its output on unchanged), and its `refreshInterval` and every other field stay.
   Switching it off puts your command back as it was. Before, the guide asked you to edit the line by hand.
 
 ### Changed
