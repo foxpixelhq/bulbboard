@@ -21,6 +21,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   holds the work to it: a departure from it is a finding, a new pattern belongs in it in the same change, and a
   product without one gets one proposed first. Bulbboard's own is in [docs/design-system.md](docs/design-system.md).
 
+### Fixed
+
+- The decision register takes a plain yes of a few words ("tak oba", "ok wdrażaj", "pasuje", "Tag 1.0.7 tak") as your
+  confirmation; a reply with "ale", "tylko", "jeśli", "nie" or a question mark still waits for your click.
+
 ## [1.0.7] - 2026-12-04
 
 ### Added
