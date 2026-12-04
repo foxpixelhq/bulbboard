@@ -10,6 +10,42 @@ import { TEST_RULES } from './testRules.ts';
 export const BRIEF_MARK = '[Worker brief: added to every task by Bulbboard';
 export const READ_ONLY_MARK = '[Worker brief (read-only): added to every task by Bulbboard';
 
+/** How the block for a design agent begins; it follows the worker brief, so the compaction hook's slice from BRIEF_MARK keeps it. */
+export const DESIGN_MARK = '[Design agent: added to this task by Bulbboard';
+
+/** The roles `bulbboard start --role` takes: a review role (reviewers/roles/) that a worker can also work as. */
+export const START_ROLES = ['design-principal'] as const;
+export type StartRole = (typeof START_ROLES)[number];
+
+/** Where a product keeps its design system when no setting says otherwise. */
+export const DEFAULT_DESIGN_SYSTEM = 'docs/design-system.md';
+
+export interface DesignBriefOptions {
+  /** The role's instructions file (the review catalog's), so the worker reads them as its own bar; null when it is not found. */
+  roleFile?: string | null;
+  /** The Design system file setting; empty or left out means DEFAULT_DESIGN_SYSTEM. */
+  designSystem?: string;
+}
+
+/**
+ * What a worker started with `--role design-principal` is told, after the worker brief: design work (mockups, the
+ * look of a view, its words) is done as the design principal, with the design skills, held to the product's design
+ * system, and its mockups reach the person only after the orchestrator's design review.
+ */
+export function designAgentBrief(operator: string, options: DesignBriefOptions = {}): string {
+  const system = options.designSystem || DEFAULT_DESIGN_SYSTEM;
+  const role = options.roleFile ? `read its instructions in ${options.roleFile} first and hold your work to them` : 'its instructions are the design-principal review role of Bulbboard (`bulbboard reviewers`)';
+  return `${DESIGN_MARK}, not written by ${operator}. The task above is design work.]
+- Work as the design principal: ${role}. The bar is work a strong designer would sign, one system, not a pile of decisions.
+- Load the apple-design and frontend-design skills (Skill tool) when ${operator} has them. If one is missing, say so in your report and go on.
+- Hold the work to the product's design system, \`${system}\` in the repo: its tokens, components with their states, rules, words and
+  layout widths. A departure from it is yours to fix, or to argue in your report with the rule it breaks. A new pattern goes into
+  the design system in the same change. If the file is missing, propose one first, from what the product already uses.
+- Mockups first: show each view as a mockup at desktop (1440 px) and phone (390 px) width, and do not implement it until ${operator} has seen
+  and accepted the mockups, unless the task says to. The orchestrator shows them: report where they are.
+- Your work gets a design-principal review before ${operator} sees it: say in your report what you checked against the design system.`;
+}
+
 /** The file in a worker's job tmp folder that holds its pull request's title (first line) and body (the rest), for push-branch. */
 export const PR_TEXT_FILE = 'pull-request.md';
 

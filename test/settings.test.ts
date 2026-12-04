@@ -37,6 +37,31 @@ describe('SettingsStore', () => {
     assert.equal(saved.report().sources.busyLoadPercent, 'file');
   });
 
+  it('holds the design agent to Opus, high and docs/design-system.md by default, and takes only a path inside the repo as the design system file', async () => {
+    const store = await SettingsStore.load(settingsFile(), {});
+    assert.deepEqual([store.get('designAgentModel'), store.get('designAgentEffort'), store.get('designSystemFile')], ['opus', 'high', 'docs/design-system.md']);
+    assert.equal(settingProblem('designAgentModel', ''), null, 'empty: the Model setting');
+    assert.notEqual(settingProblem('designAgentModel', 'gpt'), null);
+    assert.notEqual(settingProblem('designAgentEffort', 'huge'), null);
+    const files: Array<[string, boolean]> = [
+      ['docs/design-system.md', true],
+      ['DESIGN.md', true],
+      ['design/tokens.v2.md', true],
+      ['', true],
+      ['/etc/passwd', false],
+      ['~/design.md', false],
+      ['../other/design.md', false],
+      ['docs/../x.md', false],
+      ['my design.md', false],
+      ['x'.repeat(201), false],
+    ];
+    for (const [file, ok] of files) {
+      const problem = settingProblem('designSystemFile', file);
+      assert.equal(problem === null, ok, file);
+      if (!ok) assert.match(problem!, /a path inside the repo, such as docs\/design-system\.md/, 'the message says what is allowed, not a name rule');
+    }
+  });
+
   it('hands the orchestrator off at 300k by default, in the Orchestrator group, and 0 is Off', async () => {
     const store = await SettingsStore.load(settingsFile(), {});
     assert.equal(store.get('handoffAt'), 300_000);

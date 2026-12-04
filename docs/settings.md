@@ -13,6 +13,8 @@ environment is shown locked.
 | Repo folders | `~/Developer` (not `~/Documents`: iCloud Optimize Mac Storage can evict files there, and background processes cannot download them back) | `BULBBOARD_ROOTS` (colon-separated) | now |
 | Folder depth | 2 | | now |
 | Model, effort for started sessions | Claude Code's | | new sessions |
+| Design agent model, effort (`designAgentModel`, `designAgentEffort`) | Opus, high. Used by a worker started with `bulbboard start --role design-principal` when no `--model` or `--effort` is passed; empty means the Model and Effort above ([design work](orchestrator.md#how-it-splits-and-ships-work)) | | new sessions |
+| Design system file (`designSystemFile`) | `docs/design-system.md`. The file in the repo that the design agent's brief tells it to hold its work to; a path inside the repo, empty means the default | | new sessions |
 | Compact at (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) | Claude Code's | | new sessions |
 | Hand off at (`handoffAt`) | 300k tokens (0 = never asks) | | now |
 | Shipping a branch (`deliveryFlow`) | pull request; or local merge, then push | | new sessions (the orchestrator reads it when it starts) |
@@ -311,6 +313,24 @@ Bulbboard never types `/model` into a session, which would change your global de
 ### Effort
 
 Passed as `--effort`, on the same terms as Model: only when no one passes one.
+
+### Design agent model
+
+The model of a worker started with `bulbboard start --role design-principal`, the design agent. Opus by
+default. It applies when no one passes `--model`, and comes before the Model setting; empty means the Model
+setting. The orchestrator starts design work this way ([design work](orchestrator.md#how-it-splits-and-ships-work)).
+
+### Design agent effort
+
+The effort of the design agent, on the same terms as Design agent model: high by default, used when no one
+passes `--effort`, and empty means the Effort setting.
+
+### Design system file
+
+The product's design system, as a path inside the repo: `docs/design-system.md` by default, and empty means the
+default. The design agent's brief names it and tells the agent to hold its work to it, and to put a new pattern
+into it in the same change. The design-principal review seat reads the same file. A path that starts with `/` or
+`~`, holds `..` or has a space is refused.
 
 ### Compact at
 
