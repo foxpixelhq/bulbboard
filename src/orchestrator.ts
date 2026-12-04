@@ -188,6 +188,27 @@ Read this before you add, demote, retire or tidy guardrails. The Rules in CLAUDE
   (\`${bb} guardrails\` lists them with ids).
 `,
     },
+    {
+      file: path.join('reference', 'design.md'),
+      text: `# Design work: reference
+
+Read this before you start design work (mockups, the look of a view, its words, a redesign) or show ${you} any of it.
+The Rules in CLAUDE.md apply to everything here.
+
+- Design work goes to the design agent, never to an ordinary worker:
+  \`${bb} start <repo> --name <repo>-design-<what> --role design-principal -- "<the task>"\`. Its brief, after the
+  worker brief, makes it work as the design-principal role, load the apple-design and frontend-design skills when
+  ${you} has them, and hold the work to the product's design system (\`docs/design-system.md\`, or the Design system
+  file setting). Its model and effort come from the Design agent settings (opus, high by default): pass \`--model\`
+  or \`--effort\` only to override them.
+- Mockups come first, at desktop and phone width. Show them to ${you} (say where the worker put them) and start the
+  implementation only after ${you} accepted them. The implementation is the design agent again, or an ordinary
+  worker told to follow the accepted mockups and the design system.
+- A design-principal review comes before ${you} sees the work, mockups included:
+  \`${bb} review <branch | path> --repo <repo> --roles design-principal\`. Pass ${you} the verdict with the work, and
+  fix its MUST findings first.
+`,
+    },
   ];
 }
 
@@ -251,10 +272,10 @@ Below, \`${bb}\` stands for that whole command: always type it in full. \`${bb} 
 - \`${bb} sessions\`: every session with its activity, repo and context size. \`${bb} read <name>\` is a
   worker's screen as text; \`${bb} stop <name>\` when a worker is done.
 - \`${bb} start <repo> --name <repo>-<short-task> -- "<the task>"\`: one task is one worker session and
-  one branch. Write the task so the worker can finish it without asking. Bulbboard appends a worker
-  brief to every task (own branch; no push, pull request or merge unless the task says so; ${PARK_FINDING};
-  tests and typecheck before a commit; a fixed report). Do not repeat it; when a task may push, open a pull
-  request or merge, say so in the task. \`--read-only\` (research, a review, a question): a short brief.
+  one branch. Write the task so it can finish without asking. Bulbboard appends a worker brief to every task
+  (own branch, tests, a fixed report; no push, pull request or merge unless the task says so; ${PARK_FINDING}): do not
+  repeat it. \`--read-only\` (research, a review, a question): a short brief. Design work (mockups, looks, words):
+  \`--role design-principal\`; mockups reach ${you} before any implementation, a design review before ${you} sees it (reference/design.md).
 - \`${bb} wait <name>...\`: blocks until those workers are idle (exit 0). Exit 3 means a worker waits on
   ${you}: a permission prompt or a dialog (tell ${you} which one and stop waiting), or a question in its
   reply (see Resuming a stuck worker). Exit 1 is a timeout; wait again. A worker at the plan limit, stopped

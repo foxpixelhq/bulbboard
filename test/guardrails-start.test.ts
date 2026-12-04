@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
-import { builtInBrief, readOnlyBrief } from '../src/workerBrief.ts';
+import { DESIGN_MARK, builtInBrief, readOnlyBrief } from '../src/workerBrief.ts';
 import { lockOpenFlags } from '../src/platform/fileLock.ts';
 import { OUTWARD } from '../src/workerSettings.ts';
 import { scratch, startBulbboard } from './helpers.ts';
@@ -142,6 +142,47 @@ else if (args[0] === 'agents') console.log('[]');
     const sent = promptOf(starts().at(-1)!);
     assert.match(sent, /\n- Rule of other \(after: x\)\n\[End of Bulbboard rules/);
     assert.doesNotMatch(sent, /Money helpers/);
+  });
+
+  it('starts the design agent with --role: the role brief after the worker brief, its own model and effort, and what a refused role does', async () => {
+    const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+    const answer = await actWhenScanned('sessions.start', { repo: 'app', name: 'design-1', prompt: 'Redesign the board.', role: 'design-principal' });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    const args = starts().at(-1)!;
+    // Opus and high come from the Design agent settings' defaults, not from the Model and Effort settings (empty here).
+    assert.deepEqual([flag(args, '--model'), flag(args, '--effort')], ['opus', 'high']);
+    const sent = promptOf(args);
+    const heavyRun = lockOpenFlags() !== null;
+    const worker = builtInBrief('Ada', undefined, { heavyRun, cli: cliOf(args), pushBranch: true });
+    assert.ok(sent.startsWith(`Redesign the board.\n\n${worker}\n\n${DESIGN_MARK}`), 'the task, the worker brief, then the design agent block');
+    const block = sent.slice(sent.indexOf(DESIGN_MARK));
+    assert.match(block, /Work as the design principal: read its instructions in \/[^\n]*reviewers\/roles\/design-principal\.md first/, 'the role file the review catalog holds');
+    assert.match(block, /Load the apple-design and frontend-design:frontend-design skills \(Skill tool\) when Ada has them/, 'the default skills');
+    assert.match(block, /`docs\/design-system\.md` in the repo/, 'the default design system');
+    assert.match(block, /desktop \(1440 px\) and phone \(390 px\)/);
+    assert.match(block, /design-principal review before Ada sees it/, 'the block says a review comes before the person sees it');
+    assert.match(block, /\[Bulbboard rules \w+: guardrails for app\./, 'the repo guardrails still follow it');
+    assert.doesNotMatch(sent.slice(0, sent.indexOf(DESIGN_MARK)), /apple-design/, 'a worker without a role is not told');
+
+    // --model and --effort win; the Design system file setting moves the file the brief names.
+    assert.equal((await act('settings.update', { designSystemFile: 'docs/ui/system.md', designAgentSkills: 'ui-kit' }, true)).status, 200);
+    const own = await act('sessions.start', { repo: 'app', name: 'design-2', prompt: 'Redesign.', role: 'design-principal', model: 'sonnet', effort: 'low' });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    const ownArgs = starts().at(-1)!;
+    assert.deepEqual([flag(ownArgs, '--model'), flag(ownArgs, '--effort')], ['sonnet', 'low']);
+    assert.match(promptOf(ownArgs), /`docs\/ui\/system\.md` in the repo/);
+    assert.match(promptOf(ownArgs), /Load the ui-kit skill \(Skill tool\) when Ada has it\./, 'the Design agent skills setting');
+    assert.equal((await act('settings.update', { designSystemFile: '', designAgentSkills: '' }, true)).status, 200);
+
+    // A role Bulbboard does not know, and a role with no task, start nothing.
+    const before = starts().length;
+    const unknown = await act('sessions.start', { repo: 'app', name: 'design-3', prompt: 'x', role: 'plumber' });
+    assert.equal(unknown.status, 400, JSON.stringify(unknown.body));
+    assert.match(String(unknown.body.message ?? unknown.body.error), /--role is one of: design-principal/);
+    const empty = await act('sessions.start', { repo: 'app', name: 'design-4', role: 'design-principal' });
+    assert.equal(empty.status, 400, JSON.stringify(empty.body));
+    assert.match(String(empty.body.message ?? empty.body.error), /needs a task/);
+    assert.equal(starts().length, before, 'neither started a session');
   });
 
   it('starts a worker with asks for a push, a merge and a pull request, sync-main and push-branch allowed, and its brief again after a compaction', async () => {

@@ -97,6 +97,7 @@ describe('the planning-work skill', () => {
 
   it('shows worked cases in kinds.md as the rules compute them', () => {
     const kinds = file('kinds.md');
+    assert.match(flat(kinds), /\*\*Design work\*\* \(mockups, the look of a view, its words; kind `ux`\) is started as the design agent, `bulbboard start <repo> --role design-principal/);
     for (const { request, facts } of WORKED_CASES) {
       const row = kinds.split('\n').find((l) => l.startsWith(`| ${request} |`));
       assert.ok(row, request);
