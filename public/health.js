@@ -97,21 +97,28 @@ export function claudeSetupText(setup) {
 
 /**
  * Whether plan usage is set up, in one place: the guide's item and step 5, the Setup chip, the sidebar's Plan usage and
- * Health's Setup list all read this. `done` is Bulbboard's status line (with or without a first reading yet) or a
- * status line of the person's own whose readings arrive; `needs-you` is their own status line that does not feed it;
- * `todo` is no status line.
- * @param {{ statusLine: 'bulbboard' | 'other' | 'none' }} setup
+ * Health's Setup list all read this. `done` is Bulbboard's status line, alone or around the person's own (with or without a
+ * first reading yet), or a status line of the person's own whose readings arrive; `needs-you` is their own status line that
+ * does not feed it, or a Bulbboard status line whose script or node is gone (a brew upgrade removed it); `todo` is no status
+ * line. Readings count only where the state is done: anywhere else they are left from before, and the sidebar shows none.
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' }} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {{ state: 'done' | 'todo' | 'needs-you', text: string }}
  */
 export function usageState(setup, limits) {
   const read = limits.readAt !== null;
-  if (setup.statusLine === 'bulbboard') {
-    return { state: 'done', text: read ? 'Read from the status line.' : 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.' };
+  if (setup.statusLine === 'bulbboard' || setup.statusLine === 'wrapped') {
+    const waiting = 'Waiting for the first reading: it arrives with the next reply of any Claude Code session.';
+    return { state: 'done', text: read ? (setup.statusLine === 'wrapped' ? 'Read through the status line, yours kept.' : 'Read from the status line.') : waiting };
+  }
+  if (setup.statusLine === 'stale') {
+    return { state: 'needs-you', text: 'Its status line runs a Bulbboard or a node that is gone, so no readings arrive.' };
   }
   if (setup.statusLine === 'other') {
     return read ? { state: 'done', text: 'Readings arrive through your own status line.' } : { state: 'needs-you', text: 'Your own status line does not feed it.' };
   }
+  // Readings stay for days after the status line was removed (TIMING.limitsMaxAgeMs): they are old, and the page shows none of them.
+  if (read) return { state: 'todo', text: 'No status line now: the last reading is old and gets no newer.' };
   const pauses = (limits.pauseAt?.fiveHour ?? 0) > 0 || (limits.pauseAt?.sevenDay ?? 0) > 0;
   return { state: 'todo', text: `No status line, so usage is unknown${pauses ? ' and nothing pauses' : ''}.` };
 }
@@ -119,19 +126,58 @@ export function usageState(setup, limits) {
 /**
  * The state of one item of a guide step's change list: the one place that decides it. The server says whether the
  * change can be made (canApply) or not here (unavailable); the rest is what is set up now. Plan usage is not "nothing left
- * to write": a status line of your own that does not feed it needs you, and one that cannot be written (settings.json
- * unreadable, a run from npx) needs you too, while readings that arrive make it done (usageState).
- * @param {{ id: string, canApply: boolean, unavailable: string | null }} item
- * @param {{ statusLine: 'bulbboard' | 'other' | 'none' } | null | undefined} setup
+ * to write": a status line of your own that does not feed it needs you, and switching Plan usage on keeps it and adds the
+ * reading; so does a Bulbboard one whose script is gone (switching on points it at this install); one that cannot be
+ * written (settings.json unreadable, a run from npx) needs you with nothing to switch; readings that arrive make it done
+ * (usageState).
+ * @param {{ id: string, canApply: boolean, unavailable: string | null, fix?: string | null }} item
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
  * @param {{ readAt: number | null, pauseAt?: { fiveHour: number, sevenDay: number } }} limits
  * @returns {'done' | 'todo' | 'needs-you' | 'unavailable'}
  */
 export function setupItemState(item, setup, limits) {
   if (item.unavailable) return 'unavailable';
-  if (item.canApply) return 'todo';
-  if (item.id !== 'statusline' || !setup) return 'done';
-  const { state } = usageState(setup, limits);
-  return state === 'todo' ? 'needs-you' : state;
+  if (item.id === 'statusline' && setup) {
+    const { state } = usageState(setup, limits);
+    // What can be written changes nothing about where plan usage stands (the sidebar says the same): a line that works is
+    // done, though the server could still point it at this install or wrap your own; where nothing can be written, a
+    // missing status line needs you.
+    if (item.canApply) return state;
+    return state === 'todo' ? 'needs-you' : state;
+  }
+  // A change that fixes something wrong (an old command that hides the installed one) needs you; one that switches a power on is to do.
+  return item.canApply ? (item.fix ? 'needs-you' : 'todo') : 'done';
+}
+
+/**
+ * The switch of a power: on when it is set up (its lamp says done), off when it is not. Flipping it on makes the change,
+ * flipping it off takes the change back (it replaces Undo). It cannot be flipped where there is nothing to make or to
+ * take back (a status line of your own that feeds plan usage already, a power this system does not have).
+ * @param {{ canApply: boolean, canUndo: boolean, unavailable: string | null }} item
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state setupItemState of the item
+ * @returns {{ on: boolean, flip: 'apply' | 'undo' | null }}
+ */
+export function setupSwitch(item, state) {
+  if (state === 'done') return { on: true, flip: item.canUndo ? 'undo' : null };
+  return { on: false, flip: state !== 'unavailable' && item.canApply ? 'apply' : null };
+}
+
+/**
+ * The button that clears what needs you, where one change does it, named by what it does: an old command that hides the
+ * installed one (the server names it), a status line of your own that does not feed plan usage, one whose Bulbboard or node
+ * is gone. Null elsewhere, where the item has its switch. Once the change is made the item is done, and its switch (on)
+ * takes it back.
+ * @param {{ id: string, canApply: boolean, unavailable: string | null, fix?: string | null }} item
+ * @param {{ statusLine: 'bulbboard' | 'wrapped' | 'stale' | 'other' | 'none' } | null | undefined} setup
+ * @param {'done' | 'todo' | 'needs-you' | 'unavailable'} state setupItemState of the item
+ * @returns {string | null}
+ */
+export function setupFix(item, setup, state) {
+  if (state !== 'needs-you' || !item.canApply || item.unavailable) return null;
+  if (item.fix) return item.fix;
+  if (item.id !== 'statusline' || !setup) return null;
+  if (setup.statusLine === 'other') return 'Add the reading to my status line';
+  return setup.statusLine === 'stale' ? 'Point it at this install' : null;
 }
 
 /**

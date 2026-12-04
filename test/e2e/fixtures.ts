@@ -128,6 +128,9 @@ export function serverEnv(home: string): Record<string, string> {
     TMPDIR: `${path.join(home, 'tmp')}/`,
     LANG: 'en_US.UTF-8',
     TZ: 'UTC',
+    // git (2.35.2 and newer) treats every repo as owned by someone else, as it is in the CI container, so every run
+    // of a real server needs the safe.directory of prepareHome, not only the container's (an older git ignores this).
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
   };
 }
 
@@ -142,6 +145,11 @@ function prepareHome(home: string, env: Record<string, string>, files: Record<st
   // No update check, no Mac-size tuning that reads this machine, and no notifications: a test server never reaches the
   // person's Notification Center (the server also refuses by itself, as startBulbboard marks it a test home).
   writeFileSync(path.join(env.BULBBOARD_HOME!, 'settings.json'), JSON.stringify({ checkForUpdates: 'off', adaptToMac: 'off', notifications: 'off' }));
+  // The server runs from this clone and asks its git for the version (src/updates.ts), with this scratch folder as HOME, so
+  // the global git config of whoever runs the tests is not read. In the CI container (PR #37) the clone belongs to another
+  // user than root, and git refuses it ("detected dubious ownership"): the global config of the scratch HOME trusts this
+  // clone, and only it. Not the GIT_CONFIG_* variables: the server's own git commands set those (src/gitSafe.ts) and replace ours.
+  writeFileSync(path.join(env.HOME!, '.gitconfig'), `[safe]\n\tdirectory = ${realpathSync(fileURLToPath(new URL('../..', import.meta.url)))}\n`);
   // Without guide.json a start is a first start, and the page opens the setup guide over whatever a test opens.
   writeFileSync(path.join(env.BULBBOARD_HOME!, 'guide.json'), JSON.stringify({ status: 'finished', tour: 'seen' }));
   // `claude agents` lists what `agents.json` holds (none, unless a test wrote it); `claude stop <id>` and `claude rm <id>` are logged

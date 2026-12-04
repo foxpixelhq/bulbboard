@@ -11,7 +11,10 @@ import { CLAUDE_MD_LINE, COUNCIL_SKILLS, type InstallContext, findingsOffer, lau
 import { installInfo, stableNode } from '../src/installKind.ts';
 import { run } from '../src/run.ts';
 import { claudeForServer } from '../src/serverPath.ts';
-import { removedLater, scratch } from './helpers.ts';
+import { shellInner } from '../src/shellQuote.ts';
+import { readSetup } from '../src/setup.ts';
+import { type StatusLineKind, parseStatusLine, statusLineKind, statusLineText } from '../src/statusLine.ts';
+import { removedLater, result, scratch } from './helpers.ts';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 /** The node that ran setup: a version manager's, which a login shell does not find. */
@@ -620,4 +623,121 @@ describe('setup rewrites the guardrail line of another install (src/brand.ts)', 
       assert.ok(memory.startsWith(`# Mine\n${current}\n- my own rule\n`), 'in the same place');
     });
   }
+});
+
+describe('a status line of your own, and one whose Bulbboard is gone', () => {
+  const readReport = async (home: string) => (await readSetup(async () => result({ code: 1 }), home, { PATH: '' })).statusLine;
+  const settingsOf = (home: string) => path.join(home, '.claude', 'settings.json');
+  const lineOf = (home: string) => JSON.parse(readFileSync(settingsOf(home), 'utf8')).statusLine;
+  const statusStep = async (ctx: InstallContext, wrap = true) => (await planInstall(ctx, { ...ALL, login: false, wrapOwnStatusLine: wrap })).find((s) => s.id === 'statusline')!;
+
+  it('keeps it and adds the reading with one change: its output is unchanged byte for byte, the reading arrives, Undo gives back the same entry', async () => {
+    // A real node, so the command that setup writes can run; a folder with a quote in its name, so quoting is tried.
+    const { ctx, home } = context({ node: process.execPath });
+    const mine = path.join(home, "it's mine");
+    mkdirSync(mine, { recursive: true });
+    const script = path.join(mine, 'my-line.sh');
+    // Colour codes, a byte that is not UTF-8, no newline at the end, and what it read: all of it must come out as it is.
+    writeFileSync(script, '#!/bin/sh\nprintf \'\\033[1mmine\\033[0m \\377 %s\' "$(cat | wc -c | tr -d \' \')"\n', { mode: 0o755 });
+    const theirs = `'${shellInner(script)}' --dim`;
+    const original = { type: 'command', command: theirs, padding: 2, refreshInterval: 10 };
+    mkdirSync(path.join(home, '.claude'));
+    writeFileSync(settingsOf(home), JSON.stringify({ model: 'opus', statusLine: original }));
+
+    // A terminal setup never changes a line of your own; the page's button asks for it.
+    const kept = await statusStep(ctx, false);
+    assert.equal(kept.apply, undefined);
+    assert.equal(await readReport(home), 'other');
+
+    const step = await statusStep(ctx);
+    assert.ok(step.apply, 'one change that keeps yours and adds the reading');
+    assert.equal(lineOf(home).command, theirs, 'planning changes nothing');
+    await step.apply!();
+    const after = lineOf(home);
+    assert.deepEqual({ ...after, command: theirs }, original, 'only the command changed: padding and refresh stay yours');
+    // The node setup saves (opt for Homebrew), not the one that happens to run the test.
+    assert.equal(after.command, statusLineText(stableNode(process.execPath).path, path.join(projectRoot, 'bin', 'statusline.mjs'), theirs));
+    assert.equal(JSON.parse(readFileSync(settingsOf(home), 'utf8')).model, 'opus');
+    assert.equal(await readReport(home), 'wrapped');
+    assert.equal((await statusStep(ctx)).apply, undefined, 'a second run finds nothing to do');
+
+    // What Claude Code does with the command: run it in a shell with the session on stdin.
+    const input = JSON.stringify({ session_id: 'wrapped-1', rate_limits: { five_hour: { used_percentage: 41, resets_at: 1_900_000_000 } } });
+    const appHome = path.join(home, '.config', 'bulbboard');
+    const run = (command: string) => execFileSync('/bin/sh', ['-c', command], { input, env: { ...process.env, BULBBOARD_HOME: appHome } });
+    const direct = run(theirs);
+    assert.ok(direct.length > 10, 'their own line prints something');
+    assert.ok(run(after.command).equals(direct), 'their output, byte for byte');
+    assert.deepEqual(JSON.parse(readFileSync(path.join(appHome, 'limits', 'wrapped-1.json'), 'utf8')).fiveHour, { used_percentage: 41, resets_at: 1_900_000_000 }, 'and the reading arrives');
+
+    const undo = (await planRemove(ctx)).find((s) => s.id === 'statusline')!;
+    assert.match(undo.detail, /Put your own status line back/);
+    await undo.apply!();
+    assert.deepEqual(lineOf(home), original, 'the exact entry of before');
+    assert.equal(await readReport(home), 'other');
+  });
+
+  it('a status line whose Bulbboard or node is gone is stale, and one change points it at this install: bare path, pair or around your own line', async () => {
+    const gone = '/opt/homebrew/Cellar/bulbboard/1.0.5/libexec/lib/node_modules/bulbboard/bin/statusline.mjs';
+    const goneNode = '/opt/homebrew/Cellar/node/25.0.0/bin/node';
+    const here = path.join(projectRoot, 'bin', 'statusline.mjs');
+    // A real node, so the line this install writes is not stale itself; the one setup saves (opt for Homebrew).
+    const node = stableNode(process.execPath).path;
+    const rows: Array<[string, string, string | null, RegExp]> = [
+      ['the bare path of the older form', gone, null, /which is gone/],
+      ['a pair', statusLineText(goneNode, gone), null, /which is gone/],
+      ['around your own line', statusLineText(goneNode, gone, '~/bin/my-line.sh'), '~/bin/my-line.sh', /which is gone/],
+      // A version manager's node pinned in the line, removed by a change of version: the script is there, nothing runs it.
+      ['around your own line, its node gone', statusLineText(goneNode, here, '~/bin/my-line.sh'), '~/bin/my-line.sh', /whose node is gone/],
+      ['a pair, its node gone', statusLineText(goneNode, here), null, /whose node is gone/],
+    ];
+    for (const [what, command, wraps, why] of rows) {
+      const { ctx, home } = context({ node: process.execPath });
+      mkdirSync(path.join(home, '.claude'));
+      writeFileSync(settingsOf(home), JSON.stringify({ statusLine: { type: 'command', command, padding: 1 } }));
+      assert.equal(await readReport(home), 'stale', what);
+      const step = await statusStep(ctx);
+      assert.match(step.detail, why, what);
+      await step.apply!();
+      const after = lineOf(home);
+      assert.equal(after.command, statusLineText(node, here, wraps), what);
+      assert.equal(after.padding, 1, `${what}: what else is in the entry stays`);
+      assert.equal(after.refreshInterval, wraps === null ? 30 : undefined, `${what}: Bulbboard's own line refreshes, yours keeps its own`);
+      // This install's script is there, so the report no longer calls it gone.
+      assert.equal(await readReport(home), wraps === null ? 'bulbboard' : 'wrapped', what);
+      assert.equal((await statusStep(ctx)).apply, undefined, `${what}: a second run finds nothing to do`);
+    }
+  });
+
+  it('reads a status line command as none, Bulbboard’s, around yours, gone or yours, and gets back what it wrapped', () => {
+    const real = path.join(projectRoot, 'bin', 'statusline.mjs');
+    const lone = scratch(null, 'lone-script');
+    mkdirSync(path.join(lone, 'bin'));
+    writeFileSync(path.join(lone, 'bin', 'statusline.mjs'), '// my own\n');
+    const gone = '/opt/homebrew/Cellar/bulbboard/9.9.9/bin/statusline.mjs';
+    const tricky = [`it's "mine" \\ $HOME`, `a\nb`, `x ' --wrap ' y`, ' --wrap '];
+    // A node that is there, and one that is not (FAKE_NODE: a version manager's, gone after a change of version).
+    const node = process.execPath;
+    const rows: Array<[string, unknown, StatusLineKind]> = [
+      ['no command', undefined, 'none'],
+      ['not text', 42, 'none'],
+      ['yours', '~/bin/my-line.sh', 'other'],
+      ['empty', '', 'other'],
+      ['Bulbboard’s pair', statusLineText(node, real), 'bulbboard'],
+      ['Bulbboard’s bare path', real, 'bulbboard'],
+      ['a script of that name that is not Bulbboard’s', path.join(lone, 'bin', 'statusline.mjs'), 'other'],
+      ['gone', statusLineText(node, gone), 'stale'],
+      ['its node gone', statusLineText(FAKE_NODE, real), 'stale'],
+      ['around yours', statusLineText(node, real, '~/bin/my-line.sh'), 'wrapped'],
+      ['around yours, gone', statusLineText(node, gone, '~/bin/my-line.sh'), 'stale'],
+      ['around yours, its node gone', statusLineText(FAKE_NODE, real, '~/bin/my-line.sh'), 'stale'],
+      ['--wrap without a quoted command', `'${FAKE_NODE}' '${real}' --wrap ~/bin/my-line.sh`, 'other'],
+      ['--wrap with nothing to run', `'${FAKE_NODE}' '${real}' --wrap ''`, 'other'],
+      ['--wrap with more than one word', `'${FAKE_NODE}' '${real}' --wrap 'a' 'b'`, 'other'],
+      ['something else after the script', `'${FAKE_NODE}' '${real}' --verbose`, 'other'],
+      ['a bare path with --wrap', `${real} --wrap 'x'`, 'other'],
+    ];
+    for (const [what, command, kind] of rows) assert.equal(statusLineKind(command), kind, what);
+    for (const wraps of tricky) assert.deepEqual(parseStatusLine(statusLineText(FAKE_NODE, real, wraps)), { script: real, node: FAKE_NODE, wraps }, JSON.stringify(wraps));
+  });
 });

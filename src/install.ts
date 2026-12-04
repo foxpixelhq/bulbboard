@@ -19,7 +19,8 @@ import { LSOF_FIXED, lsofPath } from './platform/listenerOwner.ts';
 import type { LoginTarget, StartAtLogin } from './platform/types.ts';
 import type { Runner } from './run.ts';
 import { serverPath } from './serverPath.ts';
-import { shellInner } from './shellQuote.ts';
+import { shellInner, shellWords } from './shellQuote.ts';
+import { parseOurStatusLine, statusLineText } from './statusLine.ts';
 import { setupPaths } from './setup.ts';
 import { writeAtomically } from './store.ts';
 import { ownFolderTrust } from './trust.ts';
@@ -33,6 +34,10 @@ export interface Step {
   /** What will happen, or why nothing will. */
   detail: string;
   apply?: () => Promise<void>;
+  /** Not a power of this install (the command of a Homebrew or npm install, which is on PATH already): the guide shows no item for it. */
+  hidden?: boolean;
+  /** Where the change fixes something that is wrong instead of switching a power on: the words of its button. */
+  fix?: string;
 }
 
 export interface InstallContext {
@@ -68,6 +73,11 @@ export interface InstallOptions {
   guardrails: boolean;
   /** The Mac app in ~/Applications (src/macApp.ts); only on macOS. Not planned when absent: the setup guide on the page leaves it to `bulbboard app`. */
   app?: boolean;
+  /**
+   * A status line of the person's own is kept, and this offers to run it through Bulbboard's script, which records the usage and
+   * prints its output unchanged. Only the page's button asks for it: `bulbboard setup --yes` never changes a line of your own.
+   */
+  wrapOwnStatusLine?: boolean;
   /**
    * Setup in a terminal (not the page): when the server on the port is Bulbboard's own login item, stop it
    * and start it again from the new file. The page leaves it running, as it is the page's own server.
@@ -211,34 +221,6 @@ const GUARDRAIL_TAIL = ` guardrail "<what went wrong>" --rule "<what to do inste
 /** `'<node>' '<script>'`: the form every command Bulbboard writes outside the package takes. */
 const quotedPair = (cli: CliPair) => `'${shellInner(cli.node)}' '${shellInner(cli.script)}'`;
 
-/**
- * The words of `text` when it is only single-quoted words separated by one space, as shellInner writes
- * them (`'` inside a word is `'\''`); null for anything else, so a command with other shell syntax in it
- * is never taken for ours.
- */
-export function shellWords(text: string): string[] | null {
-  const words: string[] = [];
-  let i = 0;
-  while (i < text.length) {
-    let word = '';
-    for (;;) {
-      if (text[i] !== "'") return null;
-      const end = text.indexOf("'", i + 1);
-      if (end < 0) return null;
-      word += text.slice(i + 1, end);
-      i = end + 1;
-      if (!text.startsWith("\\''", i)) break;
-      word += "'";
-      i += 2; // the escaped quote; the quote that opens the word again is read at the top
-    }
-    words.push(word);
-    if (i === text.length) break;
-    if (text[i] !== ' ' || i + 1 === text.length) return null;
-    i++;
-  }
-  return words.length > 0 ? words : null;
-}
-
 /** Whether `file` is an absolute <somewhere>/bin/node: what the node of a pair of ours looks like. */
 const isNodeFile = (file: string) => path.isAbsolute(file) && path.basename(file) === 'node';
 
@@ -377,28 +359,12 @@ async function isDir(p: string): Promise<boolean> {
   }
 }
 
-/** The statusLine command setup writes: `'<node>' '<stableRoot>/bin/statusline.mjs'` (node is not looked up on PATH, which an nvm session may not have). */
-function statusLineCommand(cli: CliPair): string {
-  return quotedPair({ node: cli.node, script: path.join(path.dirname(cli.script), 'statusline.mjs') });
-}
-
 /**
- * Whether a statusLine command is the one Bulbboard wrote, in the form of today (`'<node>' '<x>/bin/statusline.mjs'`)
- * or the one before (the bare script path), from this install or another: an absolute <x>/bin/statusline.mjs
- * that sits beside that install's CLI (either name, src/brand.ts), or whose install is gone (it moved, or a
- * brew upgrade removed its Cellar). Another script that happens to be called bin/statusline.mjs is the user's own,
- * and so is a command with anything else around the script.
+ * The statusLine command setup writes: `'<node>' '<stableRoot>/bin/statusline.mjs'` (node is not looked up on PATH, which an nvm
+ * session may not have), around `wraps`, the person's own command, when there is one (src/statusLine.ts).
  */
-function ourStatusLine(command: unknown, wanted: string): boolean {
-  if (typeof command !== 'string') return false;
-  if (command === wanted) return true;
-  // The older form is the bare absolute path, whatever characters it has: the old setup wrote it as it was and never parsed it.
-  const words = path.isAbsolute(command) ? [command] : shellWords(command);
-  if (words === null || words.length > 2) return false;
-  const script = words[words.length - 1]!;
-  if (words.length === 2 && !isNodeFile(words[0]!)) return false;
-  if (!path.isAbsolute(script) || path.basename(script) !== 'statusline.mjs' || path.basename(path.dirname(script)) !== 'bin') return false;
-  return existsSync(path.join(path.dirname(script), CLI_FILE)) || !existsSync(script);
+function statusLineCommand(cli: CliPair, wraps: string | null = null): string {
+  return statusLineText(cli.node, path.join(path.dirname(cli.script), 'statusline.mjs'), wraps);
 }
 
 /** Whether `bin/<cli>` of `file` belongs to a Bulbboard package (clone, brew, npm): its package.json names it. */
@@ -816,26 +782,55 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     const settings = await readClaudeSettings(claude.claudeSettings);
     const command = statusLineCommand(statusStable.cli);
     const current = settings === 'unreadable' ? undefined : isRecord(settings.statusLine) ? settings.statusLine.command : undefined;
+    const ours = parseOurStatusLine(current);
     if (settings === 'unreadable') {
       steps.push({ id: 'statusline', label: 'Status line', detail: `${claude.claudeSettings} is not valid JSON; left alone. Plan usage stays unknown.` });
     } else if (current === command) {
       steps.push({ id: 'statusline', label: 'Status line', detail: 'Bulbboard’s status line is set.' });
-    } else if (current !== undefined && !ourStatusLine(current, command)) {
-      steps.push({
-        id: 'statusline', label: 'Status line',
-        detail: `You have your own status line, so it is kept. For plan usage, have it also pipe its input to ${command}.`,
-      });
+    } else if (current !== undefined && ours === null) {
+      if (typeof current === 'string' && options.wrapOwnStatusLine) {
+        // One button keeps the person's own line and adds the reading: Bulbboard's script runs it with the same input
+        // and prints what it prints (bin/statusline.mjs --wrap). Undo puts the command back as it was.
+        const wrapped = statusLineCommand(statusStable.cli, current);
+        steps.push({
+          id: 'statusline', label: 'Status line',
+          detail: `Keep your own status line and add the reading: statusLine in ${claude.claudeSettings} runs ${wrapped}, which runs ${current} with the same input, prints its output unchanged and records the usage (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}). Undo puts ${current} back.`,
+          apply: async () => {
+            const fresh = await readClaudeSettings(claude.claudeSettings);
+            if (fresh === 'unreadable') throw new Error(`${claude.claudeSettings} became unreadable`);
+            const before = isRecord(fresh.statusLine) ? fresh.statusLine : {};
+            if (before.command !== current) throw new Error(`The status line in ${claude.claudeSettings} changed since it was read; look at the new plan and try again.`);
+            await writeClaudeSettings(claude.claudeSettings, { ...fresh, statusLine: { ...before, type: 'command', command: wrapped } });
+          },
+        });
+      } else {
+        steps.push({
+          id: 'statusline', label: 'Status line',
+          detail: `You have your own status line, so it is kept. For plan usage, add the reading to it from Plan usage in the setup guide (it keeps your output as it is), or have it also pipe its input to ${command}.`,
+        });
+      }
     } else {
+      const target = statusLineCommand(statusStable.cli, ours?.wraps ?? null);
       steps.push({
         id: 'statusline', label: 'Status line',
-        detail: `${current === undefined ? 'Set' : `Repoint (it names ${String(current)}, an older form or another install)`} statusLine in ${claude.claudeSettings} to ${command} (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}).`,
-        apply: async () => {
-          const fresh = await readClaudeSettings(claude.claudeSettings);
-          if (fresh === 'unreadable') throw new Error(`${claude.claudeSettings} became unreadable`);
-          // Ours already (an older form, a moved clone, another install): keep what else is in it, such as padding.
-          const before = isRecord(fresh.statusLine) ? fresh.statusLine : {};
-          await writeClaudeSettings(claude.claudeSettings, { ...fresh, statusLine: { ...before, type: 'command', command, refreshInterval: 30 } });
-        },
+        detail:
+          current === target
+            ? `Bulbboard’s status line is set around your own: it runs ${ours?.wraps} and prints its output unchanged.`
+            : `${current === undefined ? 'Set' : `Repoint (it names ${String(current)}, ${ours !== null && !existsSync(ours.script) ? 'which is gone' : ours?.node && !existsSync(ours.node) ? 'whose node is gone' : 'an older form or another install'})`} statusLine in ${claude.claudeSettings} to ${target} (a copy of the file is kept as ${path.basename((await backupOf(claude.claudeSettings)).file)}).`,
+        apply:
+          current === target
+            ? undefined
+            : async () => {
+                const fresh = await readClaudeSettings(claude.claudeSettings);
+                if (fresh === 'unreadable') throw new Error(`${claude.claudeSettings} became unreadable`);
+                // Ours already (an older form, a moved clone, another install): keep what else is in it, such as padding.
+                const before = isRecord(fresh.statusLine) ? fresh.statusLine : {};
+                // Around the person's own line, the refresh stays theirs; Bulbboard's own line refreshes every 30 seconds.
+                await writeClaudeSettings(claude.claudeSettings, {
+                  ...fresh,
+                  statusLine: { ...before, type: 'command', command: target, ...(ours?.wraps ? {} : { refreshInterval: 30 }) },
+                });
+              },
       });
     }
   }
@@ -851,9 +846,28 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     const found = await ourCommand(link, cli);
     const runs = `runs ${cli.script} with ${cli.node}, whichever node is first on PATH`;
     const npmPrefix = cliStable.info.kind === 'npm' ? installPrefix(cliStable.info) : null;
+    const packaged = cliStable.info.kind === 'homebrew' || cliStable.info.kind === 'npm';
     if (found !== null && npmPrefix !== null && path.join(npmPrefix, 'bin') === bin) {
       // npm's prefix is ~/.local: the link there is npm's own, made and removed by npm, not by setup.
-      steps.push({ id: 'cli', label: 'Command', detail: `${link} is npm's own link to this install; left alone.` });
+      steps.push({ id: 'cli', label: 'Command', detail: `${link} is npm's own link to this install; left alone.`, hidden: true });
+    } else if (packaged) {
+      // Homebrew and npm put bulbboard on PATH themselves. A command of Bulbboard's own in ~/.local/bin comes first on
+      // PATH, so brew warns that it shadows the installed one and `bulbboard` would run whichever version wrote it:
+      // setup writes none, and takes one of its own away.
+      const by = cliStable.info.kind === 'homebrew' ? 'Homebrew' : 'npm';
+      if (found !== null && found.owner !== 'foreign') {
+        steps.push({
+          id: 'cli', label: 'Command',
+          detail: `${link} is Bulbboard's own copy of the command. ${by} already puts ${CLI} on your PATH, and this one comes first and hides the installed version: remove it.`,
+          fix: 'Remove the old command',
+          apply: () => rm(link),
+        });
+      } else {
+        steps.push({
+          id: 'cli', label: 'Command', hidden: true,
+          detail: found === null ? `${by} puts ${CLI} on your PATH; setup writes no command in ${bin}.` : `${link} exists and is not Bulbboard's; left alone.`,
+        });
+      }
     } else if (found?.owner === 'current') steps.push({ id: 'cli', label: 'Command', detail: `${link} is set: it ${runs}.` });
     else if (found?.owner === 'foreign') steps.push({ id: 'cli', label: 'Command', detail: `${link} exists and is not Bulbboard's; left alone.` });
     else if (found?.owner === 'stale') {
@@ -944,15 +958,18 @@ export async function planRemove(ctx: InstallContext): Promise<Step[]> {
     const stable = stableOf(ctx, '');
     return stable.ok ? stable.cli : { node: ctx.node, script: cliFile(ctx.projectRoot) };
   })();
-  if (settings !== 'unreadable' && isRecord(settings.statusLine) && ourStatusLine(settings.statusLine.command, statusLineCommand(mine))) {
+  const lineCommand = settings !== 'unreadable' && isRecord(settings.statusLine) ? settings.statusLine.command : undefined;
+  if (typeof lineCommand === 'string' && (lineCommand === statusLineCommand(mine) || parseOurStatusLine(lineCommand) !== null)) {
+    const wraps = parseOurStatusLine(lineCommand)?.wraps ?? null;
     steps.push({
       id: 'statusline', label: 'Status line',
-      detail: `Remove Bulbboard's statusLine from ${claude.claudeSettings}.`,
+      detail: wraps === null ? `Remove Bulbboard's statusLine from ${claude.claudeSettings}.` : `Put your own status line back in ${claude.claudeSettings}: its command ${wraps}, exactly as it was.`,
       apply: async () => {
         const fresh = await readClaudeSettings(claude.claudeSettings);
         if (fresh === 'unreadable') return;
-        const { statusLine: _ours, ...rest } = fresh;
-        await writeClaudeSettings(claude.claudeSettings, rest);
+        const { statusLine: line, ...rest } = fresh;
+        // Around your own line: only the command changes back; whatever else is in the entry (padding, refresh) is yours.
+        await writeClaudeSettings(claude.claudeSettings, wraps === null ? rest : { ...rest, statusLine: { ...(isRecord(line) ? line : {}), command: wraps } });
       },
     });
   }

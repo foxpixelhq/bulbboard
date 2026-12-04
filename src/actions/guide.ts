@@ -23,12 +23,12 @@ const exists = (file: string) => access(file).then(() => true, () => false);
  * it (connect: Claude Code's own files; start: how Bulbboard starts, the Mac app and the login item).
  */
 const SETUP_ITEMS: Array<{ id: string; step: 'connect' | 'start'; label: string; why: string; steps: StepId[] }> = [
-  { id: 'statusline', step: 'connect', label: 'Plan usage and the pause', why: 'Bulbboard’s status line writes usage readings.', steps: ['statusline'] },
-  { id: 'guardrails', step: 'connect', label: 'Guardrails in every new session', why: 'CLAUDE.md imports the guardrails you approved.', steps: ['guardrails'] },
+  { id: 'statusline', step: 'connect', label: 'Plan usage and the pause', why: 'Shows how much of your plan is used and pauses work before the limit.', steps: ['statusline'] },
+  { id: 'guardrails', step: 'connect', label: 'Guardrails in every new session', why: 'Every new session starts with the guardrails you approved.', steps: ['guardrails'] },
   { id: 'skill', step: 'connect', label: 'Findings', why: 'Sessions park what they notice outside their task instead of fixing it there.', steps: ['skill', 'claude-md'] },
-  { id: 'council', step: 'connect', label: 'Council review and analysis', why: 'Every session can ask a council of reviewers to review finished work or analyse a plan first.', steps: ['council-skills'] },
-  { id: 'cli', step: 'connect', label: `The ${CLI} command`, why: `${CLI} sessions, wait, read… in your own terminal.`, steps: ['cli'] },
-  { id: 'trust', step: 'connect', label: 'Trust for Bulbboard’s own folders', why: 'The orchestrator and reviews start in them without Claude Code’s trust question.', steps: ['trust'] },
+  { id: 'council', step: 'connect', label: 'Council review and analysis', why: 'Any session can ask a council to review finished work or analyse a plan first.', steps: ['council-skills'] },
+  { id: 'cli', step: 'connect', label: `The ${CLI} command`, why: 'Run Bulbboard from your own terminal.', steps: ['cli'] },
+  { id: 'trust', step: 'connect', label: 'Trust for Bulbboard’s own folders', why: 'The orchestrator and reviews start without Claude Code’s trust question.', steps: ['trust'] },
   { id: 'app', step: 'start', label: 'The Mac app', why: 'A window with the page and a lamp on the menu bar, so no browser tab is needed.', steps: ['runtime', 'app'] },
   { id: 'login', step: 'start', label: 'Start at login', why: 'Bulbboard runs whenever you are logged in.', steps: ['runtime', 'login'] },
 ];
@@ -41,19 +41,35 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
     // The platform layer decides what start at login is here (LaunchAgent, systemd unit, or nothing).
     const machine = { ...(await installContext(projectRoot)), home, platform };
     const withApp = platform.os === 'darwin' && !inApp;
-    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true, app: withApp });
+    const install = await planInstall(machine, { login: platform.startAtLogin !== null, statusLine: true, skill: true, cli: true, guardrails: true, app: withApp, wrapOwnStatusLine: true });
     const remove = await planRemove(machine);
     // runtime.json serves both the Mac app and the login item: one item's undo leaves it while the other still needs it.
     const appBuilt = platform.os === 'darwin' && (await builtFrom(appBundle(home))) !== null;
     const loginOn = remove.some((s) => s.id === 'login');
     const keepsRuntime = (id: string) => (id === 'login' && appBuilt) || (id === 'app' && loginOn);
-    return SETUP_ITEMS.filter((item) => item.id !== 'app' || withApp).map((item) => {
+    return SETUP_ITEMS.filter((item) => item.id !== 'app' || withApp)
+      // A power this install does not have (the command of a Homebrew or npm install is on PATH already) is no item at all.
+      .filter((item) => {
+        const own = install.filter((s) => item.steps.includes(s.id));
+        return !(own.length > 0 && own.every((s) => s.hidden));
+      })
+      .map((item) => {
       const todo = install.filter((s) => item.steps.includes(s.id));
-      const undo = remove.filter((s) => item.steps.includes(s.id) && s.apply && !(s.id === 'runtime' && keepsRuntime(item.id)));
+      // What fixes something wrong (an old command that hides the installed one) is not a power to switch off again.
+      const fix = todo.find((s) => s.fix && s.apply)?.fix ?? null;
+      const undo = fix ? [] : remove.filter((s) => item.steps.includes(s.id) && s.apply && !(s.id === 'runtime' && keepsRuntime(item.id)));
       // The runtime step is planned either way, but it is not this item's job where there is no login item to start
       // with it; an app that cannot be built here says why (no Swift compiler, a run through npx) in its place.
-      const appReason = item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply) ? (todo.find((s) => s.id === 'app')?.detail ?? null) : null;
-      const unavailable = item.id === 'login' && !platform.startAtLogin ? (platform.noStartAtLogin ?? 'Start at login is not available here.') : appReason;
+      // One sentence of what is missing, no path and no command: the page draws it as it is (the advice is Health's and the docs').
+      const appStep = todo.find((s) => s.id === 'app');
+      const appReason =
+        item.id === 'app' && !appBuilt && !todo.some((s) => s.id === 'app' && s.apply)
+          ? appStep?.detail.startsWith('Skipped:')
+            ? 'The Xcode Command Line Tools are not installed, so the app cannot be built here.'
+            : 'Bulbboard runs through npx here, so the app cannot be built.'
+          : null;
+      // The platform's first sentence only: what follows it may name a file or a command (the WSL advice).
+      const unavailable = item.id === 'login' && !platform.startAtLogin ? (/^.*?\.(?=\s|$)/.exec(platform.noStartAtLogin ?? '')?.[0] ?? 'Start at login is not available here.') : appReason;
       const steps = unavailable ? [] : todo;
       return {
         id: item.id,
@@ -63,6 +79,8 @@ export function guideActions(ctx: ActionContext): Record<string, Action> {
         detail: steps.map((s) => s.detail).join(' '),
         /** Why this item cannot be set up on this system (the platform's own words), else null. */
         unavailable,
+        /** The words of the button when the change fixes something that is wrong; null for a power that is switched on. */
+        fix,
         canApply: steps.some((s) => s.apply),
         canUndo: undo.length > 0,
         /** What Undo would do, shown before it is pressed. */

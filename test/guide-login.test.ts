@@ -62,11 +62,18 @@ describe('the setup guide: Start at login follows the platform layer', () => {
     assert.match(item.detail, /launchctl/);
   });
 
-  it('Linux without systemd running (WSL): nothing to apply, and the platform says why', async () => {
-    const m = fakeMachine({ programs: { systemctl: '/usr/bin/systemctl' }, env: { WSL_DISTRO_NAME: 'Ubuntu' } });
-    const item = await loginItem(linuxPlatform(m.deps), m.home);
-    assert.equal(item.canApply, false);
-    assert.match(item.unavailable ?? '', /\[boot\] systemd=true/);
+  it('Linux without systemd (WSL, or none installed): nothing to apply, and the platform’s first sentence says why, with no path or command', async () => {
+    const rows: Array<[string, Parameters<typeof fakeMachine>[0], string]> = [
+      ['systemd not running (WSL)', { programs: { systemctl: '/usr/bin/systemctl' }, env: { WSL_DISTRO_NAME: 'Ubuntu' } }, 'Start at login needs systemd, which does not run here.'],
+      ['no systemd', {}, 'Start at login needs systemd, which is not installed here.'],
+    ];
+    for (const [what, machine, reason] of rows) {
+      const m = fakeMachine(machine);
+      const item = await loginItem(linuxPlatform(m.deps), m.home);
+      assert.equal(item.canApply, false, what);
+      // The advice (the WSL file and its line, the program not found) is Health's and the docs'; the guide draws no path.
+      assert.equal(item.unavailable, reason, what);
+    }
   });
 
   it('macOS: the Undo of start at login and of the Mac app each keep runtime.json while the other still needs it, and an app that cannot be built says why', async () => {
@@ -105,7 +112,8 @@ describe('the setup guide: Start at login follows the platform layer', () => {
       process.env.BULBBOARD_HOME = path.join(m.home, '.config', 'bulbboard');
       const app = (await planItems(darwinPlatform(m.deps), m.home)).find((i) => i.id === 'app')!;
       assert.equal(app.canApply, false);
-      assert.match(app.unavailable ?? '', /xcode-select --install/);
+      // One sentence of what is missing: no command in the guide (the advice with xcode-select is Health's and the docs').
+      assert.equal(app.unavailable, 'The Xcode Command Line Tools are not installed, so the app cannot be built here.');
     } finally {
       if (saved === undefined) delete process.env.BULBBOARD_HOME;
       else process.env.BULBBOARD_HOME = saved;

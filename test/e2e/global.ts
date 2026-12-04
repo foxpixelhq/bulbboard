@@ -325,7 +325,10 @@ export async function assertNowStickyCard(app: App): Promise<void> {
   await app.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const where = await app.page.evaluate(() => ({ now: Math.round(document.querySelector('#now')!.getBoundingClientRect().top), toolbar: Math.round(document.querySelector('.toolbar')!.getBoundingClientRect().bottom) }));
   expect(Math.abs(where.now - where.toolbar), `under the toolbar after a scroll: ${JSON.stringify(where)}`).toBeLessThanOrEqual(1);
-  expect((await measureNow(app)).strip, 'compact').toBeLessThanOrEqual(200);
+  // Compact: the call wraps whole (WCAG 1.4.10) and the card grows with it, so its height depends on the font (250 px of a
+  // 640 px screen here, 286 px with a wide font such as the Linux container's), but it leaves half the screen to the page.
+  const screen = await app.page.evaluate(() => innerHeight);
+  expect((await measureNow(app)).strip, `compact: at most half of a ${screen} px tall screen`).toBeLessThanOrEqual(0.5 * screen);
   const targets = await now(app).getByRole('button').evaluateAll((bs) => bs.filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().height));
   expect(targets.length > 0 && targets.every((h) => h >= 44), `buttons 44 px tall or more for a finger: ${targets.join(', ') || 'no button'}`).toBe(true);
 }
@@ -417,7 +420,7 @@ export async function assertGuideSteps(app: App, activities: string[]): Promise<
   const steps = await lampMarks(app, '#guide-steps');
   for (const m of steps) expect(m.text, `its word: ${m.text}`).toMatch(({ busy: /done/, warn: /needs you/, off: /to do/ } as Record<string, RegExp>)[m.activity]!);
   expect(steps.find((m) => m.activity === 'warn')?.state, 'a step that needs you is Calling').toBe('waiting');
-  expect(steps.filter((m) => / · now$/.test(m.text)), 'one step is the one you are on, and says so').toHaveLength(1);
+  await expect(app.page.locator('#guide-steps button[aria-current="step"]'), 'one step is the one you are on').toHaveCount(1);
 }
 
 /** The dots on the rail's entries are tiny lamps: shown while their view has something to say, Working or Calling, and not drawn when it has nothing. */

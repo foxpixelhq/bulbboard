@@ -27,12 +27,15 @@ export const guideActions = (app: App) => {
       await expect(plan.locator('li').first()).toBeVisible();
     },
 
+    /** The switch of a power of a step (its title is the switch's name). */
+    power: (title: string) => page.locator('#guide-body').getByRole('switch', { name: title, exact: true }),
+
     /** Opens a step from the list of steps on the left. */
     async openStep(label: string) {
       await page.locator('#guide-steps').getByRole('button', { name: new RegExp(label) }).click();
       await expect(page.locator('#guide-body h3')).toHaveText(label);
     },
-    /** Presses a button in the step (Continue with Claude Code, Open the dashboard). */
+    /** Presses a button in the step (Continue, Open the dashboard). */
     pressInStep: (name: string) => page.locator('#guide-body').getByRole('button', { name, exact: true }).click(),
     /** The same on a real server: the status and the body the page sent. */
     async pressInStepAnswered(name: string, action: string) {

@@ -212,7 +212,7 @@ export const E2E_BATCH_3: Mutation[] = [
   // ---- guide.spec.ts: the first steps --------------------------------------------------------------------
   ...forModule('public/app.js', GUIDE, [
     ['b3-planned-pickable', 'a planned agent can be picked', 'disabled: !card.supported,', 'disabled: false,'],
-    ['b3-continue-stays', 'Continue saves the agent and stays on the step', "r.ok && goToStep('signin')", "r.ok && null"],
+    ['b3-continue-stays', 'Continue saves the agent and stays on the step', "act('settings.update', { agent: 'claude' }, 'guide:agent').then((r) => r.ok && go())", "act('settings.update', { agent: 'claude' }, 'guide:agent').then((r) => r.ok && null)"],
     ['b3-env-unlocked', 'a choice an environment variable sets can be changed', "disabled: sources[name] === 'env', onchange: save", 'disabled: false, onchange: save'],
     ['b3-guide-field-key', 'Model saves as the setting of another name', "act('settings.update', { [name]: e.target.value }, `guide:${name}`)", "act('settings.update', { model: e.target.value }, `guide:${name}`)"],
   ]),

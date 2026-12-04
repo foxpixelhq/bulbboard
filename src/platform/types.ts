@@ -152,7 +152,10 @@ export interface Platform {
   readonly appNotifications: AppNotificationsSource | null;
   /** Null where Bulbboard cannot start at login on this system. */
   readonly startAtLogin: StartAtLogin | null;
-  /** Why startAtLogin is null, in one line; null when it is there. */
+  /**
+   * Why startAtLogin is null, in one line; null when it is there. Its first sentence says what is missing with no path
+   * or command (the setup guide shows only that); what to do may follow.
+   */
   readonly noStartAtLogin: string | null;
   /** Keep awake: what to run to hold sleep off, or why that is not possible here. */
   readonly keepAwake: KeepAwakeHold;

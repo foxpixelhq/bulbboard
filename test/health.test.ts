@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupItemState, setupItems, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupFix, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -119,9 +119,16 @@ describe('Plan usage says one true thing', () => {
     const rows: Array<[string, number | null, string, RegExp, boolean]> = [
       ['bulbboard', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
       ['bulbboard', NOW, 'done', /^Read from the status line\.$/, true],
+      ['wrapped', null, 'done', /^Waiting for the first reading: it arrives with the next reply of any Claude Code session\.$/, true],
+      ['wrapped', NOW, 'done', /^Read through the status line, yours kept\.$/, true],
+      // Its script is gone (a Cellar a brew upgrade removed): no reading can arrive, whatever came before.
+      ['stale', null, 'needs-you', /^Its status line runs a Bulbboard or a node that is gone, so no readings arrive\.$/, false],
+      ['stale', NOW, 'needs-you', /^Its status line runs a Bulbboard or a node that is gone, so no readings arrive\.$/, false],
       ['other', null, 'needs-you', /^Your own status line does not feed it\.$/, false],
       ['other', NOW, 'done', /^Readings arrive through your own status line\.$/, true],
       ['none', null, 'todo', /^No status line, so usage is unknown/, false],
+      // Readings stay for days after the status line was removed or replaced: old, so not "unknown", and not done.
+      ['none', NOW, 'todo', /^No status line now: the last reading is old and gets no newer\.$/, false],
     ];
     for (const [statusLine, readAt, state, text, ok] of rows) {
       const s: Any = demoState(NOW);
@@ -145,14 +152,56 @@ describe('the states of the guide’s items and steps have one owner', () => {
       ['not available here', item('login', false, 'Not on this system.'), null, null, 'unavailable'],
       ['nothing left to make', item('cli', false), null, null, 'done'],
       ['plan usage to set up', item('statusline', true), 'none', null, 'todo'],
-      ['plan usage: your own status line, kept, no reading', item('statusline', false), 'other', null, 'needs-you'],
+      ['plan usage: your own status line, kept, no reading (it can be wrapped: needs you, with its button)', item('statusline', true), 'other', null, 'needs-you'],
+      ['plan usage: your own status line, readings arrive (nothing to press)', item('statusline', true), 'other', NOW, 'done'],
+      ['plan usage: your own status line that cannot be wrapped, no reading', item('statusline', false), 'other', null, 'needs-you'],
       ['plan usage: your own status line, readings arrive', item('statusline', false), 'other', NOW, 'done'],
+      ['plan usage: Bulbboard’s script is gone, and it can be pointed at this install', item('statusline', true), 'stale', null, 'needs-you'],
+      ['plan usage: Bulbboard’s script is gone, a reading from before does not hide it', item('statusline', true), 'stale', NOW, 'needs-you'],
+      ['plan usage: Bulbboard’s script is gone and cannot be repointed here (a run from npx)', item('statusline', false), 'stale', null, 'needs-you'],
+      // A line that works is done though the server could point it at this install: the sidebar shows its readings too.
+      ['plan usage: Bulbboard’s, an older form that could be rewritten, readings arrive', item('statusline', true), 'bulbboard', NOW, 'done'],
+      ['plan usage: around your own, pointing at another install that is still there, readings arrive', item('statusline', true), 'wrapped', NOW, 'done'],
+      ['plan usage: around your own, pointing at another install, no reading yet', item('statusline', true), 'wrapped', null, 'done'],
+      ['plan usage: no status line now, an old reading left', item('statusline', true), 'none', NOW, 'todo'],
+      ['plan usage: around your own, set', item('statusline', false), 'wrapped', null, 'done'],
       ['plan usage: Bulbboard’s, no reading yet', item('statusline', false), 'bulbboard', null, 'done'],
       ['plan usage: nothing to write and no status line (settings.json unreadable, a run from npx)', item('statusline', false), 'none', null, 'needs-you'],
     ];
     for (const [what, it, statusLine, readAt, state] of rows) {
       assert.equal(setupItemState(it, statusLine ? { statusLine } : null, { readAt }), state, what);
     }
+    // A change that fixes something wrong (an old command that hides the installed one) needs you; it is not a power to switch on.
+    assert.equal(setupItemState({ ...item('cli', true), fix: 'Remove the old command' } as Any, null, { readAt: null }), 'needs-you');
+  });
+
+  it('a power’s switch is on when it is set up and flips to take the change back, off when it is not and flips to make it; where there is nothing to do it cannot be flipped', () => {
+    const power = (canApply: boolean, canUndo: boolean) => ({ canApply, canUndo, unavailable: null });
+    const rows: Array<[string, Any, string, { on: boolean; flip: string | null }]> = [
+      ['set up, can be taken back', power(false, true), 'done', { on: true, flip: 'undo' }],
+      ['done with nothing of Bulbboard’s to take back (your own status line that feeds plan usage)', power(true, false), 'done', { on: true, flip: null }],
+      ['to do', power(true, false), 'todo', { on: false, flip: 'apply' }],
+      ['to do, part of it set already', power(true, true), 'todo', { on: false, flip: 'apply' }],
+      ['needs you, and can be made (your own status line, a script that is gone)', power(true, true), 'needs-you', { on: false, flip: 'apply' }],
+      ['needs you, and nothing can be made here (settings.json unreadable)', power(false, false), 'needs-you', { on: false, flip: null }],
+      ['not available here', { canApply: true, canUndo: false, unavailable: 'Not on this system.' }, 'unavailable', { on: false, flip: null }],
+    ];
+    for (const [what, it, state, want] of rows) assert.deepEqual(setupSwitch(it, state as Any), want, what);
+  });
+
+  it('what needs you and can be cleared by one change gets a button named by what it does; everything else keeps its switch', () => {
+    const it_ = (id: string, canApply: boolean, more: Record<string, unknown> = {}) => ({ id, canApply, unavailable: null, ...more });
+    const rows: Array<[string, Any, string | null, string, string | null]> = [
+      ['your own status line that does not feed it', it_('statusline', true), 'other', 'needs-you', 'Add the reading to my status line'],
+      ['a status line whose Bulbboard or node is gone', it_('statusline', true), 'stale', 'needs-you', 'Point it at this install'],
+      ['needs you, nothing can be written (settings.json unreadable)', it_('statusline', false), 'other', 'needs-you', null],
+      ['plan usage to do: a switch', it_('statusline', true), 'none', 'todo', null],
+      ['plan usage done, around your own: its switch takes it back', it_('statusline', false), 'wrapped', 'done', null],
+      ['an old command that hides the installed one: the server names the fix', it_('cli', true, { fix: 'Remove the old command' }), null, 'needs-you', 'Remove the old command'],
+      ['not available here', it_('statusline', true, { unavailable: 'Not on this system.' }), 'other', 'needs-you', null],
+      ['a power to switch on', it_('council', true), null, 'todo', null],
+    ];
+    for (const [what, item, statusLine, state, want] of rows) assert.equal(setupFix(item, statusLine ? { statusLine } : null, state as Any), want, what);
   });
 
   it('a step is what its items say, so its lamp and theirs never differ: needs you first, then to do, else done; none left to go by is no answer', () => {
@@ -186,7 +235,7 @@ describe('Health says one short sentence per item', () => {
       ...sentences({ ...troubled(), configChange: configTile({ who: 'fix-the-login-redirect-of-the-settings-page', at: 1, lines: ['/Users/ada/.claude/settings.json changed'] }) }),
       ...[1, MAX_SEEN].flatMap((n) => sentences({ ...troubled(), configSeen: configSeenTile(Array.from({ length: n }, () => ({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], seen: { how: 'not-held' as const }, seenAt: 1 }))) })),
       ...sentences({ ...troubled(), ghReady: ghTile(`The GitHub CLI (gh) is not installed or not on Bulbboard's PATH. ${GH_INSTALL}`) }),
-      ...(['bulbboard', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
+      ...(['bulbboard', 'wrapped', 'stale', 'other', 'none'] as const).flatMap((statusLine) => sentences({ ...quiet, setup: { ...quiet.setup, statusLine, skills: { stale: [], missing: ['x', 'y', 'z'] } } })),
       ...sentences(offPath(troubled())),
     ];
     assert.ok(all.length > 40, `the states exercise every item (${all.length})`);

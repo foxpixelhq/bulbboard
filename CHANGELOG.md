@@ -7,12 +7,51 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- Plan usage with a status line of your own: switching on Plan usage in the setup guide keeps your status line and adds
+  the reading. Your status line keeps printing exactly what it printed (Bulbboard runs your command with the same input
+  and passes its output on unchanged), its `refreshInterval` and every other field stay, and the usage reading arrives.
+  Switching it off puts your command back as it was. Before, the guide asked you to edit the line by hand.
+
 ### Changed
 
 - While Bulbboard's server starts, the Mac app's window shows the page's own loading screen, the world map of the
   exchange with "One moment, please…", instead of the plain "Starting Bulbboard…" text. It comes from the installed
   package's own files (no network, no server needed), gives way to the page as soon as the server answers, follows
   reduced motion, and shows "not running" and "did not start" in the same screen. Rebuild the app (`bulbboard app`) to get it.
+- The guide's fifth step is called **Bulbboard powers** (it was "Connect to Claude Code", which read like signing in
+  again). Each power is a switch with one sentence of what it gives you, beside its lamp and word: on is set up,
+  switching off takes the change back (it replaces Undo). The guide no longer shows the change behind "Show the
+  change", any file path or command, or the footer about the change log; those details are in the docs.
+- No step of the setup guide draws a folder path or a shell command any more: a folder is named by its last part
+  (Developer, not its path), and where a command was shown the step says in one short sentence what is missing or
+  what happens. In the guide a check that is fine (Claude Code, git, signed in) is lit gold like a done item. The
+  guide shows no "Type a path instead" field (Settings has it, one button away when the folder window cannot open),
+  no text set as code and no variable names.
+- Every step of the guide ends the same way: Back on the left (not on the first step) and one filled button on the
+  right, Continue, which is always enabled and saves what the step asks; on the last step it is Open the dashboard.
+  Before, steps ended with Next, Skip this step or a button of their own in different places.
+- Plan usage that needs you has a button that clears it ("Add the reading to my status line", "Point it at this
+  install") in place of an off switch; once done, its switch is on and takes the change back. The sidebar says Plan
+  usage's state in the guide's words (to do, needs you). A button or a reason in a power sits under its sentence, so
+  every power's text keeps the same width.
+- The guide's list of steps keeps each step on one line; the step you are on is marked by its bar, not by "now".
+- On a phone, Calls for you shows the whole call and its repo and task, wrapped, instead of cutting them off.
+- On a Homebrew or npm install the `bulbboard` command is no longer a power and setup writes no `~/.local/bin/bulbboard`:
+  they put `bulbboard` on your PATH, and a copy in `~/.local/bin` hid it (brew warned that it is shadowed). A clone keeps it.
+
+### Fixed
+
+- A status line that points at a Bulbboard script that no longer exists (Homebrew removed the old folder on an
+  upgrade), or at a `node` that no longer exists (nvm or fnm after a change of version), is no longer shown as plan
+  usage "set up". It needs you; switching Plan usage on points it at this install.
+- Plan usage says the same in the sidebar, the Setup chip and the setup guide when an old reading is left after the
+  status line was removed: the sidebar no longer shows that old reading as the current usage.
+- The uninstall steps in docs/install.md say how to put back a status line of your own that Bulbboard wraps, instead
+  of deleting it.
+- Setup and the guide remove a `bulbboard` command of Bulbboard's own that sits in `~/.local/bin` beside a Homebrew or
+  npm install, so `bulbboard` always runs the installed version. A file of that name that is not Bulbboard's stays.
 
 ## [1.0.6] - 2026-12-03
 

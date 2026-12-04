@@ -127,7 +127,7 @@ test.describe('the Now strip', () => {
     await expect(app.page.locator('#repo-list').getByText('Waiting on the orchestrator')).toHaveCount(0);
   });
 
-  test('stands at the same height with a call or without, whatever the words, so nothing below it moves, and its counts fit at every width', async ({ app }) => {
+  test('stands at the same height with a call or without, whatever the words, so nothing below it moves, and its counts fit at every width; on a phone the call and its repo and task wrap whole instead', async ({ app }) => {
     const long = threeCalls();
     const s = named(long, 'payments-idempotency');
     const longName = 'payments-idempotency-with-a-very-long-worktree-name-that-goes-on-and-on';
@@ -142,8 +142,9 @@ test.describe('the Now strip', () => {
     const states: Array<[string, DemoState]> = [['nothing calls', calm()], ['one call', one], ['three calls, long words, every lamp state', long]];
 
     await OPEN_REPOS(app);
-    for (const width of [1440, 1000, 320]) {
+    for (const width of [1440, 1000, 390, 320]) {
       await app.page.setViewportSize({ width, height: 900 });
+      const phone = width <= 760;
       const seen: Array<[string, { strip: number; call: number; board: number }]> = [];
       for (const [name, state] of states) {
         app.demo.useState(state);
@@ -151,7 +152,16 @@ test.describe('the Now strip', () => {
         await expect(app.page.locator('#now-lamps > li').first()).toBeVisible();
         seen.push([name, await measureNow(app)]);
         await assertNowFits(app, width);
+        if (!phone || name === 'nothing calls') continue;
+        // A phone has no room for the call on one line: it and its repo and task wrap, shown whole and never cut (WCAG 1.4.10).
+        const cut = await app.page.locator('#now-call .now-call-title, #now-call .now-call-meta').evaluateAll((els) =>
+          els.filter((el) => !el.checkVisibility() || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map((el) => el.className),
+        );
+        expect(cut, `at ${width} px, ${name}: lines of the call not shown whole`).toEqual([]);
+        await expect(app.page.locator('#now-call .now-call-meta'), `at ${width} px, ${name}: the repo and task`).toBeVisible();
       }
+      // Wider than a phone the card holds any call in the same height; on a phone it grows with the words of the call.
+      if (phone) continue;
       const numbers = seen.map(([, m]) => JSON.stringify(m));
       expect(new Set(numbers).size, `at ${width} px:\n${seen.map(([n, m]) => `${n}: ${JSON.stringify(m)}`).join('\n')}`).toBe(1);
     }
