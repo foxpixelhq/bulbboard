@@ -25,7 +25,12 @@ export interface DesignBriefOptions {
   roleFile?: string | null;
   /** The Design system file setting; empty or left out means DEFAULT_DESIGN_SYSTEM. */
   designSystem?: string;
+  /** The Design agent skills setting, comma-separated; empty or left out means DEFAULT_DESIGN_SKILLS. */
+  skills?: string;
 }
+
+/** The skills the design agent loads when no setting says otherwise. */
+export const DEFAULT_DESIGN_SKILLS = 'apple-design, frontend-design:frontend-design';
 
 /**
  * What a worker started with `--role design-principal` is told, after the worker brief: design work (mockups, the
@@ -34,10 +39,12 @@ export interface DesignBriefOptions {
  */
 export function designAgentBrief(operator: string, options: DesignBriefOptions = {}): string {
   const system = options.designSystem || DEFAULT_DESIGN_SYSTEM;
+  const names = (options.skills || DEFAULT_DESIGN_SKILLS).split(',').map((s) => s.trim()).filter(Boolean);
+  const skills = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
   const role = options.roleFile ? `read its instructions in ${options.roleFile} first and hold your work to them` : 'its instructions are the design-principal review role of Bulbboard (`bulbboard reviewers`)';
   return `${DESIGN_MARK}, not written by ${operator}. The task above is design work.]
 - Work as the design principal: ${role}. The bar is work a strong designer would sign, one system, not a pile of decisions.
-- Load the apple-design and frontend-design skills (Skill tool) when ${operator} has them. If one is missing, say so in your report and go on.
+- Load the ${skills} skill${names.length > 1 ? 's' : ''} (Skill tool) when ${operator} has ${names.length > 1 ? 'them' : 'it'}. If one is missing, say so in your report and go on.
 - Hold the work to the product's design system, \`${system}\` in the repo: its tokens, components with their states, rules, words and
   layout widths. A departure from it is yours to fix, or to argue in your report with the rule it breaks. A new pattern goes into
   the design system in the same change. If the file is missing, propose one first, from what the product already uses.

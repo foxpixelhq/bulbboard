@@ -14,6 +14,7 @@ environment is shown locked.
 | Folder depth | 2 | | now |
 | Model, effort for started sessions | Claude Code's | | new sessions |
 | Design agent model, effort (`designAgentModel`, `designAgentEffort`) | Opus, high. Used by a worker started with `bulbboard start --role design-principal` when no `--model` or `--effort` is passed; empty means the Model and Effort above ([design work](orchestrator.md#how-it-splits-and-ships-work)) | | new sessions |
+| Design agent skills (`designAgentSkills`) | `apple-design, frontend-design:frontend-design`. The skills the design agent's brief names, comma-separated; empty means the default | | new sessions |
 | Design system file (`designSystemFile`) | `docs/design-system.md`. The file in the repo that the design agent's brief tells it to hold its work to; a path inside the repo, empty means the default | | new sessions |
 | Compact at (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) | Claude Code's | | new sessions |
 | Hand off at (`handoffAt`) | 300k tokens (0 = never asks) | | now |
@@ -324,6 +325,12 @@ setting. The orchestrator starts design work this way ([design work](orchestrato
 
 The effort of the design agent, on the same terms as Design agent model: high by default, used when no one
 passes `--effort`, and empty means the Effort setting.
+
+### Design agent skills
+
+The skills the design agent's brief tells it to load when you have them: `apple-design, frontend-design:frontend-design`
+by default, separated by commas (a plugin skill as `plugin:skill`). Empty means the default. A skill you do not have is
+reported by the agent and skipped.
 
 ### Design system file
 

@@ -55,6 +55,9 @@ describe('SettingsStore', () => {
       ['my design.md', false],
       ['x'.repeat(201), false],
     ];
+    assert.equal(store.get('designAgentSkills'), 'apple-design, frontend-design:frontend-design');
+    const skills: Array<[string, boolean]> = [['apple-design, frontend-design:frontend-design', true], ['ui-kit', true], ['a,b', true], ['', true], ['a:b:c', false], ['a b', false], ['a,', false], [',a', false], ['x'.repeat(201), false]];
+    for (const [value, ok] of skills) assert.equal(settingProblem('designAgentSkills', value) === null, ok, `skills: ${value}`);
     for (const [file, ok] of files) {
       const problem = settingProblem('designSystemFile', file);
       assert.equal(problem === null, ok, file);

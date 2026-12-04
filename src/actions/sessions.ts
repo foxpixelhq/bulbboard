@@ -102,7 +102,7 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
         );
         // The role's own instructions file, from the review catalog (yours over the built-in one); not found: the brief names the role only.
         const roleFile = role ? ((await ctx.reviewCatalog().catch(() => null))?.roles.find((r) => r.id === role)?.file ?? null) : null;
-        const roleBrief = role ? designAgentBrief(settings.operator(), { roleFile, designSystem: settings.get('designSystemFile') }) : null;
+        const roleBrief = role ? designAgentBrief(settings.operator(), { roleFile, designSystem: settings.get('designSystemFile'), skills: settings.get('designAgentSkills') }) : null;
         // Without room (the ceiling, or the Mac with Adapt to the Mac) it waits in the start queue.
         const started = await startQueue.start(
           {

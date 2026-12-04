@@ -215,6 +215,18 @@ export const SETTINGS = {
     ],
     apply: 'new-sessions',
   },
+  designAgentSkills: {
+    kind: 'text',
+    group: 'sessions',
+    label: 'Design agent skills',
+    help: 'The skills the design agent loads when you have them, separated by commas; empty means the default.',
+    default: 'apple-design, frontend-design:frontend-design',
+    pattern: /^[\w.-]+(:[\w.-]+)?(, ?[\w.-]+(:[\w.-]+)?)*$/,
+    maxLength: 200,
+    placeholder: 'apple-design, frontend-design:frontend-design',
+    invalid: 'Design agent skills: skill names (a plugin skill as plugin:skill) separated by commas, up to 200 characters.',
+    apply: 'new-sessions',
+  },
   designSystemFile: {
     kind: 'text',
     group: 'sessions',

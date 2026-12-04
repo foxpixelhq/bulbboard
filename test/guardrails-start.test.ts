@@ -157,7 +157,7 @@ else if (args[0] === 'agents') console.log('[]');
     assert.ok(sent.startsWith(`Redesign the board.\n\n${worker}\n\n${DESIGN_MARK}`), 'the task, the worker brief, then the design agent block');
     const block = sent.slice(sent.indexOf(DESIGN_MARK));
     assert.match(block, /Work as the design principal: read its instructions in \/[^\n]*reviewers\/roles\/design-principal\.md first/, 'the role file the review catalog holds');
-    assert.match(block, /apple-design and frontend-design skills/);
+    assert.match(block, /Load the apple-design and frontend-design:frontend-design skills \(Skill tool\) when Ada has them/, 'the default skills');
     assert.match(block, /`docs\/design-system\.md` in the repo/, 'the default design system');
     assert.match(block, /desktop \(1440 px\) and phone \(390 px\)/);
     assert.match(block, /design-principal review before Ada sees it/, 'the block says a review comes before the person sees it');
@@ -165,13 +165,14 @@ else if (args[0] === 'agents') console.log('[]');
     assert.doesNotMatch(sent.slice(0, sent.indexOf(DESIGN_MARK)), /apple-design/, 'a worker without a role is not told');
 
     // --model and --effort win; the Design system file setting moves the file the brief names.
-    assert.equal((await act('settings.update', { designSystemFile: 'docs/ui/system.md' }, true)).status, 200);
+    assert.equal((await act('settings.update', { designSystemFile: 'docs/ui/system.md', designAgentSkills: 'ui-kit' }, true)).status, 200);
     const own = await act('sessions.start', { repo: 'app', name: 'design-2', prompt: 'Redesign.', role: 'design-principal', model: 'sonnet', effort: 'low' });
     assert.equal(own.status, 200, JSON.stringify(own.body));
     const ownArgs = starts().at(-1)!;
     assert.deepEqual([flag(ownArgs, '--model'), flag(ownArgs, '--effort')], ['sonnet', 'low']);
     assert.match(promptOf(ownArgs), /`docs\/ui\/system\.md` in the repo/);
-    assert.equal((await act('settings.update', { designSystemFile: '' }, true)).status, 200);
+    assert.match(promptOf(ownArgs), /Load the ui-kit skill \(Skill tool\) when Ada has it\./, 'the Design agent skills setting');
+    assert.equal((await act('settings.update', { designSystemFile: '', designAgentSkills: '' }, true)).status, 200);
 
     // A role Bulbboard does not know, and a role with no task, start nothing.
     const before = starts().length;
