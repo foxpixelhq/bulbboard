@@ -222,6 +222,7 @@ const RULES: Array<[string, RegExp, string]> = [
   ['reviewers/roles/qa-architect.md', /For any other\s+project, hold the tests to that project's own standard[^]*do not ask for Bulbboard's per-diff results/, 'the per-diff standard is Bulbboard\'s own'],
   ['reviewers/roles/qa-architect.md', /Where the project has such a suite \(in Bulbboard: `npm run test:visual`/, 'the visual suite is asked for only where there is one'],
   ['reviewers/roles/design-principal.md', /\(Bulbboard's `npm run test:visual`, for example,/, 'Bulbboard\'s screenshots are an example'],
+  ['reviewers/roles/design-principal.md', /read the product's design system[^]*By default it is `docs\/design-system\.md`[^]*A deviation is a finding\.[^]*A new pattern goes into the design system in the same change\.[^]*No design system: propose one first\./, 'the design system first, and the work held to it'],
   ['reviewers/roles/copy-editor.md', /^lane: .* in the language the text is written in\.$/m, 'any language'],
   ['reviewers/roles/copy-editor.md', /the user's language as REVIEW\.md names it/, 'the user\'s language as the brief names it'],
   ['reviewers/roles/localization-reviewer.md', /^lane: Every language version against the source/m, 'any language'],

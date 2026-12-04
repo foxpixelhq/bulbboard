@@ -46,7 +46,8 @@ this file adds what an agent cannot see from the code. Everything in the repo is
 ## Where things are
 
 - `src/main.ts` wires the server. Actions: `src/actions/`, one file per topic. Parsers of Claude Code, git and npm output: `src/parsers/`. macOS/Linux differences: `src/platform/`.
-- `public/` is the page: plain ES modules, no framework, DOM built with `textContent`.
+- `public/` is the page: plain ES modules, no framework, DOM built with `textContent`. Its look follows
+  [docs/design-system.md](docs/design-system.md); a new pattern goes there in the same change.
 - `skills/` and `reviewers/` are product content, not instructions for you: setup copies the skills into each user's `~/.claude/skills`, and reviews read the reviewer roles. A change there changes every user's sessions.
 
 ## Rules the code depends on
