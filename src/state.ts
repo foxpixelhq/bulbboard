@@ -827,8 +827,10 @@ export function buildState(inputs: StateInputs): DashboardState {
     const author = by?.kind === 'session' ? (by.name ?? `session ${by.sessionId.slice(0, 8)}`) : null;
     needsYou.push({ kind: 'task-proposals', count: proposals.length, newest: { id: proposals[0].id, title: proposals[0].title, by: author } });
   }
+  // A server that failed is a need; one that is not signed in is calm (docs/design-system.md, gold for what works): it is
+  // no problem until the person wants it, so it is neither a need nor counted anywhere.
   for (const server of inputs.mcp.data?.servers ?? []) {
-    if (server.health === 'failed' || server.health === 'needs-auth') needsYou.push({ kind: 'mcp', name: server.name, health: server.health });
+    if (server.health === 'failed') needsYou.push({ kind: 'mcp', name: server.name, health: server.health });
   }
   needsYou.push(...(inputs.moduleNeeds ?? []));
   // Only a global proposal (every new session would read it): a repo's own proposal waits in Agent notes, not in the Inbox.

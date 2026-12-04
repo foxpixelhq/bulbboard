@@ -56,13 +56,14 @@ demoTest.describe('Keep awake on the demo', () => {
     await assertAwakeLive(app, new RegExp(`^caffeinate is running since .+ for ${new Intl.ListFormat('en', { type: 'conjunction' }).format(holders)}\\.$`));
     expect(await app.demo.sent('settings.update'), 'opening sends nothing').toEqual([]);
 
-    // The dialog links to the limits in Health, in sight; Health's Change… opens it without that link.
+    // The dialog links to the limits in Health, in sight; Health's Change keep awake… opens it without that link.
     await followAwakeLink(app);
     await assertAwakeOpen(app, false);
     await assertShownViews(app, ['view-health']);
     await expect.poll(() => app.page.locator('#awake-panel').evaluate((p) => { const r = p.getBoundingClientRect(); return r.top > -1 && r.top < innerHeight; }), 'the Keep awake panel in sight').toBe(true);
-    // One short line and Change…; what caffeinate cannot hold off is in its tooltip and in docs/health.md.
-    await assertAwakeHealth(app, /^Awake while sessions work\.\s*Change…$/);
+    // One tile: Sleep held off, lit gold, one short sentence and Change keep awake…; what caffeinate cannot hold off is in its tooltip and in docs/health.md.
+    await assertAwakeHealth(app, /^Sleep\s*held off\s*Awake while sessions work\.\s*Change keep awake…$/);
+    await expect(app.page.locator('#awake-health .lamp'), 'held off works: lit gold').toHaveAttribute('data-state', 'busy');
     const line = app.page.locator('#awake-health [data-health-text]');
     await expect(line).toHaveAttribute('title', /on battery, -s does nothing/);
     await expect(line).toHaveAttribute('title', /sleeping when its lid closes, unless it is on power with an external display connected/);

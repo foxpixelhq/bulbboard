@@ -26,10 +26,11 @@ export const healthActions = (app: App) => {
      * without the mark fails here. Names (a folder's path is [data-health-name]), headings, buttons, links and the lamp's word are labels, not sentences. The
      * Background sessions bar (Reload plugins, Stop all, what they answer and the question before Stop them) is exempt on
      * purpose, marked [data-health-exempt]: the product owner asked for those two buttons there. The answer to an action (.flash)
-     * is the server's wording, not an item of Health, and is exempt too.
+     * is the server's wording, not an item of Health, and is exempt too. `root` is Health, or Repos' Background sessions
+     * (`#fleet-panel`), which keep Health's rule since they moved there.
      */
-    async assertEveryTextShort(max: number) {
-      const found = await page.locator('#view-health').evaluate((view, limit) => {
+    async assertEveryTextShort(max: number, root = '#view-health') {
+      const found = await page.locator(root).evaluate((view, limit) => {
         const LABEL = 'button, a, strong, h1, h2, h3, h4, label, option, select, textarea, input, .lamp, .mark-word, [data-health-name], [data-health-exempt], .flash, [hidden], [aria-hidden="true"]';
         const marked = [...view.querySelectorAll<HTMLElement>('[data-health-text]')].filter((e) => !e.closest('[hidden]'));
         const tooLong = marked.map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()).filter((t) => t.length > limit || /[.!?]\s+\S/.test(t)).map((t) => `(${t.length}) ${t}`);
@@ -41,7 +42,7 @@ export const healthActions = (app: App) => {
         }
         return { tooLong, loose, marked: marked.length };
       }, max);
-      expect(found.marked, 'Health draws sentences').toBeGreaterThan(5);
+      expect(found.marked, 'Health draws sentences').toBeGreaterThan(root === '#view-health' ? 5 : 0);
       expect(found.tooLong, 'texts over the limit or of more than one sentence').toEqual([]);
       expect(found.loose, 'prose drawn without [data-health-text]').toEqual([]);
     },

@@ -166,13 +166,13 @@ export const activityActions = (app: App) => {
       expect(widths, 'each bar is its repo\'s share of the biggest').toEqual(expected.widths);
     },
 
-    /** Opens Health, where the Background sessions panel is, and waits for its buttons. */
-    async openHealth() {
-      await openPage(app, 'health');
+    /** Opens Repos, where the Background sessions section is, and waits for its buttons. */
+    async openFleet() {
+      await openPage(app, 'repos');
       await expect(page.locator('#fleet').getByRole('button', { name: 'Stop all' })).toBeVisible();
     },
 
-    /** Starts waiting for room: the queue (Health) lists each with why, Edit (not for a wake) and Cancel, and what started from it; Calls for you names them. */
+    /** Starts waiting for room: the queue (Repos' Background sessions) lists each with why, Edit (not for a wake) and Cancel, and what started from it; Calls for you names them. */
     async assertStartQueue(says: { queue: RegExp[]; started: RegExp; needs: RegExp }) {
       // The text nodes, a space between: what the page says, as the old tests read it (an element's lines are not run together).
       const squash = (e: Element) => { const out: string[] = []; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n.textContent ?? ''); return out.join(' ').replace(/\s+/g, ' ').trim(); };

@@ -21,37 +21,34 @@ export const HEALTH_ANCHORS = ['old-login', 'changed-surface', 'protected-folder
 export const healthDocs = (anchor) => `${HEALTH_DOCS}#${anchor}`;
 
 /**
- * The lamp state Health draws for a mark (the lamps' rule, as everywhere on the page): Working (busy) only for a session
- * running now, so a passing check or a connected service is Quiet, a problem Calls (warn, bad), and what is off or
- * unknown stays Quiet. Health has no session of its own, so the state is the mark's own.
+ * The lamp state Health draws for a mark, one rule for every list of Health (docs/design-system.md, gold for what
+ * works): what works (ok: a connected server, a step done, a trusted folder, the Mac held awake) is lit gold, Working;
+ * what failed Fails (bad); what needs the person Calls (warn); what is off, not signed in or unknown stays Quiet.
  * @param {LampState} state ok, warn, bad, off, unknown or any other lamp state
  * @returns {LampState}
  */
-export const healthLamp = (state) => state;
+export const healthLamp = (state) => (state === 'ok' ? 'busy' : state);
+
+/** The last part of a path, which is how Health names a folder (no path on the page, docs/design-system.md). @param {string} path */
+export const lastPart = (path) => path.replace(/\/+$/, '').split('/').pop() || path;
 
 /** At most `max` names, then how many more. @param {string[]} list */
 function someNames(list, max = 2) {
   return list.length > max ? `${list.slice(0, max).join(', ')} and ${list.length - max} more` : list.join(', ');
 }
 
-/** @type {Record<string, string>} */
-const MCP_HINT = {
-  'needs-auth': 'Run /mcp in any Claude Code session to sign in.',
-  failed: 'Run claude mcp get with this name to see why.',
-};
-
 /**
  * Skills line of Setup: the skills in ~/.claude/skills against the ones this version ships (src/setup.ts, readSkills).
  * @param {{ stale?: string[], missing?: string[] } | null | undefined} skills
- * @param {string} [setupCommand]
  */
-export function skillsItem(skills, setupCommand = 'bulbboard setup') {
+export function skillsItem(skills) {
   const stale = skills?.stale ?? [];
   const missing = skills?.missing ?? [];
   const label = 'Skills';
   if (!stale.length && !missing.length) return { ok: true, label, text: 'The skills are the ones this version ships.' };
+  // No command on the page (docs/design-system.md, no walls of text): the tile's link says what to do.
   const parts = [...(stale.length ? [`out of date: ${someNames(stale)}`] : []), ...(missing.length ? [`missing: ${someNames(missing)}`] : [])];
-  return { ok: false, label, text: `Skills ${parts.join('; ')}; run ${setupCommand}.` };
+  return { ok: false, label, text: `Skills ${parts.join('; ')}.` };
 }
 
 /** Whether the person turned the bulbboard-park-finding skill off on the Agents page: setup leaves it and its CLAUDE.md line out. */
@@ -69,7 +66,9 @@ function loginItem({ startAtLogin, noStartAtLogin }) {
     return { ok: false, label, text: short ? noStartAtLogin : 'Not available on this system.', unavailable: true };
   }
   const how = startAtLogin.file.endsWith('.service') ? 'systemd user unit' : 'LaunchAgent';
-  return { ok: startAtLogin.on, label, text: startAtLogin.on ? `Bulbboard starts when you log in (${how}).` : `Runs only while npm start runs; setup adds a ${how}.` };
+  return startAtLogin.on
+    ? { ok: true, label, text: `Bulbboard starts when you log in (${how}).` }
+    : { ok: false, label, text: 'Bulbboard runs only while you start it yourself.', fix: { id: 'login', label: 'Start it at login' } };
 }
 
 /**
@@ -204,25 +203,110 @@ export function setupMark(state) {
   return { lamp: 'off', word: state === 'unavailable' ? 'not available' : 'to do' };
 }
 
+/** @typedef {{ ok: boolean, label: string, text: string, unavailable?: boolean, fix?: { id: string, label: string } }} SetupItem */
+
 /**
- * What setup has and has not done, one sentence each; also counted on the Health tab.
+ * What setup has and has not done, one sentence each; also counted on the Health tab. An item that is not done and that
+ * one Bulbboard power makes names it (`fix`: the setup guide's item and the button's label), so Health's tile can be the
+ * button that fixes it; the page offers it only while the server says the change can be made.
  * @param {*} state
  * @param {(agent: string) => string} product the agent's program as the page names it
+ * @returns {SetupItem[]}
  */
 export function setupItems(state, product) {
   const { setup, limits } = state;
   if (!setup) return [];
-  const command = setup.setupCommand ?? 'bulbboard setup';
+  const findings = setup.skill && setup.claudeMd;
   return [
     { ok: setup.claudeVersion !== null, label: product(setup.agent), text: claudeSetupText(setup) },
-    (({ state, text }) => ({ ok: state === 'done', label: 'Plan usage', text }))(usageState(setup, limits)),
-    skillsItem(setup.skills, command),
+    (({ state, text }) => ({ ok: state === 'done', label: 'Plan usage', text, ...(state === 'done' ? {} : { fix: { id: 'statusline', label: 'Set up plan usage' } }) }))(usageState(setup, limits)),
+    skillsItem(setup.skills),
     parkFindingOff(setup)
       ? { ok: true, label: 'Findings', text: 'The bulbboard-park-finding skill is turned off.' }
-      : { ok: setup.skill && setup.claudeMd, label: 'Findings', text: setup.skill && setup.claudeMd ? 'Sessions park findings with a skill.' : `Sessions lack the bulbboard-park-finding skill: run ${command}.` },
+      : findings
+        ? { ok: true, label: 'Findings', text: 'Sessions park findings with a skill.' }
+        : { ok: false, label: 'Findings', text: 'Sessions cannot park findings yet.', fix: { id: 'skill', label: 'Set up findings' } },
     loginItem(state),
   ];
 }
+
+/**
+ * Health's Setup section: only what is done, as tiles, lit gold; what is left is at the top of Health, once, and the
+ * lede says how many. An item this system does not have counts for nothing.
+ * @param {SetupItem[]} items setupItems
+ * @returns {{ lede: string, tiles: Array<{ title: string, text: string }> }}
+ */
+export function setupView(items) {
+  const counted = items.filter((i) => !i.unavailable);
+  const done = counted.filter((i) => i.ok);
+  const left = counted.length - done.length;
+  const lede = left === 0 ? 'Everything is set up.' : `${done.length} of ${counted.length} done; the other ${left} ${left === 1 ? 'is' : 'are'} at the top.`;
+  return { lede, tiles: done.map((i) => ({ title: i.label, text: i.text })) };
+}
+
+/** The word beside a server's lamp, by its health; a connected one has none, its group says it. */
+const MCP_WORDS = /** @type {Record<string, string>} */ ({ failed: 'failed', 'needs-auth': 'not signed in', unknown: 'unknown' });
+
+/**
+ * @typedef {{ name: string, health: string }} McpServer
+ * @typedef {{ name: string, lamp: LampState, tone: 'bad' | 'off' | 'ok', word: string | null, text: string | null }} McpTile
+ */
+
+/** Over this many servers the list goes into groups (docs/design-system.md, the tile: over about 12 items). */
+export const MCP_GROUP_OVER = 12;
+
+/**
+ * Health's MCP servers, over MCP_GROUP_OVER in two collapsible groups (docs/design-system.md, collapsible group head): Not connected first, so
+ * a failure is not lost under the ones that work, then Connected. A server that failed leads its group with the Fails
+ * lamp and one short sentence, never Claude Code's raw error; one that is not signed in is calm, an unlit lamp and the
+ * words "not signed in", and asks nothing (it is no tile at the top and no count); a connected one is lit gold.
+ * @param {McpServer[]} servers
+ */
+export function mcpGroups(servers) {
+  const name = (/** @type {McpServer} */ s) => s.name.replace(/^claude\.ai /, '');
+  const byName = (/** @type {McpServer} */ a, /** @type {McpServer} */ b) => name(a).localeCompare(name(b));
+  /** @returns {McpTile} */
+  const tile = (/** @type {McpServer} */ s) =>
+    s.health === 'failed'
+      ? { name: name(s), lamp: 'bad', tone: 'bad', word: 'failed', text: 'Claude Code could not connect to it.' }
+      : s.health === 'connected'
+        ? { name: name(s), lamp: healthLamp('ok'), tone: 'ok', word: null, text: null }
+        : { name: name(s), lamp: s.health === 'unknown' ? 'unknown' : 'off', tone: 'off', word: MCP_WORDS[s.health] ?? 'unknown', text: null };
+  const failed = servers.filter((s) => s.health === 'failed').sort(byName);
+  const signIn = servers.filter((s) => s.health === 'needs-auth').sort(byName);
+  const unknown = servers.filter((s) => s.health !== 'failed' && s.health !== 'needs-auth' && s.health !== 'connected').sort(byName);
+  const connected = servers.filter((s) => s.health === 'connected').sort(byName);
+  const down = failed.length + signIn.length + unknown.length;
+  const and = (/** @type {string[]} */ parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? ''));
+  const says = (/** @type {Array<[number, string]>} */ counts) => and(counts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`));
+  const list = says([[signIn.length, 'not signed in'], [failed.length, 'failed'], [unknown.length, 'unknown']]);
+  return {
+    // Each state by its own word, as the group's summary says it: only a server that failed is said to fail, and one
+    // that is not signed in stays calm here too, so this line never contradicts the view's "everything works".
+    lede: down === 0 ? `All ${servers.length} connected.` : `${servers.length} ${servers.length === 1 ? 'server' : 'servers'}: ${says([[connected.length, 'connected'], [failed.length, 'failed'], [signIn.length, 'not signed in'], [unknown.length, 'unknown']])}.`,
+    // Groups only for a long list (docs/design-system.md, the tile: over about 12 items); a short one is plain tiles,
+    // the failed first, so every connected server's gold lamp is in sight.
+    grouped: servers.length > MCP_GROUP_OVER,
+    notConnected: {
+      count: down,
+      // The group's worst lamp and one sentence, so a closed group still says what it holds and what to do.
+      lamp: /** @type {LampState} */ (failed.length ? 'bad' : 'off'),
+      summary: down ? `${list}${signIn.length ? '; sign in from Claude Code when you need one' : ''}.` : '',
+      needsYou: failed.length > 0,
+      lead: failed.map(tile),
+      tiles: [...signIn, ...unknown].map(tile),
+    },
+    connected: { count: connected.length, tiles: connected.map(tile) },
+  };
+}
+
+/**
+ * Whether a group of Health is open: as the person left it, else open when it holds something that needs them and
+ * closed when it is all calm.
+ * @param {boolean | undefined} saved
+ * @param {boolean} needsYou
+ */
+export const groupOpen = (saved, needsYou) => (typeof saved === 'boolean' ? saved : needsYou);
 
 /** A server's status as `claude mcp list` words it ("✓ Connected"); what to do about a failed one is its tile's sentence. @param {{ statusText: string }} server */
 export const mcpText = (server) => server.statusText;
@@ -260,12 +344,14 @@ export function claudeLine(report, product = 'Claude Code') {
  * What needs the person under the first line, each with what to do: the checks that failed, in one short sentence
  * with the heading of docs/health.md that says what to do.
  * @param {{ checks: Array<{ ok: boolean | null, surface: string, detail?: string, short?: string, docs?: string }> }} report
- * @returns {Array<{ surface: string, text: string, docs: string, detail?: string }>}
+ * `name` is the surface without the path it names in brackets ("Job files (~/.claude/jobs/<id>/state.json)" is "Job
+ * files"): no path on the page; the whole surface is in the tile's tooltip.
+ * @returns {Array<{ surface: string, name: string, text: string, docs: string, detail?: string }>}
  */
 export function claudeNeeds(report) {
   return report.checks
     .filter((c) => c.ok === false)
-    .map((c) => ({ surface: c.surface, text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface', detail: c.detail }));
+    .map((c) => ({ surface: c.surface, name: c.surface.replace(/\s*\([^)]*\)\s*$/, ''), text: c.short ?? 'Claude Code changed something Bulbboard reads.', docs: c.docs ?? 'changed-surface', detail: c.detail }));
 }
 
 /**
@@ -282,19 +368,37 @@ export function claudeChecks(report) {
  * The Keep awake panel's one line (the dialog keeps its longer words: awakeNow in awake.js).
  * @param {KeepAwakeStatus} status state.keepAwake
  * @param {number} working sessions at work now
- * @returns {{ lamp: LampState, text: string, detail?: string }}
+ * Health draws it as the tile Sleep, with `word` beside its name: allowed, held off, or needs you.
+ * @returns {{ lamp: LampState, word: string, text: string, detail?: string }}
  */
 export function awakeLine(status, working = 0) {
   const tool = status.tool ?? 'caffeinate';
   const at = (/** @type {number} */ ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (status.problem) return { lamp: 'warn', text: `${tool} could not run.`, detail: status.problem };
-  if (status.mode === 'off') return { lamp: 'off', text: 'Sleep is allowed.' };
-  if (!status.running) return { lamp: 'off', text: 'Nothing holds it awake now.' };
-  if (status.mode !== 'always' && status.stopsAt) return { lamp: 'ok', text: `Awake until ${at(status.stopsAt)} unless a session starts.` };
-  return { lamp: 'ok', text: working > 0 ? 'Awake while sessions work.' : 'Awake.' };
+  if (status.problem) return { lamp: 'warn', word: 'needs you', text: `${tool} could not run.`, detail: status.problem };
+  if (status.mode === 'off') return { lamp: 'off', word: 'allowed', text: `${tool === 'caffeinate' ? 'Your Mac' : 'This computer'} may sleep when it is idle.` };
+  if (!status.running) return { lamp: 'off', word: 'allowed', text: 'Nothing holds it awake now.' };
+  if (status.mode !== 'always' && status.stopsAt) return { lamp: 'ok', word: 'held off', text: `Awake until ${at(status.stopsAt)} unless a session starts.` };
+  return { lamp: 'ok', word: 'held off', text: working > 0 ? 'Awake while sessions work.' : 'Awake.' };
 }
 
-/** @typedef {{ tone: 'bad' | 'warn', title: string, text: string, docs?: string, tip?: string, action?: { label: string, name: string } | null, passing?: boolean, informational?: boolean, word?: string, details?: string[] }} HealthTile */
+/** @typedef {{ tone: 'bad' | 'warn', title: string, text: string, docs?: string, tip?: string, action?: { label: string, name: string } | null, fix?: { id: string, label: string }, passing?: boolean, informational?: boolean, word?: string, details?: string[] }} HealthTile */
+
+/**
+ * The lamp of a tile at the top of Health: one that asks the person to act Calls; one that failed Fails, unless its own
+ * word says it needs the person (a held change of Claude Code's configuration), which Calls. One that only informs or
+ * passes by itself is unlit: rose only where the person must act, and it is lit exactly when healthCount counts it.
+ * @param {HealthTile} tile
+ * @returns {LampState}
+ */
+export const tileLamp = (tile) => (tile.passing || tile.informational ? 'off' : tile.tone === 'bad' && tile.word !== 'needs you' ? 'bad' : 'warn');
+
+/**
+ * The word beside an unlit top tile's lamp (a lamp never stands without its word, docs/design-system.md): its own, else
+ * "checking" while a check runs, else "worth a look" for one that only informs. A lit one says its look's word (null here).
+ * @param {HealthTile} tile
+ * @returns {string | null}
+ */
+export const tileWord = (tile) => tile.word ?? (tile.passing ? 'checking' : tile.informational ? 'worth a look' : null);
 
 /**
  * What the Health lamp counts: the tiles that ask the person to act (bad, or warn with something to do), not the ones
@@ -312,21 +416,18 @@ export function healthCount(tiles) {
  * The problems Health shows as tiles, each one sentence and at most one action (a link to docs/health.md, or a
  * button the server names). `tone` is bad or warn; `tip` is the long text, kept as a tooltip.
  * @param {*} state
- * @param {{ tilde: (p: string) => string, setup: Array<{ ok: boolean, unavailable?: boolean, label: string, text: string }>, untrusted: Array<{ kind: string, folder: string }> }} ctx
+ * @param {{ setup: SetupItem[], untrusted: Array<{ kind: string, folder: string }> }} ctx
  * @returns {HealthTile[]}
  */
-export function healthTiles(state, { tilde, setup, untrusted }) {
+export function healthTiles(state, { setup, untrusted }) {
   /** @type {HealthTile[]} */
   const tiles = [];
-  for (const server of state.mcp ?? []) {
-    if (server.health === 'failed' || server.health === 'needs-auth') {
-      tiles.push({ tone: server.health === 'failed' ? 'bad' : 'warn', title: server.name.replace(/^claude\.ai /, ''), text: MCP_HINT[server.health] ?? '' });
-    }
-  }
+  // MCP servers are not here: they have their section (mcpGroups), and no tile repeats an item of a list below.
   for (const need of state.checkup ? claudeNeeds(state.checkup) : []) {
-    tiles.push({ tone: 'bad', title: need.surface, text: need.text, docs: need.docs, tip: need.detail });
+    tiles.push({ tone: 'bad', title: need.name, text: need.text, docs: need.docs, tip: need.name === need.surface ? need.detail : need.detail ? `${need.surface}: ${need.detail}` : need.surface });
   }
-  for (const item of setup.filter((i) => !i.ok && !i.unavailable)) tiles.push({ tone: 'warn', title: item.label, text: item.text, docs: 'setup' });
+  // What setup left is here, once: Health's Setup section shows only what is done. One that a power makes is its button.
+  for (const item of setup.filter((i) => !i.ok && !i.unavailable)) tiles.push({ tone: 'warn', title: item.label, text: item.text, docs: 'setup', ...(item.fix ? { fix: item.fix } : {}) });
   for (const [name, source] of Object.entries(state.sources)) {
     if (source.error) {
       tiles.push({ tone: 'bad', title: `${name.charAt(0).toUpperCase()}${name.slice(1)} could not be read`, text: source.updatedAt ? 'Older data is shown meanwhile.' : 'There is no data for it yet.', docs: 'data-sources', tip: source.error });
@@ -357,12 +458,20 @@ export function healthTiles(state, { tilde, setup, untrusted }) {
   }
   // Push and open pull requests without asking is on and gh is not ready for it: the server words it (src/ghReady.ts).
   if (state.ghReady) tiles.push({ tone: state.ghReady.tone, title: state.ghReady.title, text: state.ghReady.cause, docs: 'github-cli', tip: state.ghReady.fix ?? undefined });
+  // Bulbboard's own folders Claude Code does not trust: the Bulbboard power that trusts them is the button (src/actions/guide.ts, trust).
   for (const f of untrusted) {
-    const what = f.kind === 'reviews' ? 'Reviews' : 'The orchestrator';
-    tiles.push({ tone: 'warn', title: `Claude Code does not trust the ${f.kind === 'reviews' ? 'reviews' : 'orchestrator'} folder`, text: `${what} cannot start in ${tilde(f.folder)}.`, docs: 'folder-trust' });
+    const reviews = f.kind === 'reviews';
+    tiles.push({
+      tone: 'warn',
+      title: reviews ? 'Reviews folder' : 'Orchestrator folder',
+      text: reviews ? 'Reviews cannot start until you trust it.' : 'The orchestrator cannot start until you trust it.',
+      docs: 'folder-trust',
+      fix: { id: 'trust', label: reviews ? 'Trust the reviews folder' : 'Trust the orchestrator folder' },
+    });
   }
   const report = state.checkup;
-  for (const f of report?.folders ?? []) tiles.push({ tone: 'warn', title: `Repo folder ${tilde(f.path)}`, text: 'macOS or iCloud may get in its way.', docs: 'protected-folders', informational: true });
+  // A folder is named by its last part: no path on the page.
+  for (const f of report?.folders ?? []) tiles.push({ tone: 'warn', title: `Repo folder ${lastPart(f.path)}`, text: 'macOS or iCloud may get in its way.', docs: 'protected-folders', informational: true });
   if (report?.wsl) tiles.push({ tone: 'warn', title: 'WSL: idle shutdown', text: 'WSL may stop while sessions run.', docs: 'wsl', informational: true, tip: [report.wsl.idle, report.wsl.files].filter(Boolean).join(' ') });
   if (report?.mods) tiles.push({ tone: 'warn', title: 'Worker guard: Claude Code mods', text: `${report.mods.mods.length === 1 ? 'A mod' : `${report.mods.mods.length} mods`} can switch off the worker guard.`, docs: 'mods', informational: true, tip: [report.mods.text, report.mods.advice].filter(Boolean).join(' ') });
   for (const w of state.warnings ?? []) tiles.push({ tone: 'warn', title: 'Bulbboard warns', text: 'One thing it read looked wrong.', docs: 'warnings', informational: true, tip: w });

@@ -182,17 +182,15 @@ describe('skills in Health: the page line', () => {
     assert.equal(skillsItem(undefined).ok, true);
   });
 
-  it('names the stale ones, the missing ones and both, and the setup command: npm run setup in a clone, bulbboard setup otherwise', () => {
-    const rows: Array<[unknown, string | undefined, string]> = [
-      [{ stale: ['bulbboard-park-finding', 'bulbboard-council-review'], missing: [] }, undefined, 'Skills out of date: bulbboard-park-finding, bulbboard-council-review; run bulbboard setup.'],
-      [{ stale: ['a'], missing: [] }, 'npm run setup', 'Skills out of date: a; run npm run setup.'],
-      [{ stale: [], missing: ['b'] }, 'npm run setup', 'Skills missing: b; run npm run setup.'],
-      [{ stale: [], missing: ['bulbboard-backlog-cleanup'] }, undefined, 'Skills missing: bulbboard-backlog-cleanup; run bulbboard setup.'],
-      [{ stale: ['bulbboard-council-review'], missing: ['bulbboard-backlog-cleanup'] }, undefined, 'Skills out of date: bulbboard-council-review; missing: bulbboard-backlog-cleanup; run bulbboard setup.'],
-      [{ stale: ['a', 'b', 'c', 'd'], missing: [] }, undefined, 'Skills out of date: a, b and 2 more; run bulbboard setup.'],
+  it('names the stale ones, the missing ones and both, and no command: the page shows none (docs/design-system.md, no walls of text), its tile links to what to do', () => {
+    const rows: Array<[unknown, string]> = [
+      [{ stale: ['bulbboard-park-finding', 'bulbboard-council-review'], missing: [] }, 'Skills out of date: bulbboard-park-finding, bulbboard-council-review.'],
+      [{ stale: [], missing: ['bulbboard-backlog-cleanup'] }, 'Skills missing: bulbboard-backlog-cleanup.'],
+      [{ stale: ['bulbboard-council-review'], missing: ['bulbboard-backlog-cleanup'] }, 'Skills out of date: bulbboard-council-review; missing: bulbboard-backlog-cleanup.'],
+      [{ stale: ['a', 'b', 'c', 'd'], missing: [] }, 'Skills out of date: a, b and 2 more.'],
     ];
-    for (const [skills, command, text] of rows) {
-      const item = skillsItem(skills, command);
+    for (const [skills, text] of rows) {
+      const item = skillsItem(skills);
       assert.equal(item.ok, false);
       assert.equal(item.text, text);
     }

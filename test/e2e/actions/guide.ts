@@ -133,13 +133,11 @@ export const guideActions = (app: App) => {
       if (never) await expect(plan).not.toContainText(never, { useInnerText: true });
     },
 
-    /** The Setup panel says all of `says` and none of `never`; with every step done it is one line, so its steps are opened first (Show all). */
+    /** Health's Setup section (what is done, one tile each) says all of `says` and none of `never`. */
     async assertPanel(says: RegExp[], never: RegExp[] = []) {
-      // The panel is on Health, which the page draws when it is the view shown: go there, then open the steps.
+      // The section is on Health, which the page draws when it is the view shown: go there.
       await showView(app, 'health');
-      await expect(panel.locator('.panel-lede, .source-line').first(), 'the panel is drawn').toBeVisible();
-      const all = panel.getByRole('button', { name: /^Show all/ });
-      if ((await all.count()) > 0 && (await all.getAttribute('aria-expanded')) === 'false') await all.click();
+      await expect(panel.locator('.section-lede, .source-line').first(), 'the section is drawn').toBeVisible();
       for (const words of says) await expect(panel).toContainText(words, { useInnerText: true });
       for (const words of never) await expect(panel).not.toContainText(words, { useInnerText: true });
       // Back to the guide, where open() reloads the page.

@@ -205,7 +205,7 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
       return json(route, 200, {
         ok: true,
         message: 'Planned.',
-        items: (fixture?.state.setup?.statusLine === 'none' ? SETUP_PLAN : SETUP_DONE).filter((i) => i.id !== 'app' || (body as Record<string, unknown>).inApp !== true),
+        items: (fixture?.state.setup?.statusLine === 'none' ? SETUP_PLAN : fixture?.name === 'health-crowd' ? crowdPlan(fixture.state) : SETUP_DONE).filter((i) => i.id !== 'app' || (body as Record<string, unknown>).inApp !== true),
       });
     case 'guide.folders':
       return json(route, 200, { ok: true, message: '2 folders found.', folders: GUIDE_FOLDERS, proposed: [GUIDE_FOLDERS[0]!.path], advice: null, gitName: 'Ada' });
@@ -236,6 +236,18 @@ const SETUP_PLAN = (
 }));
 /** The same items on a Mac where the setup is done: nothing left to set up, each change still has its Undo. */
 const SETUP_DONE = SETUP_PLAN.map((i) => ({ ...i, canApply: false, canUndo: true }));
+/**
+ * The items as the server plans them for Health's crowded Mac (fixtures.ts, healthCrowd): plan usage, findings and the
+ * trust of Bulbboard's own folders can be made, as its report says, so Health's top tiles have their buttons.
+ */
+const crowdPlan = (state: Fixture['state']) =>
+  SETUP_DONE.map((i) => ({
+    ...i,
+    canApply:
+      (i.id === 'statusline' && state.setup?.statusLine !== 'bulbboard' && state.setup?.statusLine !== 'wrapped') ||
+      (i.id === 'skill' && !(state.setup?.skill && state.setup.claudeMd)) ||
+      (i.id === 'trust' && (state.trust?.folders ?? []).some((f) => f.kind !== 'repo' && !f.trusted)),
+  }));
 const GUIDE_FOLDERS = [
   { path: '/Users/ada/Developer', repos: 7, chosen: true, risk: null },
   { path: '/Users/ada/Documents/Code', repos: 2, chosen: false, risk: null },

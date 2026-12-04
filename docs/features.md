@@ -43,19 +43,21 @@ Repos, Tasks, Roadmap, Decisions, Inbox, Agent notes, Activity, Health and Agent
 
 ### The lamps
 
-Every lamp-like mark of the page has one of three looks and no more, by one rule: **Working** is lit and
-steady (something of yours runs now), **Calling** is rose with a ring around it and pulses (you must act; the
-only look that moves) and **Quiet** is unlit, a dark face in a mauve ring (everything else: fine, idle, on hold,
-unknown, stopped, off, none). A word beside the lamp says which quiet one it is, and what a calling or working
-one is about. The word is always on the page, never only in a tooltip. One helper draws every mark, `lamp()` in
-`public/dom.js`, which maps the state a mark has to its look; "What the lamps mean" in the Now strip lists the
-three. The marks are in the table further down. The lamp is one component in four sizes, the same shape at every
-one; its sizes, where each is used and the loading screen's board are in [lamps.md](lamps.md).
+Every lamp-like mark of the page has one of four looks and no more, by one rule ([design-system.md](design-system.md#lamps)):
+**Working** is lit gold and steady (something runs or works: a session in a turn, a connected server, a step done),
+**Calling** is rose with a ring around it and pulses (you must act; the only look that moves), **Failed** is a
+still rose disc cut by a bar (something failed and stays failed until it is fixed) and **Quiet** is unlit, a dark
+face in a mauve ring (everything else: idle, on hold, not signed in, unknown, stopped, off, none). A word beside the
+lamp, in lower case, says which quiet one it is, and what a calling, failed or working one is about. The word is
+always on the page, never only in a tooltip. One helper draws every mark, `lamp()` in `public/dom.js`, which maps
+the state a mark has to its look; "What the lamps mean" in the Now strip lists the four. The marks are in the table
+further down. The lamp is one component in four sizes, the same shape at every one; its sizes, where each is used
+and the loading screen's board are in [lamps.md](lamps.md).
 
 The lamps speak as on an old telephone exchange (the [glossary](glossary.md) says what each telephone word
 means here, in plain words): lit and steady is a line at work, a lamp that pulses is a call
-for you, an unlit lamp is a line with nothing to do. They keep to the board's own colours: gold for work, rose for
-a call, a mauve ring for quiet. Each look has a shape of its own, so it reads the same without colour and without
+for you, an unlit lamp is a line with nothing to do. They keep to the board's own colours: gold for what works, rose
+for a call and for what failed, a mauve ring for quiet. Each look has a shape of its own, so it reads the same without colour and without
 motion (reduced motion, a page in the background), and every lamp stands 3:1 or more against what is behind it
 in both themes, Quiet by its ring. Only the call moves, and it stops while the page is hidden or has been in the
 background a while.
@@ -73,15 +75,17 @@ background a while.
 | Quiet | stopped: the repo has only stopped sessions | Stopped |
 | Quiet | none: no session | No session |
 
-**Every other mark** (not in the legend, which stays three rows) goes through the same rule: a state that
-needs you to act is Calling, work in progress is Working, and anything fine, waiting for nobody or unknown is Quiet.
+**Every other mark** (not in the legend, which stays four rows) goes through the same rule: a state that
+needs you to act is Calling, something that failed is Failed, work in progress is Working, and anything waiting for
+nobody or unknown is Quiet. In Health gold means works: every item that works is lit, in every section.
 
 | Mark | Old state | Look | Word |
 | --- | --- | --- | --- |
-| Health: checks, tiles, MCP servers, folders (trust, WSL) | ok / done | Quiet | ok, connected, trusted, done (the row's own word) |
-| Health, MCP | warn (needs sign-in, a setting, an old file, a folder not trusted) | Calling | Needs you |
-| Health, MCP | bad (failed) | Calling | Failed |
-| Health, MCP | unknown (not checked yet) | Quiet | unknown |
+| Health: a connected MCP server, a setup step done, a trusted folder, Claude Code that works, the Mac held awake | ok / done | Working (lit gold) | done, trusted, held off; a connected server's group says Connected |
+| Health: a tile at the top (a setting, a power to switch on, a folder not trusted) | warn | Calling | needs you |
+| Health: a tile at the top that only informs (a repo folder macOS or iCloud may get in the way of, a WSL note, a warning) or a check that runs | informational, passing | Quiet, on a calm tile, not counted | worth a look, checking |
+| Health: a tile at the top that failed, an MCP server that failed, a folder Claude Code refuses | bad | Failed (a still disc cut by a bar) | failed, refused |
+| Health, MCP: not signed in, unknown | needs-auth, unknown | Quiet: no tile at the top, not counted | not signed in, unknown |
 | Inbox | a call for you, or a blocker only you can move (Needs you) | Calling | its kind |
 | Inbox | a notice nothing waits on (For your information), a finding, guardrail or review kept for the agents, a task already answered | Quiet (Working when a session runs it) | its state |
 | Setup list and guide steps | the step you are on, a setting to change | Calling | to do |
@@ -707,9 +711,9 @@ Numbers only, never what a transcript says.
 
 ### Background sessions
 
-Reload plugins and Stop all, for every background session at once, and the starts queued for room with Edit and Cancel. The sessions themselves, each with its state and its context column (the context size under a bar, the model and the effort), are in Repos; Activity has the plan usage and the two token charts.
+At the top of Repos while one runs or waits: the background sessions that run as tiles (each with its lamp, its model and since when), Reload plugins and Stop all beside them, for every background session at once, and the starts queued for room with Edit and Cancel. With none running and none waiting the section is not there, so it is never buttons alone. Each session's context column (the context size under a bar, the model and the effort) is in its repo's row; Activity has the plan usage and the two token charts.
 
-- **Where:** `#/health` (Background sessions), `#/repos` (the context column).
+- **Where:** `#/repos` (Background sessions, and the context column).
 
 ### Heavy runs
 
@@ -788,11 +792,13 @@ you approve its code, and again after each change. More in [docs/modules.md](mod
 
 ### Health
 
-What is wrong or worth a look: MCP servers that are down or need sign-in, outdated npm packages per repo,
-the setup, Keep awake, stopped sessions, the leftover processes Bulbboard ended, and where each piece of
-data comes from.
+What is wrong or worth a look, every item a tile ([health.md](health.md)): at the top only what you can act on,
+each with the button that fixes it where a Bulbboard power does (Set up findings, Trust the reviews folder); then
+MCP servers, a server that failed first, and over 12 of them two collapsible groups, Not connected and Connected,
+each with its count, opened or closed as you left them; Setup with what is done; Keep awake; Folder trust; Claude Code. What
+works is lit gold, what failed is a still rose disc cut by a bar, a server that is not signed in is calm.
 
-- **Where:** `#/health`.
+- **Where:** `#/health`. The background sessions, with Reload plugins and Stop all, are in Repos.
 
 ### Checkup
 
@@ -803,7 +809,8 @@ changed. An older Claude Code than the minimum starts and warns.
 
 ### The setup panel
 
-Whether Claude Code is found and signed in, and each change `npm run setup` makes, with undo.
+Whether Claude Code is found and signed in, and each change `npm run setup` makes, with undo. Health's Setup
+section shows what is done; what is left is a tile at the top of Health.
 
 - **Where:** `#/health` (Setup); `#/setup`.
 

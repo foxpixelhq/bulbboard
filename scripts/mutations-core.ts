@@ -149,7 +149,6 @@ export const CORE: Mutation[] = [
     ['live-only', 'stopped sessions count as duplicates and waiting', 'const live = sessions.filter((s) => s.live);', 'const live = sessions;'],
     ['paused-flag', 'a pause that was resumed still needs you', 'if (inputs.pause.paused && inputs.pause.window', 'if (inputs.pause.window'],
     ['findings-new', 'dismissed findings count as needing you', "findings?.findings.filter((f) => f.status === 'new').length", 'findings?.findings.length'],
-    ['mcp-auth', 'a server that needs auth no longer needs you', " || server.health === 'needs-auth'", ''],
     ['guardrails-retired', 'retired guardrails count as proposed', 'inputs.guardrails.items.filter((l) => isProposed(l) && isGlobal(l)).length', 'inputs.guardrails.items.filter((l) => !l.approved && isGlobal(l)).length'],
     ['cleanup-confirmed', 'a confirmed cleanup asks for an OK again', 'cleanup?.enabled && !cleanup.confirmed && cleanup.pending', 'cleanup?.enabled && cleanup.pending'],
     ['cleanup-kept', 'kept cleanup sessions are shown even with cleanup off', 'if (cleanup?.enabled && cleanup.kept.length)', 'if (cleanup && cleanup.kept.length)'],

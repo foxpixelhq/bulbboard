@@ -17,7 +17,7 @@ import { moreLink } from './settings.js';
 import { clock, fill, h, lamp, plural, time } from './dom.js';
 import { hideStatus, onStatusChange, showStatus, statusReconnecting } from './status.js';
 import { label, pageBuild, serverBuild, serverOlderThanPage } from './version.js';
-import { isSecurity, lampName, lampOf, securityWord } from './exchange-lamp.js';
+import { chipLamp, isSecurity, lampName, lampOf, securityWord } from './exchange-lamp.js';
 import { clearSticky, stickyToast } from './toast.js';
 
 /** @import { Child } from './dom.js' */
@@ -943,7 +943,7 @@ function drawChip() {
   chip.title = name;
   chip.setAttribute('aria-label', name);
   // A space between each: the visible text reads "v1.0.0 + 3 to do 4", which is what the name starts with.
-  fill(chip, lamp(l.state, 'small'), h('span', { class: 'chip-text' }, l.text), l.word ? [' ', h('span', { class: 'chip-word' }, l.word)] : null, l.count ? ' ' : null, l.count ? h('span', { class: 'chip-count' }, String(l.count)) : null);
+  fill(chip, lamp(chipLamp(l.state), 'small'), h('span', { class: 'chip-text' }, l.text), l.word ? [' ', h('span', { class: 'chip-word' }, l.word)] : null, l.count ? ' ' : null, l.count ? h('span', { class: 'chip-count' }, String(l.count)) : null);
 }
 
 // ---------- the panel ----------

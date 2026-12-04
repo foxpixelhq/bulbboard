@@ -3,7 +3,7 @@
 
 import { Terminal } from './vendor/xterm.mjs';
 import { FitAddon } from './vendor/addon-fit.mjs';
-import { ago, clock, effortName, fill, fullTime, h, lamp, lampLook, lampWord, markWord, modelName, plural, resetTimes, sessionKind, SESSION_WORDS, stateLabel, time } from './dom.js';
+import { ago, clock, effortName, fill, fullTime, h, lamp, lampLook, lampWord, markWord, modelName, tile, plural, resetTimes, sessionKind, SESSION_WORDS, stateLabel, time } from './dom.js';
 import { openDisclosure } from './disclosure.js';
 import { closeSettings, initSettingsDialog, moreLink, renderSettings } from './settings.js';
 import { agedOut } from './decision-order.js';
@@ -16,7 +16,7 @@ import { IN_TOUCH_MS, POLL_MS, statusVoidsProof, tokenGate } from './handshake.j
 import { NEEDS_LINK, ROTATED_HERE, initStatus, showStatus, statusConnected, statusFailed, statusPollMs } from './status.js';
 import { initCalm } from './calm.js';
 import { cannotStartShort } from './claude-start.js';
-import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthDocs, healthLamp, healthTiles, mcpText, usageState, parkFindingOff, setupFix, setupItemState, setupSwitch, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
+import { awakeLine as healthAwakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, groupOpen, healthCount, healthDocs, healthLamp, healthTiles, mcpGroups, setupView, tileLamp, tileWord, usageState, parkFindingOff, setupFix, setupItemState, setupSwitch, setupItems as healthSetupItems, setupMark, stepFromItems, terminalEnded, trustAsk, trustErrorText, trustText } from './health.js';
 import { clearResult, toast } from './toast.js';
 import { ALIASES, askedRoute, sections } from './sections.js';
 import { CLI } from './brand.js';
@@ -58,6 +58,8 @@ const THEMES = ['auto', 'light', 'dark'];
 /** Below this width the views are a bottom bar and the terminals a view of their own (matches styles.css). */
 const PHONE = '(max-width: 760px)';
 const DOCK_KEY = 'bulbboard-dock';
+/** Health's groups the person opened or closed: `{ "not-connected": true, "connected": false }`. */
+const HEALTH_GROUPS_KEY = 'bulbboard-health-groups';
 /** The dock never gets narrower than this; and the middle panel never narrower than MIDDLE_MIN, below which it is hidden (setDockSize). */
 const DOCK_MIN = 380;
 const MIDDLE_MIN = 360;
@@ -73,8 +75,6 @@ const STABLE_MS = 10_000;
 /** A session that waits for you is "calling", as a lamp that lit on an old telephone exchange; the plain meaning stays beside it (docs/glossary.md). */
 const CALLING = SESSION_WORDS.waiting.label;
 const URGENCY = { off: -1, stopped: 0, unknown: 1, idle: 2, limited: 3, others: 4, busy: 5, waiting: 6 };
-const MCP_LAMP = { connected: 'ok', 'needs-auth': 'warn', failed: 'bad', unknown: 'unknown' };
-const MCP_ORDER = { failed: 0, 'needs-auth': 1, unknown: 2, connected: 3 };
 const WINDOW_LABEL = { fiveHour: '5-hour', sevenDay: 'weekly' };
 /** Context bars share one scale so sessions compare at a glance. */
 const CONTEXT_SCALE = 1_000_000;
@@ -172,9 +172,10 @@ const ui = {
    * Inbox's Calls for you, `health` in Folder trust).
    */
   confirmTrust: null,
-  /** Health: the trusted folders and the finished setup steps are one line each; these say Show all was pressed. */
+  /** Health: the trusted folders are one line; this says Show all was pressed. */
   trustShowAll: false,
-  setupShowAll: false,
+  /** Health's groups the person opened or closed (Not connected, Connected), as this browser keeps them; a group not here takes its default (groupOpen). */
+  healthGroups: readHealthGroups(),
   confirmStopOrch: false,
   /** Restart on the orchestrator's line asks first, in a box under it (it outlived the login). */
   confirmRestartOrch: false,
@@ -367,6 +368,28 @@ function readDock() {
     // Nothing saved, or storage blocked.
   }
   return fallback;
+}
+
+/** Health's groups as this browser kept them: only true or false per group, anything else is left out. */
+function readHealthGroups() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HEALTH_GROUPS_KEY) ?? 'null');
+    if (saved && typeof saved === 'object') return Object.fromEntries(Object.entries(saved).filter(([, open]) => typeof open === 'boolean'));
+  } catch {
+    // Nothing saved, or storage blocked.
+  }
+  return {};
+}
+
+/** Opens or closes a group of Health and keeps it in this browser; render() gives focus back to its button by its key. */
+function toggleHealthGroup(id, open) {
+  ui.healthGroups = { ...ui.healthGroups, [id]: open };
+  try {
+    localStorage.setItem(HEALTH_GROUPS_KEY, JSON.stringify(ui.healthGroups));
+  } catch {
+    // Storage blocked: the choice holds until the page loads again.
+  }
+  render();
 }
 
 function saveDock() {
@@ -900,6 +923,10 @@ function drawReposSection() {
     [s.repos.map((r) => ({ ...r, sessions: withoutContext(r.sessions) })), s.roots, s.duplicates, s.sources.repos.updatedAt === null, ui.filter, ui.liveOnly, [...ui.openRepos], ui.confirmTakeOver, ui.confirmRemove, ui.confirmRestart, actionsFor('session:', 'start:', 'removed:', 'hide:', 'show:')],
     renderRepos,
   );
+  // The background sessions with the buttons for all of them, and the starts that wait for room; the minute is in the
+  // key so "started 40 min ago" keeps up.
+  const background = backgroundSessions().map((x) => [x.sessionId, sessionName(x), shownActivity(x), x.context?.model ?? null, x.startedAt]);
+  section('fleet', [background, s.repos.map((r) => r.name), s.fleet, ui.confirmStopAll, ui.queueEdit?.key, actionsFor('fleet', 'queue'), Math.floor(Date.now() / 60_000)], renderFleet);
 }
 
 function drawTasksSection() {
@@ -1013,13 +1040,13 @@ function drawActivitySection() {
 
 function drawHealthSection() {
   const s = ui.state;
-  section('fleet', [s.repos.map((r) => r.name), s.fleet, ui.confirmStopAll, ui.queueEdit?.key, actionsFor('fleet', 'queue')], renderFleet);
   // Redrawn when the tiles change, not when one of the fields they are made of does: a field the list of them missed (Start at login) lit the lamp and drew no tile.
+  // The plan's items a tile's button makes (fixPlan) are in the key too: the button shows once the plan is read.
   const tiles = healthProblems();
-  section('health', tiles, () => renderHealth(tiles));
+  section('health', [tiles, tiles.map((t) => (t.fix ? fixPlan(t.fix.id) : null)), ui.confirmTrust, actionsFor('health:')], () => renderHealth(tiles));
   section('trust', [s.trust, s.home, ui.confirmTrust, ui.trustShowAll, actionsFor('trust:')], renderTrust);
-  section('mcp', [s.mcp, s.sources.mcp.error, s.sources.mcp.running], renderMcp);
-  section('setup', [s.setup, s.limits.pauseAt, ui.setupShowAll], renderSetup);
+  section('mcp', [s.mcp, s.sources.mcp.error, s.sources.mcp.running, ui.healthGroups], renderMcp);
+  section('setup', [s.setup, s.limits.pauseAt], renderSetup);
   section('claude', [s.checkup, actionsFor('checkup')], renderClaude);
   // Its own section: the reading's time changes on every poll, and the lamp above must not be drawn again for it.
   section('claude-sessions', [s.sources.sessions.updatedAt, s.sources.sessions.running], renderSessionsLine);
@@ -1932,10 +1959,11 @@ function renderLamps() {
   );
 }
 
-/** The three looks and what each says, for "What the lamps mean" in the Now strip. */
+/** The four looks and what each says, for "What the lamps mean" in the Now strip (docs/design-system.md, Lamps). */
 const LEGEND = [
-  ['busy', 'Working: lit, steady; a session that runs now'],
+  ['busy', 'Working: lit, steady; a session that runs now, or something that works'],
   ['waiting', 'Calling: waiting for you; a ring around it, pulsing, the only one that moves'],
+  ['bad', 'Failed: a disc cut by a bar, still; broken until it is fixed'],
   ['quiet', 'Quiet: unlit; a word beside it says why (idle, on hold, plan limit, stopped, no session)'],
 ];
 
@@ -4035,7 +4063,8 @@ function trustAskInline(folders, entries) {
   const c = ui.confirmTrust;
   const same = c && c.where === 'health' && c.folders.length === folders.length && c.folders.every((f, i) => f === folders[i]);
   if (!same) return null;
-  const names = c.folders.map((f) => tilde(entries.find((e) => e.folder === f)?.folder ?? f));
+  // Named as Health names them, by name and never by path.
+  const names = c.folders.map((f) => entries.find((e) => e.folder === f)?.name ?? folderName(f));
   const cancel = () => {
     ui.confirmTrust = null;
     render();
@@ -4126,28 +4155,38 @@ function renderTrust() {
     fill(el, h('p', { class: 'quiet' }, 'Not read yet.'));
     return;
   }
-  const untrusted = t.folders.filter((f) => !f.trusted);
+  // Bulbboard's own folders that are not trusted are at the top of Health, once, with the button that trusts them.
+  const own = new Set(untrustedOwn().map((f) => f.folder));
+  const notTrusted = t.folders.filter((f) => !f.trusted);
+  const untrusted = notTrusted.filter((f) => !own.has(f.folder));
   const trusted = t.folders.filter((f) => f.trusted);
-  /** The folders by group: Bulbboard's own first, then the repos by their repo folder; a group with none is left out. */
+  /** The folders by group: Bulbboard's own first, then the repos by their repo folder (its last part); a group with none is left out. */
   const groupsOf = (folders) => {
     const groups = [['Bulbboard', folders.filter((f) => f.kind !== 'repo')]];
     for (const f of folders.filter((x) => x.kind === 'repo')) {
-      const title = f.root ? tilde(f.root) : 'Repos';
+      const title = f.root ? folderName(f.root) : 'Repos';
       const group = groups.find(([name]) => name === title);
       if (group) group[1].push(f);
       else groups.push([title, [f]]);
     }
     return groups.filter(([, list]) => list.length);
   };
-  const row = (f) =>
-    h(
-      'li',
-      { dataset: { trusted: String(f.trusted) } },
-      lamp(healthLamp(f.trusted ? 'ok' : f.refused ? 'bad' : 'warn'), 'small'),
-      h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, f.name), h('span', { dataset: { healthName: '' } }, tilde(f.folder))), h('small', { dataset: { healthText: '' } }, trustText(f, tilde))),
-      trustable(f) && !trustAskInline([f.folder], t.folders) ? trustButton([f.folder], 'health', 'Trust') : null,
-      trustAskInline([f.folder], t.folders),
-    );
+  // A folder is a tile named by its name, never its path: trusted lit gold, one that is not calls, one Claude Code refuses fails.
+  const folderTile = (f) => {
+    const tone = f.trusted ? 'ok' : f.refused ? 'bad' : 'warn';
+    const ask = trustAskInline([f.folder], t.folders);
+    return tile({
+      tone,
+      weight: f.trusted ? 'calm' : 'needs',
+      lamp: healthLamp(tone),
+      name: f.name,
+      word: f.trusted ? 'trusted' : f.refused ? 'refused' : 'not trusted',
+      text: trustText(f, folderName),
+      details: ask,
+      foot: trustable(f) && !ask ? trustButton([f.folder], 'health', 'Trust') : null,
+      key: `trust-tile:${f.folder}`,
+    });
+  };
   const groupsView = (folders) =>
     groupsOf(folders).map(([title, list]) => {
       const offered = list.filter(trustable);
@@ -4158,14 +4197,14 @@ function renderTrust() {
         { class: 'trust-group' },
         h('div', { class: 'trust-head' }, h('h4', {}, title), offered.length > 1 && !all ? trustButton(names, 'health', `Trust all ${offered.length}`) : null),
         all,
-        h('ul', { class: 'mcp-list trust-list', 'aria-label': `Folder trust, ${title}` }, list.map(row)),
+        h('div', { class: `tiles even${list.every((f) => f.trusted) ? ' calm' : ''}`, role: 'group', 'aria-label': `Folder trust, ${title}` }, list.map(folderTile)),
       );
     });
   fill(
     el,
-    untrusted.length ? h('p', { class: 'panel-lede', dataset: { healthText: '' } }, `${untrusted.length} of ${plural(t.folders.length, 'folder')} not trusted.`) : null,
-    t.error ? h('p', { dataset: { tone: 'bad', healthText: '' }, title: t.error }, trustErrorText(t.file, tilde)) : null,
-    // Only the folders that are not trusted are rows; the trusted ones are one line, and Show all opens them.
+    h('p', { class: 'section-lede', dataset: { healthText: '' } }, notTrusted.length ? `${notTrusted.length} of ${plural(t.folders.length, 'folder')} not trusted.` : `All ${plural(t.folders.length, 'folder')} trusted.`),
+    t.error ? h('p', { dataset: { tone: 'bad', healthText: '' }, title: t.error }, trustErrorText(t.file, folderName)) : null,
+    // Only the folders that are not trusted are tiles at once; the trusted ones are one line, and Show all opens them.
     groupsView(untrusted),
     trusted.length
       ? h(
@@ -4212,33 +4251,14 @@ function renderSetup() {
     panel.hidden = true;
     return;
   }
-  const items = setupItems();
-  const missing = items.filter((i) => !i.ok && !i.unavailable);
   panel.hidden = false;
-  // Every step done: one line, and Show all opens the steps. A step left to do: the steps are rows, as they were.
-  const folded = missing.length === 0;
-  const open = !folded || ui.setupShowAll;
+  // Only what is done, lit gold; what is left is at the top of Health, once, and the lede says how many.
+  const view = setupView(setupItems());
+  const done = healthLamp('ok');
   fill(
     $('setup'),
-    folded
-      ? h(
-          'div',
-          { class: 'source-line' },
-          h('span', { dataset: { healthText: '' } }, 'Everything is set up.'),
-          showAllButton({ id: 'setup-steps', expanded: ui.setupShowAll, onToggle: () => { ui.setupShowAll = !ui.setupShowAll; render(); }, key: 'setup-all', more: `Show all (${items.length})`, less: 'Hide them' }),
-        )
-      : h('p', { class: 'panel-lede', dataset: { healthText: '' } }, `${plural(missing.length, 'thing')} left to set up.`),
-    h(
-      'ul',
-      { class: 'setup-list', id: 'setup-steps', hidden: !open },
-      open
-        ? items.map((i) => {
-            const state = i.ok ? 'ok' : i.unavailable ? 'off' : 'warn';
-            return h('li', {}, lamp(healthLamp(state), 'small'), h('div', {}, h('strong', {}, i.label, markWord(state, i.ok ? 'done' : i.unavailable ? 'not available' : 'to do')), h('small', { dataset: { healthText: '' } }, i.text)));
-          })
-        : null,
-    ),
-    open ? h('a', { class: 'quiet-button', href: healthDocs('setup'), target: '_blank', rel: 'noreferrer' }, 'What setup changes') : null,
+    h('p', { class: 'section-lede', dataset: { healthText: '' } }, view.lede),
+    h('div', { class: 'tiles even calm' }, view.tiles.map((t) => tile({ tone: 'ok', weight: 'calm', lamp: done, name: t.title, word: 'done', text: t.text, key: `setup:${t.title}` }))),
   );
 }
 
@@ -4933,6 +4953,8 @@ async function loadPlan() {
   } finally {
     ui.guide.planLoading = false;
   }
+  // Health's top tiles have the plan's buttons (tileFix): drawn again with it, not only at the next poll.
+  if (ui.view === 'health') drawHealthSection();
 }
 
 /**
@@ -5196,9 +5218,11 @@ function renderNav() {
   for (const el of document.querySelectorAll('[data-dot]')) {
     const tone = counts[el.dataset.dot]?.tone ?? '';
     el.dataset.tone = tone;
-    // The tone is a state of the lamp (busy, warn, bad); a view with none has no dot, so its lamp is Quiet and hidden.
-    el.dataset.state = lampLook(tone || 'quiet');
-    el.dataset.activity = tone || 'quiet';
+    // The tone is a state of the lamp (busy, warn, bad); a view with none has no dot, so its lamp is Quiet and hidden. A dot
+    // says there is something to look at in the view, which calls: one that failed is drawn Fails in the view, not here.
+    const look = tone === 'bad' ? 'warn' : tone || 'quiet';
+    el.dataset.state = lampLook(look);
+    el.dataset.activity = look;
     // Every dot says what it means: the section's own words (2 working, 1 needs you), More's for the ones under it.
     const label = !tone ? '' : el.dataset.dot === 'more' ? (tone === 'busy' ? 'Something under More is working' : 'Something under More needs a look') : (counts[el.dataset.dot]?.label ?? '');
     el.title = label;
@@ -7425,9 +7449,46 @@ function renderActivityLede() {
     `${fleet.liveBackground} of ${fleet.maxBackground} background sessions in use.${room}${mac}`;
 }
 
-/** Health's Background sessions: the buttons for all of them, and the starts that wait for room. The sessions themselves are in Repos. */
+/** The background sessions that run now: what Reload plugins and Stop all act on. */
+const backgroundSessions = () => workerSessions().filter((x) => x.kind === 'background' && x.live);
+
+/**
+ * Repos' Background sessions: the sessions that run in the background as tiles, the two buttons that act on all of them
+ * beside them (Reload plugins, Stop all), and the starts that wait for room. Shown only while one runs or waits, so it is
+ * never a section of buttons alone.
+ */
 function renderFleet() {
-  fill($('fleet'), fleetControls(), startQueueList());
+  const { fleet } = ui.state;
+  const running = backgroundSessions();
+  const queue = startQueueList();
+  // What Reload plugins or Stop all answered keeps the section until the answer goes, though nothing runs any more.
+  const shown = running.length > 0 || queue !== null || ui.confirmStopAll || ui.flash.has('fleet');
+  $('fleet-panel').hidden = !shown;
+  if (!shown) {
+    fill($('fleet'));
+    return;
+  }
+  const room = fleet.free === null || fleet.free === undefined ? '' : fleet.free > 0 ? `, room for ${fleet.free} more` : ', no room for more';
+  fill(
+    $('fleet'),
+    h(
+      'header',
+      { class: 'section-head' },
+      h('div', {}, h('h3', { class: 'section-label', id: 'fleet-title' }, 'Background sessions'), h('p', { class: 'section-lede', dataset: { healthText: '' } }, `${fleet.liveBackground} of ${fleet.maxBackground} running${room}.`)),
+      fleetControls(),
+    ),
+    running.length ? h('div', { class: 'tiles even calm' }, running.map(backgroundTile)) : null,
+    queue,
+  );
+}
+
+/** A background session as a tile: its lamp and word, and which model it runs and since when. */
+function backgroundTile(x) {
+  const shown = shownActivity(x);
+  const model = x.context?.model ? familyOf(x.context.model) : null;
+  const since = x.startedAt ? `started ${ago(x.startedAt)}` : null;
+  const text = [model && model !== 'other' ? `${model.charAt(0).toUpperCase()}${model.slice(1)}` : null, since].filter(Boolean).join(', ');
+  return tile({ tone: shown === 'busy' ? 'ok' : shown === 'waiting' ? 'warn' : 'off', weight: shown === 'waiting' ? 'needs' : 'calm', lamp: shown, name: sessionName(x), word: lampWord(shown), text: text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : null, key: `fleet:${x.sessionId}` });
 }
 
 /**
@@ -7571,7 +7632,7 @@ function fleetControls() {
   if (ui.confirmStopAll) {
     return h(
       'div',
-      // The Background sessions bar (Reload plugins, Stop all, what they answer) is outside the one-sentence rule: the product owner asked for the two buttons here (test/e2e/health.spec.ts).
+      // The Background sessions bar (Reload plugins, Stop all, what they answer) is outside the one-sentence rule: the product owner asked for the two buttons beside the sessions they act on (test/e2e/health.spec.ts).
       { class: 'confirm', dataset: { healthExempt: '' } },
       h('p', {}, `Stop ${plural(fleet.liveBackground, 'background session')} and keep their conversations?`),
       h(
@@ -7833,20 +7894,39 @@ function usageLine(usage) {
 const healthLink = (anchor, label = 'What to do') => h('a', { class: 'quiet-button', href: healthDocs(anchor), target: '_blank', rel: 'noreferrer' }, label);
 
 /** The problems Health draws as tiles; the lamp's count (navCounts) counts a part of these. */
-const healthProblems = () => healthTiles(ui.state, { tilde, setup: setupItems(), untrusted: untrustedOwn() });
+const healthProblems = () => healthTiles(ui.state, { setup: setupItems(), untrusted: untrustedOwn() });
 
+/** The top of Health: only what the person can act on, each a tile that calls (or fails) with its one button. */
 function renderHealth(tiles) {
   fill(
     $('health-problems'),
-    tiles.map((t) =>
-      h(
-        'article',
-        { class: 'tile', dataset: { tone: t.tone } },
-        lamp(t.tone, 'small'),
-        h('div', {}, h('strong', {}, t.title, markWord(t.tone, t.word)), h('p', { dataset: { healthText: '' }, title: t.tip ?? null }, t.text), tileDetails(t), t.action ? tileAction(t) : t.docs ? healthLink(t.docs) : null),
-      ),
-    ),
+    tiles.map((t) => {
+      const state = tileLamp(t);
+      const lit = state !== 'off';
+      // A tile that only informs is calm and unlit: rose only where the person must act (tileLamp, healthCount).
+      return tile({ tone: lit ? t.tone : 'off', weight: lit ? 'needs' : 'calm', lamp: state, name: t.title, word: tileWord(t) ?? lampWord(state), text: t.text, tip: t.tip ?? null, details: tileDetails(t), foot: t.action ? tileAction(t) : t.fix ? tileFix(t) : t.docs ? healthLink(t.docs) : null });
+    }),
   );
+}
+
+/** The plan's item a tile's button makes (setup.plan), as the redraw key needs it: its id, its state and whether it can be made now. */
+function fixPlan(id) {
+  const item = setupPlan().find((i) => i.id === id);
+  return item ? [item.id, item.detail, item.canApply, itemState(item)] : null;
+}
+
+/**
+ * The button that fixes a tile where one Bulbboard power does it (the setup guide's item, Bulbboard powers): named by
+ * what it does, it makes the change at once, as the power's switch does, and the tile goes once it is made. Where the
+ * plan is not read yet or the change cannot be made here, the tile keeps its link to what to do.
+ */
+function tileFix(t) {
+  const item = setupPlan().find((i) => i.id === t.fix.id);
+  const state = item ? itemState(item) : null;
+  if (!item || !item.canApply || state === 'unavailable' || state === 'done') return t.docs ? healthLink(t.docs) : null;
+  const key = `health:fix:${item.id}`;
+  const label = setupFix(item, ui.state.setup, state) ?? t.fix.label;
+  return [button(label, () => act('setup.apply', { id: item.id, detail: item.detail }, key).then(() => loadPlan()), { key, pending: ui.pending.has(key) }), failLine(key)];
 }
 
 /** What a tile has to show besides its sentence (what changed in Claude Code's configuration), folded, as it is. */
@@ -7867,29 +7947,59 @@ function renderMcp() {
   const source = state.sources.mcp;
   const el = $('mcp');
   if (state.mcp === null) {
-    fill(el, h('p', { class: source.error ? '' : 'quiet', dataset: { tone: source.error ? 'bad' : null, healthText: '' }, title: source.error ?? null }, source.error ? 'Could not read the servers.' : 'Checking every server.'));
+    fill(el, h('p', { class: 'section-lede', dataset: { tone: source.error ? 'bad' : null, healthText: '' }, title: source.error ?? null }, source.error ? 'Could not read the servers.' : 'Checking every server.'));
     return;
   }
   if (state.mcp.length === 0) {
-    fill(el, h('p', { class: 'quiet' }, 'No MCP servers are configured.'));
+    fill(el, h('p', { class: 'section-lede' }, 'No MCP servers are configured.'));
     return;
   }
-  const servers = [...state.mcp].sort((a, b) => MCP_ORDER[a.health] - MCP_ORDER[b.health] || a.name.localeCompare(b.name));
-  const attention = servers.filter((s) => s.health !== 'connected').length;
+  const groups = mcpGroups(state.mcp);
+  const lede = h('p', { class: 'section-lede', dataset: { healthText: '' } }, groups.lede);
+  if (!groups.grouped) {
+    // A short list: plain tiles, the one that failed first in a grid of its own, every connected server's lamp in sight.
+    const { lead, tiles } = groups.notConnected;
+    fill(
+      el,
+      lede,
+      lead.length ? h('div', { class: 'tiles even lead', role: 'group', 'aria-label': 'MCP servers that failed' }, lead.map(mcpTile)) : null,
+      h('div', { class: 'tiles even calm', role: 'group', 'aria-label': 'MCP servers' }, [...tiles, ...groups.connected.tiles].map(mcpTile)),
+    );
+    return;
+  }
   fill(
     el,
-    h('p', { class: 'panel-lede', dataset: { healthText: '' } }, attention === 0 ? `All ${servers.length} connected.` : `${attention} of ${servers.length} need attention.`),
+    lede,
+    groups.notConnected.count ? healthGroup('not-connected', 'Not connected', groups.notConnected) : null,
+    groups.connected.count ? healthGroup('connected', 'Connected', groups.connected) : null,
+  );
+}
+
+/** A server as a tile: the one that failed stands forward (needs), the rest are calm. */
+const mcpTile = (s) => tile({ tone: s.tone, weight: s.tone === 'bad' ? 'needs' : 'calm', lamp: s.lamp, name: s.name, word: s.word, text: s.text, key: `mcp:${s.name}` });
+
+/**
+ * A collapsible group of a Health section (docs/design-system.md, collapsible group head): a heading holding the button
+ * (its title and count, a chevron), the summary under it outside the button, so a closed group still says what it holds,
+ * then its tiles; a tile that leads the group (one that failed) in a grid of its own, in the same columns.
+ */
+function healthGroup(id, title, group) {
+  const open = groupOpen(ui.healthGroups[id], group.needsYou ?? false);
+  const body = `health-group-${id}`;
+  return h(
+    'section',
+    { class: 'tile-group', 'aria-labelledby': `${body}-head`, dataset: { group: id } },
     h(
-      'ul',
-      { class: 'mcp-list', 'aria-labelledby': 'mcp-title' },
-      servers.map((s) =>
-        h(
-          'li',
-          { dataset: { health: s.health } },
-          lamp(healthLamp(MCP_LAMP[s.health]), 'small'),
-          h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, s.name.replace(/^claude\.ai /, '')), h('span', { dataset: { healthText: '' } }, mcpText(s)))),
-        ),
-      ),
+      'h4',
+      { class: 'group-head', id: `${body}-head` },
+      h('button', { type: 'button', class: 'group-button', 'aria-expanded': String(open), 'aria-controls': body, dataset: { key: `group:${id}` }, onclick: () => toggleHealthGroup(id, !open) }, title, ' ', h('span', { class: 'group-count' }, String(group.count))),
+    ),
+    group.summary ? h('p', { class: 'group-summary', dataset: { healthText: '' } }, lamp(group.lamp, 'small'), h('span', {}, group.summary)) : null,
+    h(
+      'div',
+      { class: 'group-body', id: body, hidden: !open },
+      group.lead?.length ? h('div', { class: 'tiles even lead' }, group.lead.map(mcpTile)) : null,
+      group.tiles.length ? h('div', { class: 'tiles even calm' }, group.tiles.map(mcpTile)) : null,
     ),
   );
 }
@@ -7904,29 +8014,24 @@ function renderClaude() {
     return;
   }
   const needs = claudeNeeds(report);
+  const product = agentProduct(report.agent);
+  // One tile a person understands, with Check again; what changed is at the top of Health, once, each with what to do.
   fill(
     $('claude'),
     h(
-      'ul',
-      { class: 'mcp-list', 'aria-labelledby': 'claude-title' },
-      // First one line a person understands, then only what needs them, each with what to do.
-      h(
-        'li',
-        { dataset: { health: needs.length ? 'failed' : 'connected' } },
-        lamp(healthLamp(needs.length ? 'bad' : 'ok'), 'small'),
-        h('div', {}, h('div', { class: 'mcp-line' }, h('strong', { dataset: { healthText: '' } }, claudeLine(report, agentProduct(report.agent))))),
-      ),
-      needs.map((n) =>
-        h(
-          'li',
-          { dataset: { health: 'failed' } },
-          lamp(healthLamp('bad'), 'small'),
-          h('div', {}, h('div', { class: 'mcp-line' }, h('strong', {}, n.surface), h('span', { dataset: { healthText: '' } }, n.text), healthLink(n.docs))),
-        ),
-      ),
+      'div',
+      { class: 'tiles even calm' },
+      tile({
+        tone: needs.length ? 'bad' : 'ok',
+        weight: needs.length ? 'needs' : 'calm',
+        lamp: healthLamp(needs.length ? 'bad' : 'ok'),
+        name: product,
+        word: needs.length ? lampWord('bad') : null,
+        text: claudeLine(report, product),
+        key: 'claude-tile',
+        foot: [button(pending ? 'Checking…' : 'Check again', () => act('checkup.run', {}, key), { key: 'checkup-run', pending }), quietLine(key)],
+      }),
     ),
-    button(pending ? 'Checking…' : 'Check again', () => act('checkup.run', {}, key), { key: 'checkup-run', pending }),
-    quietLine(key),
     // Every check Bulbboard ran, for whoever wants it: the checks that could not be told say "not checked", not "?".
     h(
       'details',
