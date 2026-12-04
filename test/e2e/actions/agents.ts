@@ -3,7 +3,7 @@
 // a skill Bulbboard ships, and the names from history that no file defines, folded, with Hide and Show. Actions first,
 // then this page's assertions.
 import { type App, expect } from '../fixtures.ts';
-import { openPage } from '../global.ts';
+import { assertEmptyView, openPage } from '../global.ts';
 
 export const agentsActions = (app: App) => {
   const page = app.page;
@@ -26,7 +26,7 @@ export const agentsActions = (app: App) => {
     /** Opens the page at `at` (Agents unless told) and, for Agents, waits for the tiles. */
     async open(at = 'agents', query: Record<string, string> = {}) {
       await openPage(app, at, query);
-      if (at === 'agents') await expect(view.locator('.agent-grid, .matrix-empty').first()).toBeVisible();
+      if (at === 'agents') await expect(view.locator('.agent-grid, .matrix-empty, .empty-view').first()).toBeVisible();
     },
     /** Opens Agents from its link in the rail. */
     openFromRail: () => page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Agents', exact: true }).click(),
@@ -144,6 +144,17 @@ export const agentsActions = (app: App) => {
     assertOrigins: (choices: string[]) => expect.poll(() => view.getByRole('group', { name: 'Show by origin' }).getByRole('button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-pressed')} ${b.textContent}`))).toEqual(choices),
     assertNote: (says: RegExp | '') => (says === '' ? expect(view.locator('.matrix-note')).toHaveText('') : expect(view.locator('.matrix-note')).toHaveText(says)),
     assertEmpty: (says: RegExp) => expect(view.locator('.matrix-empty')).toHaveText(says),
+    /**
+     * The tab shown has no agent or skill at all: its empty view (`agents` or `skills`), and nothing to count or filter:
+     * no All / Used in 30 days, no search, no origins; the tabs stay.
+     */
+    async assertBare(tab: 'agents' | 'skills') {
+      await assertEmptyView(view.locator('#agents-panel'), tab);
+      await expect(view.locator('.matrix-scope')).toBeHidden();
+      await expect(view.getByRole('searchbox')).toBeHidden();
+      await expect(view.getByRole('group', { name: 'Show by origin' })).toBeHidden();
+      await expect(view.getByRole('tab')).toHaveText(['Agents', 'Skills']);
+    },
     assertStatus: (says: RegExp) => expect(view.getByRole('status').first()).toHaveText(says),
     assertAsOf: (says: string | RegExp) => expect(view.locator('.matrix-asof')).toHaveText(says),
     /** The names from history: shown, and hidden. */

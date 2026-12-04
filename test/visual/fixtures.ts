@@ -376,6 +376,8 @@ export function empty(): Fixture {
       terminals: [],
       // The server sends every day of its window, with nothing in them (TokenTotals, src/tokens.ts).
       tokens: inputs.tokens!.map((d) => ({ ...d, input: 0, output: 0, cacheRead: 0, replies: 0, byModel: {} })),
+      // Nothing counted, so no repo has a token either.
+      tokensByRepo: { repos: [], outside: { orchestrator: 0, reviews: 0, finished: 0 } },
       guardrails: { ...inputs.guardrails, items: [] },
       tasks: [],
       ideas: [],

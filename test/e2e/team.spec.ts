@@ -8,7 +8,7 @@ import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
 import { assertRailOrder, assertSetting, assertShowsView, openPage, openSettings } from './global.ts';
 
 test.describe('the Team page', () => {
-  test('is in the rail after Health, with no count and no dot, opens at #/team, says what Team is in one line with one link to bulbboard.com in a new tab, and keeps its blurred preview away from assistive technology, the keyboard and the mouse, with made-up names only', async ({ app }) => {
+  test('is in the rail after Health, with no count and no dot, opens at #/team, is its empty view, a drawing kept from assistive technology and the keyboard, with one line and one link to bulbboard.com in a new tab', async ({ app }) => {
     // Three tests' journeys in one (merged within this spec): three tests' time.
     test.setTimeout(test.info().timeout * 3);
     const team = teamActions(app);
@@ -18,7 +18,6 @@ test.describe('the Team page', () => {
     await team.openFromRail();
     await assertShowsView(app, 'team');
     await team.assertOffer();
-    await team.assertPreviewIsDecoration();
   });
 });
 

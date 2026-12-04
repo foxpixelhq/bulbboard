@@ -5,7 +5,7 @@
 import { reposActions } from './actions/repos.ts';
 import { tasksActions } from './actions/tasks.ts';
 import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
-import { answerLineQuestion, answeredWith, assertLineMenu, assertLinePrimary, assertLineQuestion, assertLineWord, openLineMenu, openPage, pressLineButton, sentActions } from './global.ts';
+import { answerLineQuestion, answeredWith, assertEmptyView, assertLineMenu, assertLinePrimary, assertLineQuestion, assertLineWord, openLineMenu, openPage, pressLineButton, sentActions } from './global.ts';
 import { inboxActions } from './actions/inbox.ts';
 import { fakeProcessTable, liveSessions, removed, resumed, stateOf, stopped, storeOf } from './server.ts';
 import { HOUR, STOREFRONT, machine, session, storefrontSessions, storefrontWorkers, withWork } from './states.ts';
@@ -15,6 +15,25 @@ import type { SessionView } from '../../src/state.ts';
 const PAYMENTS = '/Users/ada/work/payments-api';
 
 test.describe('Repos', () => {
+  test('with no repo found is its empty view, the board of lamps empty, with nothing to filter and no board row in any view; Add repo folders… opens Settings at Repo folders', async ({ app }) => {
+    const state = machine([]);
+    state.repos = [];
+    app.demo.useState(state);
+    await openPage(app, 'repos');
+    await assertEmptyView(app.page.getByRole('list', { name: 'Repos', exact: true }), 'repos');
+    await expect(app.page.getByRole('searchbox', { name: 'Filter repos' })).toBeHidden();
+    await expect(app.page.getByLabel('Live sessions only')).toBeHidden();
+    await expect(app.page.locator('#overview'), 'no board of lamps, in Repos').toBeHidden();
+    await openPage(app, 'tasks');
+    await expect(app.page.locator('#overview'), 'nor a row of it in another view').toBeHidden();
+    await openPage(app, 'repos');
+    await app.page.getByRole('button', { name: 'Add repo folders…', exact: true }).click();
+    const folders = app.page.locator('#settings-dialog [data-section="repos"]');
+    await expect(app.page.locator('#settings-dialog')).toBeVisible();
+    await expect(folders.locator(':scope > .disclosure-head > .disclosure-button')).toHaveAttribute('aria-expanded', 'true');
+    await expect(folders.getByLabel('Repo folders', { exact: true })).toBeVisible();
+  });
+
   test('says what the workers run in the repo row, the Now strip and the tasks, and takes it back when nothing runs', async ({ app }) => {
     const repos = reposActions(app);
     const tasks = tasksActions(app);
@@ -28,8 +47,6 @@ test.describe('Repos', () => {
     await tasks.fromRail();
     await repos.assertTileWork('[data-task="t6"]', ['agents 2 · 1 shell']);
     await repos.assertTileWork('[data-task="t7"]', []); // a worker that runs none: no line
-    await repos.assertTileWork('[data-unplanned]:has-text("storefront-review")', ['agents 1']);
-    await repos.assertTileWork('[data-unplanned]:has-text("data-pipeline-")', []); // one that runs none: no line
 
     await repos.toRepos();
     await app.demo.tweakState((state) => {

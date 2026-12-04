@@ -99,8 +99,8 @@ may be started already). **Move to** in the details offers every zone but the on
 # The repo filter of both boards
 
 Tasks and the Roadmap each have one repo filter (`fillRepoFilter` in `public/board.js`), above the board: **All**, a chip
-per repo that has a tile on that board, and **No repo** where some tile is in no repo (Tasks counts an unplanned session
-outside the repos too). The chip shown is pressed, and the filter says it is on in words ("Only storefront"), so a board
+per repo that has a tile on that board, and **No repo** where some tile is in no repo. With no tile at all the filter is
+not there, and the board is its [empty view](design-system.md#empty-view). The chip shown is pressed, and the filter says it is on in words ("Only storefront"), so a board
 that shows part of what there is never looks complete. The counts under the heading and **Show all** count the tiles shown. The choice is
 kept per board in this browser (`bulbboard-task-repo`, `bulbboard-idea-repo`) and holds over a reload; when the repo
 chosen has no tile left, the board shows everything again.

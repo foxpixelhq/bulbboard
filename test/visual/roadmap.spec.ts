@@ -2,7 +2,7 @@
 // the desktop width and as one column on a phone, in both themes, each held to the layout rules and axe with a
 // screenshot, its tiles counted against the fixture (a planned idea is in the Plan, not in a column). Then
 // the one idea of the "one" state and the 120 of "stress" (titles at their longest, words that do not break) at
-// every width in both themes, New idea open and the empty Roadmap, held to the rules and axe. Its own spec, so its screenshots can be
+// every width in both themes and New idea open, held to the rules and axe (the empty Roadmap is the empty state of states.spec.ts). Its own spec, so its screenshots can be
 // updated on their own:
 //   npx playwright test test/visual/roadmap.spec.ts --update-snapshots --grep "typical Roadmap"
 import { expect, test } from '@playwright/test';
@@ -81,16 +81,6 @@ for (const width of ['desktop', 'phone'] as const satisfies Width[]) {
     await checkRules(page, { state: 'typical', view: 'roadmap with the New idea form', width });
   });
 }
-
-test('the empty Roadmap says what it holds, held to the rules and axe at phone and desktop width', async ({ page }) => {
-  for (const width of ['phone', 'desktop'] as const) {
-    await page.setViewportSize(WIDTHS[width]);
-    await openPage(page, { fixture: fixture('empty'), view: 'roadmap' });
-    await expect(page.locator('#idea-board')).toContainText('Bugs, tech debt, missing tests and what a session notices are not ideas');
-    await expect(page.locator('#idea-board ul')).toHaveCount(0);
-    await checkRules(page, { state: 'empty', view: 'roadmap', width });
-  }
-});
 
 for (const state of ['one', 'stress'] as const) {
   for (const width of Object.keys(WIDTHS) as Width[]) {

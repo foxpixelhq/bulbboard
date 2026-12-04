@@ -310,7 +310,7 @@ function act(state, name, body) {
 }
 
 /**
- * New task and Add to plan, kept on the page until it reloads, as the server's tasks.new would keep them.
+ * New task, kept on the page until it reloads, as the server's tasks.new would keep it.
  * @param {DemoState} state
  * @param {Record<string, any>} body
  */
@@ -318,8 +318,6 @@ function newTask(state, body) {
   const title = String(body.title ?? '').replace(/\s+/g, ' ').trim();
   if (!title) return { ok: false, message: 'Give the task a title.' };
   const items = state.tasks.items;
-  const unplanned = body.sessionId ? (state.tasks.unplanned ?? []).find((u) => u.sessionId === body.sessionId) : null;
-  if (body.sessionId && !unplanned) return { ok: false, message: 'That session is not running any more.' };
   const repo = state.repos.find((r) => r.path === body.repo);
   const now = Date.now();
   const id = `t${Math.max(0, ...items.map((t) => Number(t.id.slice(1)))) + 1}`;
@@ -327,29 +325,28 @@ function newTask(state, body) {
     id,
     title,
     note: String(body.note ?? '').replace(/\s+/g, ' ').trim(),
-    state: unplanned ? 'in-progress' : 'next',
+    state: 'next',
     order: 0,
     worker: null,
-    sessionId: unplanned?.sessionId ?? null,
-    repo: repo ? { name: repo.name, path: repo.path } : (unplanned?.repo ?? null),
+    sessionId: null,
+    repo: repo ? { name: repo.name, path: repo.path } : null,
     model: null,
     effort: null,
     branch: null,
     release: null,
     addedAt: now,
-    startedAt: unplanned ? now : null,
+    startedAt: null,
     finishedAt: null,
     addedBy: { kind: 'page' },
     changes: [],
-    session: unplanned?.lamp ?? null,
-    steps: unplanned?.steps ?? null,
+    session: null,
+    steps: null,
   });
   const firstNext = items.findIndex((t) => t.state === 'next');
-  const at = unplanned || body.next === true ? (firstNext === -1 ? items.length : firstNext) : items.length;
+  const at = body.next === true ? (firstNext === -1 ? items.length : firstNext) : items.length;
   items.splice(at, 0, task);
   items.forEach((t, i) => (t.order = i + 1));
-  if (unplanned) state.tasks.unplanned = state.tasks.unplanned.filter((u) => u !== unplanned);
-  return { ok: true, message: `Added ${id}: ${title}${unplanned ? `, in progress with ${unplanned.name}` : ''}. The demo keeps it until you reload.` };
+  return { ok: true, message: `Added ${id}: ${title}. The demo keeps it until you reload.` };
 }
 
 /**

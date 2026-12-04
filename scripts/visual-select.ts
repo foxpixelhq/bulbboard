@@ -62,11 +62,11 @@ export const SPEC_FILES: Record<string, string[]> = {
   'repos-columns.spec.ts': [],
   'roadmap.spec.ts': ['public/board.js', 'public/idea-moves.js', 'public/task-moves.js'],
   'rules.spec.ts': [],
-  'states.spec.ts': [],
+  'states.spec.ts': ['public/empty.js'],
   'status.spec.ts': ['public/capitals.js', 'public/exchange.js', 'public/loading.html', 'public/loading.js', 'public/map.js', 'public/status.js', 'public/world.js'],
   'task-edit.spec.ts': ['public/board.js', 'public/idea-moves.js', 'public/task-moves.js'],
   'task-proposals.spec.ts': ['public/needs.js'],
-  'team.spec.ts': ['public/team.js'],
+  'team.spec.ts': ['public/empty.js', 'public/team.js'],
   'tour.spec.ts': ['public/tour.js'],
   'trust.spec.ts': ['public/health.js'],
   'update-dialog.spec.ts': ['public/build-order.js', 'public/settings.js', 'public/updates.js', 'public/version.js'],
@@ -141,6 +141,7 @@ export const CSS_AREAS: Array<[title: RegExp, area: Area]> = [
   [/^the ⌘K palette/, ['palette.spec.ts']],
   [/^Modules/, ['modules.spec.ts']],
   [/^Decisions:/, ['decisions.spec.ts']],
+  [/^Empty view/, ['states.spec.ts', 'team.spec.ts']],
 ];
 
 /** The sections of a stylesheet: the line (1-based) of each "/* ---- title ---- *\/" header, and its title. */

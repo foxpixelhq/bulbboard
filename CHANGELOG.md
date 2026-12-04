@@ -12,6 +12,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - The design-principal review seat reads the product's design system first (`docs/design-system.md` by default) and
   holds the work to it: a departure from it is a finding, a new pattern belongs in it in the same change, and a
   product without one gets one proposed first. Bulbboard's own is in [docs/design-system.md](docs/design-system.md).
+- Tasks shows only tasks and starts empty: a session no task has is no longer an Unplanned card, a count or a
+  repo chip (Start still offers it), and Add to plan is gone.
+- Every empty view (Tasks, Inbox, Agent notes, Roadmap, Decisions, Activity, Repos, Agents, Team) shows a small
+  drawing and one line instead of texts such as "Nothing planned.", without a lede of zeros, empty filters or empty
+  charts. Repos with no repo has Add repo folders…, and Team shows its drawing instead of the blurred preview.
 
 ## [1.0.7] - 2026-12-04
 

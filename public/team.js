@@ -1,61 +1,20 @@
 // @ts-check
 // The Team slot: the one place the open Bulbboard shows anything about Bulbboard Team (docs/modules.md).
 // Paid team features live in a closed module that fills this slot (a module whose id is `team` adds a section
-// `team`, which replaces this one while it is installed). With no module, the section is a blurred preview of
-// a team board drawn from made-up names, and one line and one link to bulbboard.com. The setting "Hide Team
-// offers" takes the section and its rail entry away; nothing else on the page changes, and nothing in this
-// file checks a licence or locks anything.
+// `team`, which replaces this one while it is installed). With no module, the section is the Team empty view: its
+// drawing (trunks between your exchange and your team's, public/empty.js), one line and one link to bulbboard.com.
+// The setting "Hide Team offers" takes the section and its rail entry away; nothing else on the page changes, and
+// nothing in this file checks a licence or locks anything.
 
-import { fill, h, lamp, lampWord } from './dom.js';
+import { fill, h } from './dom.js';
+import { emptyView } from './empty.js';
 
 export const TEAM_ID = 'team';
 export const TEAM_URL = 'https://bulbboard.com';
 
-/**
- * Made-up people and work, for the preview only: no real names.
- * @type {Array<{ name: string, sessions: Array<[string, import('./dom.js').LampState]>, tasks: string[] }>}
- */
-const DEMO = [
-  { name: 'Ada', sessions: [['Release notes', 'busy'], ['Billing export', 'waiting']], tasks: ['Review the export schema', 'Update the changelog'] },
-  { name: 'Marek', sessions: [['Search index', 'busy']], tasks: ['Fix the pagination bug', 'Add a test for empty results', 'Write the migration'] },
-  { name: 'Noor', sessions: [['Onboarding flow', 'idle'], ['Email templates', 'busy']], tasks: ['Check the new copy'] },
-  { name: 'Tomas', sessions: [['API limits', 'waiting']], tasks: ['Decide on the rate limit', 'Document the headers'] },
-];
-
-/** The blurred board: decoration only, so it is hidden from assistive technology and cannot be focused or clicked. */
-function preview() {
-  return h(
-    'div',
-    { class: 'team-preview', 'aria-hidden': 'true', inert: true },
-    DEMO.map((p) =>
-      h(
-        'div',
-        { class: 'team-person' },
-        h('div', { class: 'team-name' }, p.name),
-        p.sessions.map(([title, state]) => h('div', { class: 'team-session', dataset: { state } }, lamp(state, 'small'), h('span', {}, title), h('span', { class: 'mark-word' }, lampWord(state)))),
-        p.tasks.map((t) => h('div', { class: 'team-task' }, t)),
-      ),
-    ),
-  );
-}
-
-/** What the placeholder draws: the preview, and over it the line and the link. */
+/** What the placeholder draws: the Team empty view, with the link under its line. */
 function placeholder() {
-  return h(
-    'div',
-    { class: 'team-placeholder' },
-    preview(),
-    h(
-      'div',
-      { class: 'team-offer' },
-      h(
-        'div',
-        { class: 'team-card' },
-        h('p', { class: 'team-line' }, 'Bulbboard Team puts everyone’s sessions and tasks on one board.'),
-        h('a', { class: 'team-link', href: TEAM_URL, target: '_blank', rel: 'noopener' }, 'Learn more at bulbboard.com'),
-      ),
-    ),
-  );
+  return emptyView(TEAM_ID, { action: h('a', { class: 'team-link', href: TEAM_URL, target: '_blank', rel: 'noopener' }, 'Learn more at bulbboard.com') });
 }
 
 /** The placeholder section, for sections.register. It draws once and leaves what is there alone while it stays. */

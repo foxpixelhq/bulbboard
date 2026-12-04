@@ -89,18 +89,18 @@ export async function checkRules(page: Page, where: { state: string; view: strin
 
 /**
  * The task board in the Tasks section, against the fixture: a row in each list for every task (an empty
- * list has one row that says so; Done shows the newest five), and in In progress one for each Unplanned
- * session too, a lamp for each running task and each Unplanned session, a grip for each task in To do, and
- * no lists at all when the board is empty. Today is the page's frozen day, in UTC.
+ * list has one row that says so; Done shows the newest five), a lamp for each running task and none for a
+ * session no task has (it is not on the board), a grip for each task in To do, and no lists at all when
+ * the board is empty. Today is the page's frozen day, in UTC.
  */
 async function checkTasks(page: Page, state: DashboardState): Promise<void> {
   const soft = (what: string, actual: number, expected: number) => expect.soft(actual, `${what}: ${expected} in the fixture`).toBe(expected);
   const section = page.getByRole('region', { name: 'Tasks', exact: true });
   const board = section.locator('#task-board');
   const tasks = state.tasks.items;
-  const unplanned = state.tasks.unplanned;
-  if (tasks.length === 0 && unplanned.length === 0) {
+  if (tasks.length === 0) {
     soft('lists on an empty task board', await board.getByRole('list', { includeHidden: true }).count(), 0);
+    expect.soft(await section.locator('.task-counts').isVisible(), 'the counts under an empty board’s heading').toBe(false);
     return;
   }
   const midnight = NOW - (NOW % (24 * 60 * 60_000));
@@ -109,13 +109,13 @@ async function checkTasks(page: Page, state: DashboardState): Promise<void> {
   const next = tasks.filter((t) => t.state === 'next');
   const today = finished.filter((t) => (t.finishedAt ?? 0) >= midnight);
   const rows = (name: string) => board.getByRole('list', { name, exact: true, includeHidden: true }).locator(':scope > li').count();
-  soft('rows in In progress', await rows('In progress'), Math.max(running.length + unplanned.length, 1));
+  soft('rows in In progress', await rows('In progress'), Math.max(running.length, 1));
   soft('rows in To do', await rows('To do'), Math.max(next.length, 1));
   // The newest five finished, the rest behind Show all.
   soft('rows in Done', await rows('Done'), Math.max(Math.min(finished.length, 5), 1));
-  soft('state lamps in In progress', await board.getByRole('list', { name: 'In progress', exact: true }).locator('.lamp').count(), running.length + unplanned.length);
+  soft('state lamps in In progress', await board.getByRole('list', { name: 'In progress', exact: true }).locator('.lamp').count(), running.length);
   soft('grips in To do', await board.getByRole('list', { name: 'To do', exact: true }).getByRole('button', { name: /^Move t\d+ / }).count(), next.length);
-  const counts = [`${running.length} in progress`, unplanned.length ? `${unplanned.length} unplanned` : null, `${next.length} to do`, `${today.filter((t) => t.state === 'done').length} done today`].filter(Boolean).join(' · ');
+  const counts = [`${running.length} in progress`, `${next.length} to do`, `${today.filter((t) => t.state === 'done').length} done today`].join(' · ');
   expect.soft(await section.locator('.task-counts').textContent(), 'the counts under the section’s heading').toBe(counts);
 }
 
@@ -207,7 +207,10 @@ export async function checkCounts(page: Page, state: DashboardState, view: View,
     soft('tables in Activity', await page.locator('#view-activity table').count(), 0);
     const byRepo = state.tokensByRepo;
     soft('bars in Tokens per repo', await page.getByRole('list', { name: 'New tokens per repo' }).locator(':scope > li').count(), byRepo ? byRepo.repos.length + Object.values(byRepo.outside).filter((n) => n > 0).length : 0);
-    soft('days in Tokens per day', await page.getByRole('group', { name: 'New tokens per day' }).getByRole('button').count(), state.tokens?.length ?? 0);
+    // No token counted yet: one empty panel, no chart of empty days and no Tokens per repo.
+    const counted = (state.tokens ?? []).some((d) => d.input + d.output > 0);
+    soft('days in Tokens per day', await page.getByRole('group', { name: 'New tokens per day' }).getByRole('button').count(), counted ? (state.tokens?.length ?? 0) : 0);
+    soft('Tokens per repo shown', await page.getByRole('heading', { name: 'Tokens per repo' }).count(), counted ? 1 : 0);
   }
 
   if (view === 'health') {
@@ -231,6 +234,59 @@ export async function checkCounts(page: Page, state: DashboardState, view: View,
   if (view === 'terminal' || (view === 'board' && (page.viewportSize()?.width ?? 0) > 760)) {
     soft('terminal tabs', await page.getByRole('tablist', { name: 'Open terminals' }).getByRole('tab').count(), state.terminals.length);
   }
+
+  await checkEmptyView(page, state, view, agents);
+}
+
+/**
+ * The empty view each view shows while it has nothing in it yet (public/empty.js, docs/design-system.md), against
+ * the fixture: `null` where the view never has one, else whether the fixture leaves it empty.
+ */
+function emptyViewOf(state: DashboardState, view: View, agents?: AgentMatrixResult): { name: string; empty: boolean } | null {
+  const f = state.findings;
+  switch (view) {
+    case 'board':
+      return { name: 'repos', empty: state.repos.length === 0 };
+    case 'tasks':
+      return { name: 'tasks', empty: state.tasks.items.length === 0 };
+    case 'roadmap':
+      return { name: 'roadmap', empty: (state.ideas?.items ?? []).length === 0 };
+    case 'decisions':
+      return { name: 'decisions', empty: state.decisions.items.length === 0 };
+    case 'inbox':
+      return { name: 'inbox', empty: state.needsYou.length === 0 && !state.decisions.items.some((d) => d.retiredAt === null && !d.confirmedAt) };
+    case 'notes':
+      return { name: 'notes', empty: (f?.items ?? []).length === 0 && (f?.kept ?? []).length === 0 && (f?.closed ?? 0) === 0 && state.guardrails.items.length === 0 && (state.reviews?.items ?? []).length === 0 };
+    case 'activity':
+      return { name: 'activity', empty: !(state.tokens ?? []).some((d) => d.input + d.output > 0) };
+    case 'agents':
+      return agents ? { name: 'agents', empty: agents.agents.rows.length === 0 } : null;
+    case 'team':
+      return { name: 'team', empty: true };
+    default:
+      return null;
+  }
+}
+
+/**
+ * An empty view where the fixture leaves the view empty and none where it does not: its drawing (an SVG and the
+ * lit lamp over it, hidden from assistive technology, the art's left edge 19 px into the gutter) and its one line.
+ */
+async function checkEmptyView(page: Page, state: DashboardState, view: View, agents?: AgentMatrixResult): Promise<void> {
+  const expected = emptyViewOf(state, view, agents);
+  if (!expected) return;
+  const region = page.getByRole(VIEW_REGION[view].role, { name: VIEW_REGION[view].name, exact: true });
+  const empty = region.locator(`.empty-view[data-empty="${expected.name}"]`);
+  expect.soft(await empty.count(), `${view}: the empty view, ${expected.empty ? 'the fixture leaves it empty' : 'the fixture fills it'}`).toBe(expected.empty ? 1 : 0);
+  if (!expected.empty) return;
+  const art = empty.locator('.empty-art');
+  expect.soft(await art.getAttribute('aria-hidden'), `${view}: the drawing is hidden from assistive technology`).toBe('true');
+  expect.soft(await art.locator('svg').count(), `${view}: the drawing`).toBe(1);
+  expect.soft(await art.locator('.lamp[data-state="busy"]').count(), `${view}: the one lit lamp`).toBe(1);
+  expect.soft((await empty.locator('.empty-line').textContent())?.trim() ?? '', `${view}: the line under the drawing`).not.toBe('');
+  // The lamp's ring, the drawing's ink, starts where the line does: the canvas stands 19 px into the gutter.
+  const [artBox, lineBox] = await Promise.all([art.boundingBox(), empty.locator('.empty-line').boundingBox()]);
+  if (artBox && lineBox) expect.soft(Math.round(lineBox.x - artBox.x), `${view}: the drawing's ink lines up with its line`).toBe(19);
 }
 
 /**

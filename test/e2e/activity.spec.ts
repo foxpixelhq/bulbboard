@@ -3,7 +3,7 @@
 // (states.ts). The queue of starts and the buttons for all sessions are in Health, and are run on a real server in
 // health.spec.ts.
 import { activityActions } from './actions/activity.ts';
-import { openPage } from './global.ts';
+import { assertEmptyView, assertNoEmptyView, openPage } from './global.ts';
 import { demoTest as test, expect } from './fixtures.ts';
 import { HOUR, MIN, machine, onlyTheOrchestrator, session, storefrontSessions } from './states.ts';
 
@@ -94,6 +94,15 @@ test.describe('Activity', () => {
     await activity.assertWeeklyOnly();
     await activity.assertPausedLine(true);
 
+    // No token counted yet (every day of the window with nothing in it): one empty panel, Tokens per day's empty view,
+    // and no Tokens per repo until the first token.
+    const none = onlyTheOrchestrator();
+    none.tokens = none.tokens!.map((d) => ({ ...d, input: 0, output: 0, cacheRead: 0, replies: 0, byModel: {} }));
+    app.demo.useState(none);
+    await activity.reopen();
+    await assertEmptyView(app.page.locator('#tokens'), 'activity');
+    await expect(app.page.locator('#view-activity').getByRole('heading', { name: /Plan usage|Tokens per day|Tokens per repo/ })).toHaveText(['Plan usage', 'Tokens per day']);
+
     // The tokens per day chart beside it: Fable as its own family, every bar labelled, nothing written under it, the day's numbers in a tooltip.
     const state = onlyTheOrchestrator();
     const last = state.tokens!.at(-1)!;
@@ -111,6 +120,7 @@ test.describe('Activity', () => {
     };
     app.demo.useState(state);
     await activity.reopen();
+    await assertNoEmptyView(app.page.locator('#view-activity'));
     await activity.assertTokensChart(state.tokens!.length);
     await activity.assertTokensTooltip();
     await activity.assertTokensByRepo({ rows: [[first!.name, '1.2M'], [second!.name, '450k'], ['Orchestrator', '120k'], ['Reviews', '18k'], ['Finished sessions', '12k']], widths: [100, 37.5, 10, 1.5, 1], days: state.tokens!.length });

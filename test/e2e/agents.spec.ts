@@ -253,11 +253,14 @@ demoTest.describe('the Agents section on the demo', () => {
     expect(await app.page.evaluate(() => (window as any).pwned), 'nothing ran').toBeUndefined();
   });
 
-  demoTest('says why there is nothing, and keeps what it has when a Refresh fails', async ({ app }) => {
+  demoTest('is its empty view with nothing yet in either tab, and keeps what it has when a Refresh fails', async ({ app }) => {
     const agents = agentsActions(app);
     app.demo.useState(withMatrix({ agents: { kind: 'agents', columns: COLUMNS, rows: [] }, skills: { kind: 'skills', columns: COLUMNS, rows: [] }, hidden: { agents: [], skills: [] } }));
     await agents.open();
-    await agents.assertEmpty(/^No agents are defined/);
+    await agents.assertBare('agents');
+    await agents.selectTab('Skills');
+    await agents.assertBare('skills');
+    await agents.selectTab('Agents');
 
     app.demo.useState(withMatrix(matrix()));
     await agents.open('agents', { load: 'full' });
