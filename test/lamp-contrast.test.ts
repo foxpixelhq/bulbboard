@@ -2,7 +2,27 @@
 // page), and on the same facts with the CSS broken: the checks must see each break.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { type LampFacts, faceLight, outlineOf, parseColor, parseLayers, parseShadows, ratio, shapeOf, splitTop } from './lamp-contrast.ts';
+
+/** A token of public/palette.css in the dark theme (:root) or the light one, as Chrome computes a colour: rgb() or rgba(). */
+function paletteColour(theme: 'dark' | 'light', name: string): string {
+  const css = readFileSync(new URL('../public/palette.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const block = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split('}')[0]!;
+  const blocks = theme === 'light' ? [block(":root[data-theme='light']"), block(':root')] : [block(':root')];
+  const value = (token: string): string => {
+    for (const b of blocks) {
+      const m = new RegExp(`${token}:\\s*([^;]+);`).exec(b);
+      if (m) return m[1]!.trim();
+    }
+    return assert.fail(`${token} is in palette.css`);
+  };
+  let v = value(name);
+  for (let alias = /^var\((--[\w-]+)\)$/.exec(v); alias; alias = /^var\((--[\w-]+)\)$/.exec(v)) v = value(alias[1]!);
+  if (v === 'transparent') return 'rgba(0, 0, 0, 0)';
+  const hex = /^#([0-9a-f]{6})$/i.exec(v)?.[1] ?? assert.fail(`${name} is a colour: ${v}`);
+  return `rgb(${[0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+}
 
 const FACE = 'radial-gradient(circle at 38% 32%, rgb(255, 246, 204) 0%, rgb(255, 214, 74) 45%, rgb(201, 154, 16) 100%)';
 const DOT = 'radial-gradient(circle closest-side, rgb(42, 21, 48) 0px, rgb(42, 21, 48) 34%, rgba(0, 0, 0, 0) 42%)';
@@ -169,6 +189,32 @@ describe('the outline of a lamp', () => {
       const calling = lamp({ width: face, height: face, paddingTop: 1, boxShadow: `${CLEAR} 0px 0px 0px 0px`, ...ringAfter({ top: -RING, borderWidth: RING }) });
       assert.equal(shapeOf(calling).halo, true, `${name}: Calling's ring is apart from its face`);
       assert.ok(outlineOf(calling) >= 3, `${name}: Calling's ring on the dark page, saw ${outlineOf(calling).toFixed(2)}`);
+      // Fails (docs/design-system.md, Lamps), from the palette's tokens until the lamp block draws it: a rose disc in the
+      // call's edge, cut through its middle by a 2 px bar in --night, so its shape is its own without colour.
+      for (const theme of ['dark', 'light'] as const) {
+        const c = (token: string) => paletteColour(theme, token);
+        const [barTop, barFoot] = [face / 2 - 1, face / 2 + 1];
+        const failed = (behind: string) =>
+          lamp({
+            width: face,
+            height: face,
+            backgroundImage: `linear-gradient(${CLEAR} ${barTop}px, ${c('--night')} ${barTop}px, ${c('--night')} ${barFoot}px, ${CLEAR} ${barFoot}px), radial-gradient(circle at 50% 50%, ${c('--bad-ink')} 0%, ${c('--lamp-call-face-lo')} 100%)`,
+            boxShadow: `${c('--lamp-call-edge')} 0px 0px 0px ${RING - 1}px, ${c('--lamp-rim')} 0px 0px 0px ${RING}px, ${c('--lamp-call-edge')} 0px 0px 0px ${RING}px`,
+            behind: [{ backgroundColor: behind, backgroundImage: 'none' }],
+          });
+        assert.equal(barTop % 1, 0, `${name}: Fails' bar is whole pixels`);
+        for (const surface of ['--night', '--panel']) {
+          const lampOn = failed(c(surface));
+          assert.ok(outlineOf(lampOn) >= 3, `${name}, ${theme}: Fails on ${surface}, saw ${outlineOf(lampOn).toFixed(2)}`);
+          const shape = shapeOf(lampOn);
+          assert.notEqual(shape.face, 'full', `${name}, ${theme}: Fails' face is cut by its bar, apart from Working's and Quiet's full face`);
+          assert.equal(shape.halo, false, `${name}, ${theme}: Fails has no ring apart from its face, as Calling has`);
+        }
+        for (const stop of ['--bad-ink', '--lamp-call-face-lo']) {
+          const seen = ratio(parseColor(c('--night')), parseColor(c(stop)));
+          assert.ok(seen >= 3, `${name}, ${theme}: Fails' bar against ${stop}, saw ${seen.toFixed(2)}`);
+        }
+      }
     }
   });
 

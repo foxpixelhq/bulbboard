@@ -202,6 +202,8 @@ describe('the lamp component', () => {
     const designSystem = readFileSync(new URL('../docs/design-system.md', import.meta.url), 'utf8');
     const lamps = /^## Lamps\n([^]*?)^## /m.exec(designSystem)?.[1] ?? assert.fail('docs/design-system.md has a Lamps section');
     for (const look of looks) assert.match(lamps, new RegExp(`^\\| [A-Z][a-z]+ \\| \`${look}\` \\|`, 'm'), `docs/design-system.md has the row of the ${look} look`);
+    const listed = /`SESSION_WORDS` in `public\/dom\.js` defines:\s*([^]*?)\. A new state/.exec(designSystem)?.[1] ?? assert.fail('docs/design-system.md, Words, lists the lamps’ words');
+    assert.deepEqual(listed.split(/,\s*/).sort(), Object.values(words).map((e) => e.word).sort(), 'the words of docs/design-system.md are every word of SESSION_WORDS');
   });
 
   it('lets the rules around a lamp set its position and its --size and nothing else', () => {

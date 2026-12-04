@@ -178,7 +178,7 @@ Counts use `font-variant-numeric: tabular-nums`.
 | --- | --- | --- | --- |
 | View title | 22 / 750 / 115 % | 1.5 | `.view-head h2`: Health, Tasks |
 | Step title | 20 / 650 / 112 % | 1.5 | A step of the setup guide |
-| Body, name | 15 / 400, a name 600 | 1.5 | The page's text; a tile's name; a group head (650) |
+| Body, name | 15 / 400, a name 600 (550 on a calm tile) | 1.5 | The page's text; a tile's name; a group head (650) |
 | Call title | 15 / 600 | 1.3 | The Calls for you card, two lines at most |
 | Lede | 14 / 400 | 1.5 | A section's one sentence, a step rail's label (600) |
 | Sentence | 13.5 / 400 | 1.5 | A needs-you tile's sentence; the filled button (600) |
@@ -268,14 +268,18 @@ block; the geometry is [lamps.md](lamps.md).
 | Working | `busy` | Gold, lit all over (`--lamp-busy-face`) | Its gold edge (`--lamp-busy-edge`), then the rim | Never; a glow at normal size | It works or runs ([gold for what works](#gold-for-what-works)) | working, done, connected |
 | Calling | `waiting` | White-hot rose (`--lamp-call-face`), 1 px in from the band | A rose ring apart from the face (`--lamp-call-ring`) | Pulses (`--lamp-call-pulse`) | The person must act | calling, needs you |
 | Quiet | `quiet` | Unlit, a dent (`--lamp-off-hi` to `--lamp-off-lo`, `--lamp-dent`) | A mauve ring (`--lamp-off-ring`) | Never | Everything else: idle, off, not signed in, on hold | idle, on hold, stopped, not signed in, allowed |
-| Fails | `failed` | A full disc, rose deepening to `--lamp-call-face-lo` (`--bad-ink` at its heart, so paper darkens it) | The call's edge (`--lamp-call-edge`), no gap | Never: something is broken, not calling | It failed and stays failed until fixed | failed |
+| Fails | `failed` | A full disc, rose deepening to `--lamp-call-face-lo` (`--bad-ink` at its heart, so paper darkens it), crossed by a bar: 2 px tall across the face's whole width, through its middle, in `--night` | The call's edge (`--lamp-call-edge`), no gap | Never: something is broken, not calling | It failed and stays failed until fixed | failed |
 
-- **Fails is accepted ([the Fails look](#the-fails-look)) and built by the Health redesign**: its rule goes into the lamp block, its
-  state into `LampLook` and `SESSION_WORDS`. Until then a failure is drawn Calling. It is still because a
-  failure does not call for an answer now; it is rose and full because it must never read as fine.
-- Every look has a shape of its own (lit disc, ring apart from a face, unlit dent, full dark-rose disc), so it
-  reads the same without colour and without motion. Each stands 3:1 or more against what is behind it in both
-  themes (`test/lamp-contrast.test.ts`).
+- **Fails is accepted ([the Fails look](#the-fails-look)) and built by the Health redesign**: its rule goes into
+  the lamp block, its state into `LampLook` and `SESSION_WORDS`. Until then a failure is drawn Calling. It is
+  still because a failure does not call for an answer now; it is rose and full because it must never read as
+  fine. Its bar is the sign for no entry: a second background layer over the face (`linear-gradient`, clear to
+  `calc(50% - 1px)`, `--night` to `calc(50% + 1px)`, clear after), whole pixels at every size.
+- Every look has a shape of its own, so it reads the same without colour and without motion: Working a lit disc,
+  Calling a ring apart from its face, Quiet an unlit dent in a ring, Fails a disc cut by a bar. Each stands 3:1
+  or more against what is behind it in both themes, and Fails' bar 3:1 or more against its face
+  (`test/lamp-contrast.test.ts`, every size; Fails from the palette's tokens until it is built, then from the
+  page like the others).
 - **Sizes**: normal (18 px face, 22 outside), medium (14, 18), small (12, 16), tiny (8, 12), a 2 px ring at
   every size. A lamp in a line of text, a tile or a step is small; the nav dot is tiny. Small and tiny have no
   glow.
@@ -290,8 +294,7 @@ Every component below is judged in each data state (empty, one, typical, overloa
 state (rest, hover, focus, pressed, disabled), at 320 and 1440 px, in both themes. **Pressed** is the hover
 look applied on pointer-down with no transition, so a touch screen, which has no hover, still answers at once.
 
-Focus everywhere is one ring: 2 px solid `--accent-ink` (`--gold-mark` on a group head, `--peach` on a switch),
-2 px off the element, following its radius. It shows for the keyboard only (`:focus-visible`).
+Focus everywhere is one ring: 2 px solid `--accent-ink` (`--peach` on a switch today, a gap), 2 px off the element, following its radius. It shows for the keyboard only (`:focus-visible`).
 
 ### Tile
 
@@ -343,7 +346,7 @@ Groups the tiles of a section by state ("Not connected 14", "Connected 22"). A h
 | Overloaded | The count says how many; the tiles follow the tile's rules |
 | Hover | Fill `--panel` at 60 % |
 | Pressed | The hover fill, at once |
-| Focus | 2 px `--gold-mark`, 2 px off |
+| Focus | The page's ring |
 | Disabled | Never: a group that cannot open is not a group |
 
 ### Buttons
@@ -433,8 +436,8 @@ The compact form, for progress inside a line (`.update-steps`): steps in a row t
 - **Sentence case** for everything written: titles, buttons, labels. Upper case only where CSS sets it on a
   section label or a kicker; the text itself is in sentence case.
 - **The lamps' words**, in lower case beside the lamp, the ones `SESSION_WORDS` in `public/dom.js` defines:
-  working, calling, idle, on hold, plan limit, API error, stopped, no session, ok, needs you, failed. A new state
-  adds its word there first. Words of their own for a kind of item, in the same voice: done, not signed in,
+  working, calling, idle, on hold, plan limit, API error, stopped, unknown, no session, ok, needs you, failed,
+  quiet. A new state adds its word there first, and here (`test/lamp-states.test.ts` keeps the two in step). Words of their own for a kind of item, in the same voice: done, not signed in,
   allowed, connected.
 - **The telephone words** of the [glossary](glossary.md): Calls for you, No calls for you, Calling, On hold,
   Answer, Trunks. The page says "you" and "session", never "operator" or "line".
@@ -478,7 +481,7 @@ and strike it here in the same change.
 - **Colours written out in `styles.css`**: plum text `#2a1530` on the filled button and the view count, the
   filled button's hover `#ffe1ad`, `#fbefe4` twice, the gold wash of a repo a jump landed on. They belong in `palette.css` as tokens
   (`test/palette-css.test.ts` checks only custom properties, so it does not see them).
-- **The switch is peach when on**, and reads `--busy-bg`, a token the palette does not define; this page and its
+- **The switch is peach when on**, its focus ring peach too, and it reads `--busy-bg`, a token the palette does not define; this page and its
   own comment say lit gold ([gold for what works](#gold-for-what-works)).
 - **No pressed state**: `styles.css` has no `:active` rule, so a touch screen gets no feedback before the
   action lands. The switch and the step rail have no hover either.
