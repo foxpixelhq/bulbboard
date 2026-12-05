@@ -7,6 +7,10 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-05
+
+1.0.9 is the first published release with the [1.0.8] changes below: 1.0.8 was tagged but never published.
+
 ### Fixed
 
 - In Safari, Trust (and Cancel) on a folder near the bottom of Health › Folder trust no longer moves the page up:
