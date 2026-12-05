@@ -33,7 +33,8 @@ test.describe('law research', () => {
 
     app.demo.useState(withTile(lawSandboxTile({ state: 'checking', claude: '2.1.400' })));
     await health.reopen();
-    await health.assertTile('Checking the law-research sandbox', [/One research session checks the sandbox before a round runs\./], 'warn');
+    // A check that runs passes by itself: a calm, unlit tile, not counted (rose only where you must act).
+    await health.assertTile('Checking the law-research sandbox', [/One research session checks the sandbox before a round runs\./], 'off');
     await health.assertNoTileButton(); // nothing to press while it runs
 
     app.demo.useState(withTile(lawSandboxTile({ state: 'ready', claude: '2.1.400' })));
@@ -70,22 +71,42 @@ test.describe('Health text', () => {
     state.fleet = { ...state.fleet, queue: [queued('fix-checkout'), { ...queued('wake-docs'), kind: 'wake', editable: false, fromPage: false }], started: [{ key: 'q-1', name: 'earlier-task', kind: 'start', at: Date.now() - 5 * MIN, ok: false, message: 'claude exited with 1: a long reason that stays in the tooltip' }] };
     state.cleanup = { ...state.cleanup!, error: 'archive: disk full' };
     state.leftovers = { ...state.leftovers!, error: 'ps failed' };
+    state.mcp = [...(state.mcp ?? []), { name: 'claude.ai Gmail', target: 't', transport: 'http', origin: 'claude.ai', health: 'failed', statusText: '✗ Failed to connect — HTTP 400: a raw error the page does not show', npmPackage: null }];
     app.demo.useState(state);
     await health.open();
     const view = app.page.locator('#view-health');
-    // What is fine is one line each until Show all; open both, and a trust question, so every text is drawn.
-    for (const name of [/^Show all/, /^Show all/]) await view.getByRole('button', { name }).first().click();
-    await view.locator('#trust-panel li[data-trusted="false"]').first().getByRole('button', { name: 'Trust', exact: true }).click();
+    // What is fine is folded until opened: the trusted folders, both MCP groups, and a trust question, so every text is drawn.
+    await view.getByRole('button', { name: /^Show all/ }).click();
+    const closed = view.locator('#mcp .group-button[aria-expanded="false"]');
+    while ((await closed.count()) > 0) await closed.first().click();
+    await view.locator('#trust-panel .tile[data-tone="warn"]').first().getByRole('button', { name: 'Trust', exact: true }).click();
     await health.assertEveryTextShort(HEALTH_LIMIT);
+    await expect(view, 'Claude Code’s raw error is not on the page').not.toContainText('HTTP 400');
 
-    // The same with the start's Edit form open, and with nothing wrong.
+    // The starts queued for room, now in Repos' Background sessions, keep the same rule, with the start's Edit form open too.
+    await openPage(app, 'repos');
+    const fleet = app.page.locator('#fleet-panel');
+    await expect(fleet.getByRole('button', { name: 'Edit fix-checkout' }), 'a start’s name is the button that opens Edit').toBeVisible();
+    await health.assertEveryTextShort(HEALTH_LIMIT, '#fleet-panel');
     await app.demo.reply('queue.editBegin', { ok: true, body: { ok: true, message: 'Open.', edit: { prompt: 'Fix the checkout total.', model: '', effort: '' } } });
-    await expect(view.getByRole('button', { name: 'Edit fix-checkout' }), 'a start’s name is the button that opens Edit').toBeVisible();
-    await view.getByRole('button', { name: 'Edit fix-checkout' }).click();
+    await fleet.getByRole('button', { name: 'Edit fix-checkout' }).click();
     await expect(app.page.getByRole('form', { name: 'Edit fix-checkout' })).toBeVisible();
-    await health.assertEveryTextShort(HEALTH_LIMIT);
-    app.demo.useState(finishedGuide());
+    await health.assertEveryTextShort(HEALTH_LIMIT, '#fleet-panel');
+
+    // Nothing running and nothing waiting: Repos has no Background sessions section, never buttons alone.
+    const quiet = onlyTheOrchestrator();
+    for (const repo of quiet.repos) repo.sessions = repo.sessions.filter((s) => s.kind !== 'background');
+    quiet.outsideSessions = quiet.outsideSessions.filter((s) => s.kind !== 'background');
+    quiet.fleet = { ...quiet.fleet, queue: [], started: [] };
+    app.demo.useState(quiet);
     await health.reopen();
+    await expect(app.page.locator('#view-repos .lines-head'), 'Repos is drawn').toBeVisible();
+    await expect(fleet).toBeHidden();
+    await expect(app.page.getByRole('button', { name: 'Reload plugins' })).toHaveCount(0);
+
+    // Health with nothing wrong.
+    app.demo.useState(finishedGuide());
+    await health.open();
     await health.assertEveryTextShort(HEALTH_LIMIT);
   });
 });
@@ -103,8 +124,10 @@ test.describe('Health › Claude Code', () => {
     const unknown = { surface: 'Flags: --bg, --resume', ok: null, detail: 'Claude Code 2.1.335 is newer than 2.1.332, the version whose claude --help was recorded, so these were not compared.' };
     app.demo.useState(withChecks([{ surface: 'claude --version', ok: true, detail: '2.1.335' }, unknown]));
     await health.open();
-    await expect(panel.locator('ul.mcp-list > li')).toHaveCount(1);
-    await expect(panel.locator('ul.mcp-list > li').first()).toContainText('Works with Claude Code 2.1.335');
+    const claude = panel.locator('.tile');
+    await expect(claude).toHaveCount(1);
+    await expect(claude).toContainText('Works with Claude Code 2.1.335');
+    await expect(claude.locator('.lamp'), 'it works: lit gold').toHaveAttribute('data-state', 'busy');
     await expect(panel, 'no question mark wall').not.toContainText('?');
     const details = panel.locator('details.claude-details');
     await expect(details, 'the full list is behind Details').not.toHaveAttribute('open', '');
@@ -120,41 +143,128 @@ test.describe('Health › Claude Code', () => {
     await expect(panel.locator('[role="status"]')).toHaveText('Claude Code 2.1.335: every surface Bulbboard reads is as expected.');
     await expect(panel.locator('[role="status"]')).toHaveClass(/visually-hidden/);
 
-    // A surface that changed: its own line, with what to do, beside the first line saying how many.
-    app.demo.useState(withChecks([{ surface: 'Job files (~/.claude/jobs/<id>/state.json)', ok: false, detail: 'Long detail.', short: 'Job files changed: tempo is missing.' }, unknown]));
+    // A surface that changed: the tile says how many and fails; the surface is a tile at the top with what to do, once.
+    const surface = 'Job files (~/.claude/jobs/<id>/state.json)';
+    app.demo.useState(withChecks([{ surface, ok: false, detail: 'Long detail.', short: 'Job files changed: tempo is missing.' }, unknown]));
     await health.reopen();
-    await expect(panel.locator('ul.mcp-list > li').first()).toContainText('Claude Code 2.1.335: 1 surface changed.');
-    await expect(panel.locator('ul.mcp-list > li').nth(1)).toContainText('Job files changed: tempo is missing.');
-    await expect(panel.locator('ul.mcp-list > li').nth(1).getByRole('link', { name: 'What to do' })).toHaveAttribute('href', /health\.md#changed-surface$/);
+    await expect(claude).toContainText('Claude Code 2.1.335: 1 surface changed.');
+    await expect(claude.locator('.lamp')).toHaveAttribute('data-state', 'failed');
+    // Named without its path; the surface with its path is the tooltip.
+    await health.assertTile('Job files', [/^Job files\s*failed\s*Job files changed: tempo is missing\./], 'bad');
+    await health.assertTileTip('Job files', `${surface}: Long detail.`);
+    await health.assertTileLink('Job files', 'changed-surface');
+    await expect(app.page.locator('#health-problems'), 'no path on the page').not.toContainText('~/');
+    await expect(panel, 'not repeated below').not.toContainText('tempo is missing');
     await health.assertEveryTextShort(HEALTH_LIMIT);
   });
 });
 
-// Setup: every step done is one line, the steps behind Show all (the board's button); a step left to do shows the steps as rows.
+// MCP servers: a short list is plain tiles, the one that failed first, every connected server lit gold in sight; over 12
+// (docs/design-system.md, the tile) two collapsible groups, Not connected first (the one that failed leading it) and
+// Connected, each with its count, open or closed as the person left them, after a reload too. Not signed in is calm: no
+// tile at the top, no count, and no line says it does not work. A failed tile's name is --ink, only its word is rose.
+test.describe('MCP servers', () => {
+  test('a short list is plain tiles; over 12 they are two groups with their counts, Not connected open while one failed and Connected closed until opened, remembered after a reload; not signed in counts nowhere', async ({ app }) => {
+    const health = healthActions(app);
+    const server = (name: string, health: 'connected' | 'needs-auth' | 'failed', statusText: string) => ({ name, target: 't', transport: 'http' as const, origin: 'claude.ai' as const, health, statusText, npmPackage: null });
+    const calm = finishedGuide();
+    calm.mcp = [server('claude.ai Slack', 'connected', '✓ Connected'), server('claude.ai Gmail', 'connected', '✓ Connected')];
+    app.demo.useState(calm);
+    await health.open();
+    const lede = await app.page.locator('#health-lede').textContent();
+    const mcp = app.page.locator('#mcp');
+
+    // Five: no groups; the one that failed first, then the rest, the connected ones lit gold; the lede says each state.
+    const short = finishedGuide();
+    short.mcp = [...calm.mcp, server('claude.ai Asana', 'needs-auth', '! Needs authentication'), server('claude.ai Linear', 'needs-auth', '! Needs authentication'), server('plugin:github:github', 'failed', '✗ Failed to connect — HTTP 400: bad request')];
+    app.demo.useState(short);
+    await health.reopen();
+    await expect(mcp.locator('.section-lede')).toHaveText('5 servers: 2 connected, 1 failed and 2 not signed in.');
+    await expect(mcp.locator('.group-button'), 'no groups under 13 servers').toHaveCount(0);
+    await expect(mcp.locator('.tile')).toHaveText([/^plugin:github:github\s*failed/, /^Asana\s*not signed in$/, /^Linear\s*not signed in$/, /^Gmail$/, /^Slack$/]);
+    expect(await mcp.locator('.tile .lamp').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.state))).toEqual(['failed', 'quiet', 'quiet', 'busy', 'busy']);
+    // The failed tile's name in --ink, its word in rose (docs/design-system.md, Tile).
+    const colours = await mcp.locator('.tiles.lead .tile strong').evaluate((name) => {
+      const probe = (token: string) => { const s = document.createElement('span'); s.style.color = `var(${token})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+      return { name: getComputedStyle(name).color, word: getComputedStyle(name.querySelector('.mark-word')!).color, ink: probe('--ink'), bad: probe('--bad-ink') };
+    });
+    expect([colours.name, colours.word]).toEqual([colours.ink, colours.bad]);
+    // Only not signed in: nothing fails, and the lede does not say anything does not work.
+    const onlySignIn = finishedGuide();
+    onlySignIn.mcp = [...calm.mcp, server('claude.ai Asana', 'needs-auth', '! Needs authentication')];
+    app.demo.useState(onlySignIn);
+    await health.reopen();
+    await expect(mcp.locator('.section-lede')).toHaveText('3 servers: 2 connected and 1 not signed in.');
+    await expect(app.page.locator('#health-lede')).toHaveText(lede!);
+
+    // Fourteen: two groups.
+    const state = finishedGuide();
+    const more = Array.from({ length: 9 }, (_, i) => server(`claude.ai Tool ${i + 1}`, 'connected', '✓ Connected'));
+    state.mcp = [...short.mcp, ...more];
+    app.demo.useState(state);
+    await health.reopen();
+    await expect(mcp.locator('.section-lede')).toHaveText('14 servers: 11 connected, 1 failed and 2 not signed in.');
+    const heads = mcp.locator('.group-button');
+    await expect(heads).toHaveText([/^Not connected\s+3$/, /^Connected\s+11$/]);
+    await expect(heads.nth(0), 'open: one failed').toHaveAttribute('aria-expanded', 'true');
+    await expect(heads.nth(1), 'closed: all calm').toHaveAttribute('aria-expanded', 'false');
+    await expect(mcp.locator('.group-summary')).toHaveText('2 not signed in and 1 failed; sign in from Claude Code when you need one.');
+    await expect(mcp.locator('.group-summary .lamp')).toHaveAttribute('data-state', 'failed');
+    const failed = mcp.locator('.tiles.lead .tile');
+    await expect(failed).toHaveText(/^plugin:github:github\s*failed\s*Claude Code could not connect to it\.$/);
+    await expect(failed.locator('.lamp')).toHaveAttribute('data-state', 'failed');
+    const asana = mcp.locator('.tile', { hasText: 'Asana' });
+    await expect(asana).toContainText('not signed in');
+    await expect(asana.locator('.lamp'), 'not signed in is calm: unlit').toHaveAttribute('data-state', 'quiet');
+    // No server is a tile at the top, and none is counted there.
+    await health.assertNoTile(/Asana|Linear|github/);
+    await expect(app.page.locator('#health-lede')).toHaveText(lede!);
+    await expect(mcp, 'Claude Code’s raw error is not on the page').not.toContainText('HTTP 400');
+
+    // Connected opened: its servers are lit gold, focus stays on its button, and it stays open after a reload.
+    await heads.nth(1).click();
+    await expect(heads.nth(1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(heads.nth(1)).toBeFocused();
+    expect(new Set(await mcp.locator('[data-group="connected"] .tile .lamp').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.state)))).toEqual(new Set(['busy']));
+    await heads.nth(0).click();
+    await health.reopen();
+    await expect(heads.nth(0), 'closed as left, though one failed').toHaveAttribute('aria-expanded', 'false');
+    await expect(mcp.locator('[data-group="not-connected"] .group-body')).toBeHidden();
+    await expect(mcp.locator('.group-summary'), 'a closed group still says what it holds').toBeVisible();
+    await expect(heads.nth(1), 'open as left').toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+// Setup: the section shows what is done, lit gold; what is left is a tile at the top, once, counted there, and where a
+// Bulbboard power makes it its button makes the change (the setup guide's item, setup.apply), as the power's switch does.
+const PLAN_USAGE = { id: 'statusline', step: 'connect', label: 'Plan usage and the pause', why: 'Shows how much of your plan is used.', detail: 'Set the status line to Bulbboard’s.', unavailable: null, canApply: true, canUndo: false, undoDetail: '' };
 test.describe('Setup', () => {
-  test('is one line when every step is done, with the steps behind Show all; a step left to do is a row, as before', async ({ app }) => {
+  test.use({ demoReplies: { 'setup.plan': { ok: true, body: { ok: true, message: 'Planned.', items: [PLAN_USAGE] } } } });
+
+  test('shows what is done as gold tiles; what is left is a tile at the top, counted there and not below, whose button makes it', async ({ app }) => {
     const health = healthActions(app);
     const panel = app.page.locator('#setup-panel');
+    const lede = app.page.locator('#health-lede');
     app.demo.useState(onlyTheOrchestrator());
     await health.open();
     await expect(panel).toContainText('Everything is set up.');
-    await expect(panel.locator('li:visible')).toHaveCount(0);
-    const all = panel.getByRole('button', { name: /^Show all \(5\)$/ });
-    await expect(all).toHaveAttribute('aria-expanded', 'false');
-    await expect(all).toHaveAttribute('aria-controls', 'setup-steps');
-    await all.click();
-    await expect(panel.getByRole('button', { name: 'Hide them' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(panel.locator('li:visible')).toHaveCount(5);
-    await expect(panel).toContainText('Start at login');
+    await expect(panel.locator('.tile')).toHaveCount(5);
+    expect(await panel.locator('.tile .lamp').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.state)), 'what is done is lit gold').toEqual(['busy', 'busy', 'busy', 'busy', 'busy']);
+    await expect(panel.locator('.tile', { hasText: 'Start at login' })).toContainText('done');
+    await health.assertNoTile('Plan usage');
+    const before = Number(/^(\d+)/.exec((await lede.textContent()) ?? '')?.[1] ?? 0);
 
     const todo = onlyTheOrchestrator();
     todo.setup = { ...todo.setup!, statusLine: 'none' };
     app.demo.useState(todo);
     await health.reopen();
-    await expect(panel).toContainText('1 thing left to set up.');
-    await expect(panel.locator('li:visible')).toHaveCount(5);
-    await expect(panel.getByRole('button', { name: /Show all/ })).toHaveCount(0);
-    await expect(panel.locator('li', { hasText: 'Plan usage' })).toContainText('to do');
+    await expect(panel).toContainText('4 of 5 done; the other 1 is at the top.');
+    await expect(panel.locator('.tile')).toHaveCount(4);
+    await expect(panel.locator('.tile', { hasText: 'Plan usage' }), 'not repeated below').toHaveCount(0);
+    await health.assertTile('Plan usage', [/needs you/, /No status line/], 'warn');
+    await expect(lede).toHaveText(new RegExp(`^${before + 1} things? to look at\\.$`));
+    await health.pressOnTile('Plan usage', 'Set up plan usage');
+    await expect.poll(() => app.demo.sent('setup.apply')).toEqual([{ action: 'setup.apply', body: { id: 'statusline', detail: PLAN_USAGE.detail } }]);
   });
 });
 
@@ -168,24 +278,30 @@ test.describe('Folder trust', () => {
     const bad = folders.filter((f) => !f.trusted);
     const good = folders.length - bad.length;
     expect(bad.length, 'the demo has a folder nobody trusted').toBeGreaterThan(0);
+    // Bulbboard's own folders that are not trusted are tiles at the top, once, not in this section.
+    const own = bad.filter((f) => f.kind !== 'repo');
     app.demo.useState(state);
     await health.open();
     const panel = app.page.locator('#trust-panel');
-    await expect(panel.locator('ul.mcp-list > li')).toHaveCount(bad.length);
-    await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(0);
+    const untrusted = panel.locator('.tile[data-tone="warn"], .tile[data-tone="bad"]');
+    const trustedTiles = panel.locator('.tile[data-tone="ok"]');
+    await expect(untrusted).toHaveCount(bad.length - own.length);
+    await expect(trustedTiles).toHaveCount(0);
     await expect(panel).toContainText(`${bad.length} of ${folders.length} folders not trusted.`);
     await expect(panel).toContainText(`${good} trusted.`);
+    await expect(panel, 'a folder by its name, never its path').not.toContainText('~/');
     const all = panel.getByRole('button', { name: `Show all (${good})` });
     await expect(all).toHaveAttribute('aria-expanded', 'false');
     await expect(all).toHaveAttribute('aria-controls', 'trust-trusted');
     await all.click();
     await expect(panel.getByRole('button', { name: 'Hide them' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(good);
+    await expect(trustedTiles).toHaveCount(good);
+    expect(await trustedTiles.locator('.lamp').evaluateAll((l) => [...new Set(l.map((e) => (e as HTMLElement).dataset.state))]), 'a trusted folder works: lit gold').toEqual(['busy']);
     await panel.getByRole('button', { name: 'Hide them' }).click();
-    await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(0);
+    await expect(trustedTiles).toHaveCount(0);
 
     // The confirmation's link is in the page's link colour (--accent-ink), not the browser's blue.
-    await panel.locator('ul.mcp-list > li').first().getByRole('button', { name: 'Trust', exact: true }).click();
+    await untrusted.first().getByRole('button', { name: 'Trust', exact: true }).click();
     const colours = await app.page.evaluate(() => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--accent-ink)';
@@ -229,8 +345,8 @@ test.describe('Trust asks in place', () => {
       expect((await el.boundingBox())!.y, 'what asked stayed where it was').toBe(before.top);
     };
 
-    // One folder: the question is in its row.
-    const row = panel.locator('li[data-trusted="false"]', { hasText: 'mobile-app' });
+    // One folder: the question is in its tile.
+    const row = panel.locator('.tile[data-tone="warn"]', { hasText: 'mobile-app' });
     await moved(row, () => row.getByRole('button', { name: 'Trust', exact: true }).click());
     await expect(row.locator('.confirm')).toHaveCount(1);
     await expect(panel.locator('.confirm')).toHaveCount(1);
@@ -240,13 +356,13 @@ test.describe('Trust asks in place', () => {
     await expect(row.getByRole('button', { name: 'Trust', exact: true })).toBeFocused();
 
     // A group: the question is in its head, above its folders, and Cancel gives focus back to Trust all.
-    const group = panel.locator('.trust-group', { hasText: '~/code' });
+    const group = panel.locator('.trust-group', { has: app.page.locator('h4', { hasText: /^code$/ }) });
     const all = group.getByRole('button', { name: 'Trust all 2' });
     await moved(group, () => all.click());
     await expect(group.locator(':scope > .confirm')).toHaveCount(1);
     await expect(panel.locator('.confirm')).toHaveCount(1);
     await expect(group.locator('.confirm').getByRole('button', { name: 'Trust' })).toBeFocused();
-    const above = await group.evaluate((g) => g.querySelector('.confirm')!.getBoundingClientRect().bottom <= g.querySelector('ul')!.getBoundingClientRect().top + 1);
+    const above = await group.evaluate((g) => g.querySelector('.confirm')!.getBoundingClientRect().bottom <= g.querySelector('.tiles')!.getBoundingClientRect().top + 1);
     expect(above, 'the question is above the list of folders').toBe(true);
     await moved(group, () => group.locator('.confirm').getByRole('button', { name: 'Cancel' }).click(), 'top');
     await expect(panel.locator('.confirm')).toHaveCount(0);
@@ -279,21 +395,28 @@ test.describe('the cleanup and the leftovers', () => {
   });
 });
 
-// Background sessions in Health (the buttons Activity's Running now had, moved here) on the real server: its fake `claude`
-// lists two working background sessions and logs the ids `claude stop` is run for. Reload plugins types into idle sessions
-// only (the two work, so both are skipped, and the answer says so); Stop all asks first and stops every one once confirmed.
+// Background sessions in Repos, beside the sessions they act on (they were in Health before the redesign; the product owner asked
+// for the two buttons), on the real server: its fake `claude` lists two working background sessions and logs the ids
+// `claude stop` is run for. Reload plugins types into idle sessions only (the two work, so both are skipped, and the answer
+// says so); Stop all asks first and stops every one once confirmed. With none running the section is not there.
 const workerAt = (home: string, id: string, name: string) => ({
   pid: 1, id, cwd: `${home}/code/${name}`, kind: 'background', startedAt: Date.now() - 60 * 60_000, sessionId: `${id}-conv`, name, status: 'busy', state: 'working',
 });
 
-ownServerTest.describe('Background sessions in Health, on the real server', () => {
+ownServerTest.describe('Background sessions in Repos, on the real server', () => {
   ownServerTest.use({ homeFiles: { of: (home) => ({ 'agents.json': JSON.stringify([workerAt(home, 'bb000001', 'worker-one'), workerAt(home, 'bb000002', 'worker-two')]) }) } });
 
-  ownServerTest('Reload plugins skips working sessions and says which; Stop all asks first, and once confirmed the server stops every one: the status, `claude stop`, and the panel that follows', async ({ app, server }) => {
+  ownServerTest('Reload plugins skips working sessions and says which; Stop all asks first, and once confirmed the server stops every one: the status, `claude stop`, and the section that follows', async ({ app, server }) => {
     await openPage(app, 'health');
+    await expect(app.page.locator('#health-problems'), 'Health is drawn').toBeAttached();
+    await expect(app.page.locator('#view-health').getByRole('heading', { name: 'Background sessions' }), 'no longer in Health').toHaveCount(0);
+    await openPage(app, 'repos');
     const fleet = app.page.locator('#fleet');
-    const panel = app.page.getByRole('heading', { name: 'Background sessions' });
-    await expect(panel, 'the panel is in Health').toBeVisible();
+    const panel = app.page.locator('#view-repos').getByRole('heading', { name: 'Background sessions' });
+    await expect(panel, 'the section is in Repos').toBeVisible();
+    // Each session that runs is a tile, lit gold while it works, beside the two buttons.
+    await expect(fleet.locator('.tile')).toHaveText([/^worker-one\s*working/, /^worker-two\s*working/]);
+    expect(await fleet.locator('.tile .lamp').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.state))).toEqual(['busy', 'busy']);
     const asked: string[] = [];
     app.page.on('request', (r) => {
       const action = /\/api\/actions\/(sessions\.stopAll|fleet\.reloadPlugins)$/.exec(r.url())?.[1];
@@ -326,5 +449,6 @@ ownServerTest.describe('Background sessions in Health, on the real server', () =
     expect(asked, 'Stop all was asked for once, after the confirmation').toEqual(['fleet.reloadPlugins', 'sessions.stopAll']);
     expect([...stopped(server)].sort(), '`claude stop` ran for each, once').toEqual(['bb000001', 'bb000002']);
     await expect(fleet.getByRole('button', { name: 'Stop all' })).toBeDisabled();
+    await expect(fleet.locator('.tile'), 'no session runs').toHaveCount(0);
   });
 });

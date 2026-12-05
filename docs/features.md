@@ -43,19 +43,21 @@ Repos, Tasks, Roadmap, Decisions, Inbox, Agent notes, Activity, Health and Agent
 
 ### The lamps
 
-Every lamp-like mark of the page has one of three looks and no more, by one rule: **Working** is lit and
-steady (something of yours runs now), **Calling** is rose with a ring around it and pulses (you must act; the
-only look that moves) and **Quiet** is unlit, a dark face in a mauve ring (everything else: fine, idle, on hold,
-unknown, stopped, off, none). A word beside the lamp says which quiet one it is, and what a calling or working
-one is about. The word is always on the page, never only in a tooltip. One helper draws every mark, `lamp()` in
-`public/dom.js`, which maps the state a mark has to its look; "What the lamps mean" in the Now strip lists the
-three. The marks are in the table further down. The lamp is one component in four sizes, the same shape at every
-one; its sizes, where each is used and the loading screen's board are in [lamps.md](lamps.md).
+Every lamp-like mark of the page has one of four looks and no more, by one rule ([design-system.md](design-system.md#lamps)):
+**Working** is lit gold and steady (something runs or works: a session in a turn, a connected server, a step done),
+**Calling** is rose with a ring around it and pulses (you must act; the only look that moves), **Failed** is a
+still rose disc cut by a bar (something failed and stays failed until it is fixed) and **Quiet** is unlit, a dark
+face in a mauve ring (everything else: idle, on hold, not signed in, unknown, stopped, off, none). A word beside the
+lamp, in lower case, says which quiet one it is, and what a calling, failed or working one is about. The word is
+always on the page, never only in a tooltip. One helper draws every mark, `lamp()` in `public/dom.js`, which maps
+the state a mark has to its look; "What the lamps mean" in the Now strip lists the four. The marks are in the table
+further down. The lamp is one component in four sizes, the same shape at every one; its sizes, where each is used
+and the loading screen's board are in [lamps.md](lamps.md).
 
 The lamps speak as on an old telephone exchange (the [glossary](glossary.md) says what each telephone word
 means here, in plain words): lit and steady is a line at work, a lamp that pulses is a call
-for you, an unlit lamp is a line with nothing to do. They keep to the board's own colours: gold for work, rose for
-a call, a mauve ring for quiet. Each look has a shape of its own, so it reads the same without colour and without
+for you, an unlit lamp is a line with nothing to do. They keep to the board's own colours: gold for what works, rose
+for a call and for what failed, a mauve ring for quiet. Each look has a shape of its own, so it reads the same without colour and without
 motion (reduced motion, a page in the background), and every lamp stands 3:1 or more against what is behind it
 in both themes, Quiet by its ring. Only the call moves, and it stops while the page is hidden or has been in the
 background a while.
@@ -73,15 +75,17 @@ background a while.
 | Quiet | stopped: the repo has only stopped sessions | Stopped |
 | Quiet | none: no session | No session |
 
-**Every other mark** (not in the legend, which stays three rows) goes through the same rule: a state that
-needs you to act is Calling, work in progress is Working, and anything fine, waiting for nobody or unknown is Quiet.
+**Every other mark** (not in the legend, which stays four rows) goes through the same rule: a state that
+needs you to act is Calling, something that failed is Failed, work in progress is Working, and anything waiting for
+nobody or unknown is Quiet. In Health gold means works: every item that works is lit, in every section.
 
 | Mark | Old state | Look | Word |
 | --- | --- | --- | --- |
-| Health: checks, tiles, MCP servers, folders (trust, WSL) | ok / done | Quiet | ok, connected, trusted, done (the row's own word) |
-| Health, MCP | warn (needs sign-in, a setting, an old file, a folder not trusted) | Calling | Needs you |
-| Health, MCP | bad (failed) | Calling | Failed |
-| Health, MCP | unknown (not checked yet) | Quiet | unknown |
+| Health: a connected MCP server, a setup step done, a trusted folder, Claude Code that works, the Mac held awake | ok / done | Working (lit gold) | done, trusted, held off; a connected server's group says Connected |
+| Health: a tile at the top (a setting, a power to switch on, a folder not trusted) | warn | Calling | needs you |
+| Health: a tile at the top that only informs (a repo folder macOS or iCloud may get in the way of, a WSL note, a warning) or a check that runs | informational, passing | Quiet, on a calm tile, not counted | worth a look, checking |
+| Health: a tile at the top that failed, an MCP server that failed, a folder Claude Code refuses | bad | Failed (a still disc cut by a bar) | failed, refused |
+| Health, MCP: not signed in, unknown | needs-auth, unknown | Quiet: no tile at the top, not counted | not signed in, unknown |
 | Inbox | a call for you, or a blocker only you can move (Needs you) | Calling | its kind |
 | Inbox | a notice nothing waits on (For your information), a finding, guardrail or review kept for the agents, a task already answered | Quiet (Working when a session runs it) | its state |
 | Setup list and guide steps | the step you are on, a setting to change | Calling | to do |
@@ -493,7 +497,7 @@ prints them fenced as data.
 Your standing orders and decisions ("up to 4 workers at a time", "security changes get an independent
 review before a release"), which the orchestrator writes down the moment you give them, with your own
 words and the date. A model writes the summary after a compaction or a handoff and can lose them; this
-list cannot. A decision you write on the page is yours at once; the register is `~/.config/bulbboard/decisions.json`. A decision you make in the chat with the orchestrator is confirmed at once too, so nothing you said there waits for a second click; Bulbboard needs proof of it in the orchestrator's transcript, in one of two forms. With `--reply "tak" --shown "<its words>"`: your short reply, a plain yes ("tak", "ok", "okej", "leć", "leć dalej", "zgoda", "akceptuję", "yes", "go", alone or a few in a row; anything else may answer something else and is refused), when it is your first message after the orchestrator's last message, which holds those words as whole sentences (compared on letters alone, so markdown and a question mark aside; in its own text on the screen, never a tool call or a sidechain; never right after a sentence that ends in a no; at least 15 characters), typed whole or a prompt suggestion Claude Code offered that you sent with Enter (a suggestion counts only as such a reply, never as a quote: a model wrote it): not while the orchestrator was still working, nothing pasted, no question, no reply that starts with a no, no condition or "but" ("ale", "tylko", "jeśli", "if"), at most 300 characters, in the last 24 hours. Then those words, exactly as you saw them and in the language you read them, are the decision: Bulbboard checked them literally, and any text the orchestrator wrote beside them is kept only as its note ("Orchestrator's note, not the decision"). The words shown must not also stand in a worker's or a reviewer's text that Bulbboard can read. Only the orchestrator relays a reply; a worker, the CLI outside a session and the page are refused (on the page you write the decision itself). With `--quote`: your own words, which are then what is in force (the orchestrator's text only when it says the same words, else it is kept as its note), found as whole sentences of a message you typed into the orchestrator in the last 24 hours: exactly (only white space, letter case and the closing full stop may differ), at least 15 characters, never holding a question mark, never right after nor holding a negation that ends a sentence such as "No.", and not also in text a worker or a reviewer wrote that Bulbboard can read (a report or task note, a review report, a session's latest replies; compared on letters alone, so markdown marks hide nothing), since you may have pasted from there. A sentence starts at the start of a line or after . ! ? or … followed by a capital letter, never after a full stop that ends an abbreviation ("e.g.", "i.e.", "etc."), a number ("2.") or one letter, so "we are not doing this, i.e. push to main" is one sentence and its end is no quote; too few cuts only means the decision waits for Confirm. The view, the anchor, the handoff file and `bulbboard decisions` show the text in force with your quote ("from your message at HH:MM"), or, for one confirmed by your reply, the words you answered with your reply ("your reply at HH:MM"). Without such proof, a decision the orchestrator wrote down shows "not confirmed yet" under Open questions, a question that waits for you, until you press Confirm or, after your answer in the chat, the orchestrator runs `bulbboard decisions confirm <id> --reply ... --shown ...`, which makes the words you answered its text; the anchor says so. Open questions holds only what waits for you: the questions and blockers the orchestrator records when it needs you. The orchestrator is told which happened, and why a proof failed. A paste Claude Code marks (`<pasted_content>`), a tool result, a system reminder, the compaction summary and any text Bulbboard typed into the orchestrator (a message sent from the page, its own notices, "continue", a start prompt; their hashes are kept in `typed-into-orchestrator.json`) never count, and a session other than the orchestrator cannot send it a message at all. A paste Claude Code does not mark (2.1.323 marks none) cannot be told from typing; the view says so on each such decision. If `typed-into-orchestrator.json` cannot be read, no quote confirms by itself for 24 hours and the server log says so. A message the page sends the orchestrator is typed in only at a free input field, never beside a draft of yours. The view has its own place,
+list cannot. A decision you write on the page is yours at once; the register is `~/.config/bulbboard/decisions.json`. A decision you make in the chat with the orchestrator is confirmed at once too, so nothing you said there waits for a second click; Bulbboard needs proof of it in the orchestrator's transcript, in one of two forms. With `--reply "tak" --shown "<its words>"`: your short reply, a plain yes (one of "tak", "ok", "okej", "leć", "leć dalej", "zgoda", "akceptuję", "pasuje", "jasne", "dobrze", "dawaj", "wydawaj", "wdrażaj", "yes", "go" at the start or the end of a reply of at most four words, such as "tak oba", "ok wdrażaj" or "Tag 1.0.7 tak", with no "nie" among them; anything else may answer something else and is refused), when it is your first message after the orchestrator's last message, which holds those words as whole sentences (compared on letters alone, so markdown and a question mark aside; in its own text on the screen, never a tool call or a sidechain; never right after a sentence that ends in a no; at least 15 characters), typed whole or a prompt suggestion Claude Code offered that you sent with Enter (a suggestion counts only as such a reply, never as a quote: a model wrote it): not while the orchestrator was still working, nothing pasted, no question, no reply that starts with a no, no condition or "but" ("ale", "tylko", "jeśli", "if"), at most 300 characters, in the last 24 hours. Then those words, exactly as you saw them and in the language you read them, are the decision: Bulbboard checked them literally, and any text the orchestrator wrote beside them is kept only as its note ("Orchestrator's note, not the decision"). The words shown must not also stand in a worker's or a reviewer's text that Bulbboard can read. Only the orchestrator relays a reply; a worker, the CLI outside a session and the page are refused (on the page you write the decision itself). With `--quote`: your own words, which are then what is in force (the orchestrator's text only when it says the same words, else it is kept as its note), found as whole sentences of a message you typed into the orchestrator in the last 24 hours: exactly (only white space, letter case and the closing full stop may differ), at least 15 characters, never holding a question mark, never right after nor holding a negation that ends a sentence such as "No.", and not also in text a worker or a reviewer wrote that Bulbboard can read (a report or task note, a review report, a session's latest replies; compared on letters alone, so markdown marks hide nothing), since you may have pasted from there. A sentence starts at the start of a line or after . ! ? or … followed by a capital letter, never after a full stop that ends an abbreviation ("e.g.", "i.e.", "etc."), a number ("2.") or one letter, so "we are not doing this, i.e. push to main" is one sentence and its end is no quote; too few cuts only means the decision waits for Confirm. The view, the anchor, the handoff file and `bulbboard decisions` show the text in force with your quote ("from your message at HH:MM"), or, for one confirmed by your reply, the words you answered with your reply ("your reply at HH:MM"). Without such proof, a decision the orchestrator wrote down shows "not confirmed yet" under Open questions, a question that waits for you, until you press Confirm or, after your answer in the chat, the orchestrator runs `bulbboard decisions confirm <id> --reply ... --shown ...`, which makes the words you answered its text; the anchor says so. Open questions holds only what waits for you: the questions and blockers the orchestrator records when it needs you. The orchestrator is told which happened, and why a proof failed. A paste Claude Code marks (`<pasted_content>`), a tool result, a system reminder, the compaction summary and any text Bulbboard typed into the orchestrator (a message sent from the page, its own notices, "continue", a start prompt; their hashes are kept in `typed-into-orchestrator.json`) never count, and a session other than the orchestrator cannot send it a message at all. A paste Claude Code does not mark (2.1.323 marks none) cannot be told from typing; the view says so on each such decision. If `typed-into-orchestrator.json` cannot be read, no quote confirms by itself for 24 hours and the server log says so. A message the page sends the orchestrator is typed in only at a free input field, never beside a draft of yours. The view has its own place,
 Decisions, with a text on top on what the list is and why Confirm matters, and the number not yet confirmed next to its name; Calls for you has one line, "N decisions wait for your Confirm", while any is
 unconfirmed. The view has up to four parts, each with a one-sentence caption under its title: Open questions, a fixed block on top that is always shown, with its count (only what waits for you: the questions the orchestrator recorded, not confirmed, with Confirm; with none, a lamp and a line say that nothing waits for you), Pinned (the confirmed ones you pinned; the part shows once one is pinned), In force (the other confirmed ones, with Edit, Pin and Retire, and Retire all unpinned) and Retired, which lists the newest five and Show all (N) for the rest, and says why each left (replaced, moved to history by age, by Retire all unpinned, or retired by hand). From two waiting decisions up, Open questions has Confirm all: a question with the count, then one request with the ids the list shows (one the orchestrator writes meanwhile waits for its own Confirm), and an Undo, for as long as the page is open, that puts that batch back under Open questions; the server keeps the batch, so Undo works after a server restart too. You correct a text or retire a decision there; a retired or replaced one stays under Retired, never deleted. Only you and the orchestrator write to it; a worker is refused.
 
@@ -701,9 +705,9 @@ Numbers only, never what a transcript says.
 
 ### Background sessions
 
-Reload plugins and Stop all, for every background session at once, and the starts queued for room with Edit and Cancel. The sessions themselves, each with its state and its context column (the context size under a bar, the model and the effort), are in Repos; Activity has the plan usage and the two token charts.
+At the top of Repos while one runs or waits: the background sessions that run as tiles (each with its lamp, its model and since when), Reload plugins and Stop all beside them, for every background session at once, and the starts queued for room with Edit and Cancel. With none running and none waiting the section is not there, so it is never buttons alone. Each session's context column (the context size under a bar, the model and the effort) is in its repo's row; Activity has the plan usage and the two token charts.
 
-- **Where:** `#/health` (Background sessions), `#/repos` (the context column).
+- **Where:** `#/repos` (Background sessions, and the context column).
 
 ### Heavy runs
 
@@ -782,11 +786,13 @@ you approve its code, and again after each change. More in [docs/modules.md](mod
 
 ### Health
 
-What is wrong or worth a look: MCP servers that are down or need sign-in, outdated npm packages per repo,
-the setup, Keep awake, stopped sessions, the leftover processes Bulbboard ended, and where each piece of
-data comes from.
+What is wrong or worth a look, every item a tile ([health.md](health.md)): at the top only what you can act on,
+each with the button that fixes it where a Bulbboard power does (Set up findings, Trust the reviews folder); then
+MCP servers, a server that failed first, and over 12 of them two collapsible groups, Not connected and Connected,
+each with its count, opened or closed as you left them; Setup with what is done; Keep awake; Folder trust; Claude Code. What
+works is lit gold, what failed is a still rose disc cut by a bar, a server that is not signed in is calm.
 
-- **Where:** `#/health`.
+- **Where:** `#/health`. The background sessions, with Reload plugins and Stop all, are in Repos.
 
 ### Checkup
 
@@ -797,7 +803,8 @@ changed. An older Claude Code than the minimum starts and warns.
 
 ### The setup panel
 
-Whether Claude Code is found and signed in, and each change `npm run setup` makes, with undo.
+Whether Claude Code is found and signed in, and each change `npm run setup` makes, with undo. Health's Setup
+section shows what is done; what is left is a tile at the top of Health.
 
 - **Where:** `#/health` (Setup); `#/setup`.
 

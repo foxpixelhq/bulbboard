@@ -215,8 +215,9 @@ export async function checkCounts(page: Page, state: DashboardState, view: View,
 
   if (view === 'health') {
     const servers = state.mcp ?? [];
-    // No list with no server (a line says none is configured): the page is asked either way.
-    soft('rows in MCP servers', await rowsOf('MCP servers'), servers.length);
+    // One tile per server, in its group, open or closed (none with no server: a line says none is configured).
+    soft('tiles in MCP servers', await page.locator('#mcp .tile').count(), servers.length);
+    expect.soft(await tilesOutOfLine(page), 'tiles line up (docs/design-system.md)').toEqual([]);
   }
 
   if (view === 'agents' && agents) {
@@ -311,6 +312,44 @@ function inkUnderAbove(empty: Locator): Promise<number> {
       if (own && box.width > 0 && box.height > 0 && box.bottom <= art.top + 0.5) above = Math.max(above, box.bottom);
     }
     return Math.round(art.top + 14 - above);
+  });
+}
+
+/**
+ * Tiles line up (docs/design-system.md): in a grid of two columns or more every tile is as tall as the others, and in
+ * each row the lamps, the names and the feet stand on one line; in one column each tile takes its own height (the grid's
+ * rows are auto). What is out of line, as words; none is right.
+ */
+export async function tilesOutOfLine(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const off: string[] = [];
+    const round = (n: number) => Math.round(n);
+    for (const grid of document.querySelectorAll<HTMLElement>('.tiles.even')) {
+      if (!grid.checkVisibility()) continue;
+      const tiles = [...grid.children].filter((t): t is HTMLElement => t instanceof HTMLElement && t.checkVisibility());
+      if (tiles.length === 0) continue;
+      const name = `${grid.closest('section[id], [id]')?.id ?? '?'} ${grid.className}`;
+      const rows = new Map<number, HTMLElement[]>();
+      for (const t of tiles) {
+        const top = round(t.getBoundingClientRect().top);
+        rows.set(top, [...(rows.get(top) ?? []), t]);
+      }
+      // The columns the grid lays out, not the tiles it holds: one tile in a grid of three is still a grid of three.
+      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      if (columns < 2) {
+        if (getComputedStyle(grid).gridAutoRows !== 'auto') off.push(`${name}: one column with rows of ${getComputedStyle(grid).gridAutoRows}, not each tile its own height`);
+        continue;
+      }
+      const heights = [...new Set(tiles.map((t) => round(t.getBoundingClientRect().height)))];
+      if (heights.length > 1) off.push(`${name}: ${columns} columns, tiles ${heights.join(', ')} px tall`);
+      for (const row of rows.values()) {
+        for (const [part, edge] of [['.lamp', 'top'], ['strong', 'top'], ['.tile-foot', 'bottom']] as const) {
+          const at = [...new Set(row.map((t) => t.querySelector(part)).filter((e): e is Element => e !== null).map((e) => round(e.getBoundingClientRect()[edge])))];
+          if (at.length > 1) off.push(`${name}: the ${part} ${edge}s of a row at ${at.join(', ')}`);
+        }
+      }
+    }
+    return off;
   });
 }
 

@@ -80,11 +80,12 @@ test.describe('the Now strip', () => {
     await assertLegend(
       app,
       [
-        'Working: lit, steady; a session that runs now',
+        'Working: lit, steady; a session that runs now, or something that works',
         'Calling: waiting for you; a ring around it, pulsing, the only one that moves',
+        'Failed: a disc cut by a bar, still; broken until it is fixed',
         'Quiet: unlit; a word beside it says why (idle, on hold, plan limit, stopped, no session)',
       ],
-      ['busy', 'waiting', 'quiet'],
+      ['busy', 'waiting', 'failed', 'quiet'],
     );
 
     const stopped = calm();

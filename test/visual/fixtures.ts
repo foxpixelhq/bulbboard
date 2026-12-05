@@ -33,7 +33,7 @@ export type StateName = (typeof STATES)[number];
 
 /** A state for the page, with what its terminals show and what reading a session or a review answers. */
 export interface Fixture {
-  name: StateName | 'stale' | 'busy' | 'untrusted' | 'trusted' | 'trust-error' | 'notifications-off';
+  name: StateName | 'stale' | 'busy' | 'untrusted' | 'trusted' | 'trust-error' | 'notifications-off' | 'health-crowd';
   state: DashboardState;
   extras: DemoExtras;
 }
@@ -453,6 +453,37 @@ export function busy(): Fixture {
       },
       tabRecovery: { savedAt: NOW - DAY, setAside: `${DEMO_HOME}/.config/bulbboard/tabs.unreadable.json` },
       updates: staleBuild(inputs.updates),
+    },
+    extras,
+  );
+}
+
+/**
+ * Health as the accepted mockups drew it (a crowded Mac, every name made up): 36 MCP servers, 22 connected, 13 not
+ * signed in and 1 that failed with a raw error the page must not show; at the top plan usage fed by a status line of
+ * the person's own, findings not set up, the reviews folder not trusted and a repo folder macOS may get in the way of.
+ * No name of a real Mac's servers: a long plugin name with its colons stands in for the ones that break a line.
+ */
+export function healthCrowd(): Fixture {
+  const { inputs, extras } = demo();
+  const server = (name: string, health: 'connected' | 'needs-auth' | 'failed', statusText: string) => ({ name, target: 'https://mcp.example.com/mcp', transport: 'http' as const, origin: 'claude.ai' as const, health, statusText, npmPackage: null });
+  const connected = ['Notes', 'Calendar', 'Tickets', 'Design files', 'Docs search', 'Browser', 'CRM', 'Chat', 'Billing', 'Wiki', 'Mail', 'Drive', 'Sheets', 'Slides', 'Metrics', 'Logs', 'Meetings', 'Forms', 'Maps', 'Translate', 'plugin:browser-tools-example:browser-tools', 'plugin:test-runner:test-runner'];
+  const signIn = ['Tasks', 'Boards', 'Storage', 'Whiteboard', 'Support desk', 'Inbox', 'Roadmap', 'Projects', 'Handbook', 'Photos', 'Expenses', 'plugin:library-docs:library-docs', 'plugin:design-kit:design-kit'];
+  const servers = [
+    ...connected.map((n) => server(`claude.ai ${n}`, 'connected', '✓ Connected')),
+    ...signIn.map((n) => server(`claude.ai ${n}`, 'needs-auth', '! Needs authentication')),
+    server('plugin:code-host:code-host', 'failed', '✗ Failed to connect — HTTP 400: the example server turned the made-up token away'),
+  ];
+  const trust = inputs.trust!;
+  return build(
+    'health-crowd',
+    {
+      ...inputs,
+      mcp: snapOf({ servers, unparsed: [] }),
+      setup: { ...inputs.setup!, statusLine: 'other', skill: false, claudeMd: false },
+      limits: { ...inputs.limits, readAt: null },
+      trust: { ...trust, folders: trust.folders.map((f) => (f.kind === 'reviews' ? { ...f, trusted: false, by: null, from: null } : f)) },
+      checkup: { ...inputs.checkup!, folders: [{ path: `${DEMO_HOME}/Documents/GitHub`, protectedBy: 'Documents', icloud: true }] },
     },
     extras,
   );

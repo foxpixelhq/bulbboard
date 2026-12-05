@@ -628,14 +628,15 @@ dialog[data-opened='pointer'] :focus-visible {
 
 /* lamp block: begin */
 /* ---------- lamps ---------- */
-/* As on an old telephone exchange, every lamp of the page has three looks, by what you must do (decided
-   2026-11-19): Working is lit all over and steady, something of yours at work now; Calling is rose with a ring
-   apart from its face, pulsing, you must act, the only look that moves; Quiet is unlit, a dark face in a mauve
-   ring, for everything else (fine, idle, on hold, a plan limit Bulbboard continues after the reset, unknown,
+/* As on an old telephone exchange, every lamp of the page has four looks, by what you must do (decided
+   2026-11-19, Fails added with the Health redesign, docs/design-system.md): Working is lit all over and steady,
+   something that works or runs; Calling is rose with a ring apart from its face, pulsing, you must act, the only
+   look that moves; Fails is a still rose disc cut by a bar, something failed; Quiet is unlit, a dark face in a
+   mauve ring, for everything else (idle, on hold, a plan limit Bulbboard continues after the reset, unknown,
    stopped, off, none). A word beside the lamp says which quiet one it is (SESSION_WORDS in dom.js); the shape
-   never does, and there is no fourth. A session's lamp and any other mark of the page (Health, Inbox, setup,
+   never does, and there is no fifth. A session's lamp and any other mark of the page (Health, Inbox, setup,
    the exchange lamp, the loading screen's board, the Mac menu bar) are drawn by the same helper, lamp() in
-   dom.js, which maps each state a mark can have to one of the three. Each stands 3:1 or more against what is
+   dom.js, which maps each state a mark can have to one of the four. Each stands 3:1 or more against what is
    behind it in both themes (WCAG 1.4.11), Quiet by its ring, and its word carries the state at the text's own
    contrast. Only the call moves, by opacity alone, which the compositor animates without painting;
    test/e2e/motion.spec.ts holds all of this.
@@ -714,6 +715,19 @@ dialog[data-opened='pointer'] :focus-visible {
   border: var(--ring) solid var(--lamp-call-ring);
   border-radius: 50%;
   pointer-events: none;
+}
+
+/* Fails: a full rose disc, still, cut through its middle by a 2 px bar in the page's night, the sign for no entry
+   (docs/design-system.md, Lamps). Rose and full, so it never reads as fine; still, because a failure does not call
+   for an answer now; the bar, so it reads apart from Working and Calling without colour. The face deepens from
+   --bad-ink (rose on the dark page, darker on paper) to the call's low stop, its band the call's edge with no gap.
+   Every size is an even number of pixels, so the bar's edges fall on whole pixels. */
+.lamp[data-state='failed'] {
+  --edge: var(--lamp-call-edge);
+  background:
+    linear-gradient(transparent calc(50% - 1px), var(--night) calc(50% - 1px), var(--night) calc(50% + 1px), transparent calc(50% + 1px)),
+    radial-gradient(circle at 50% 50%, var(--bad-ink) 0%, var(--lamp-call-face-lo) 100%);
+  box-shadow: var(--band);
 }
 
 /* A small lamp has no glow: a lit one stands out by its face and its band; a quiet one by its ring. After the
@@ -6618,18 +6632,245 @@ small.block {
   background: var(--panel);
 }
 
+/* The left edge follows the lamp (docs/design-system.md, Tile): peach needs you, rose fails, gold works (--gold-mark,
+   darker on paper, where gold is 1.2:1), the line's colour for what is off. */
 .tile[data-tone='bad'] {
   border-left-color: var(--rose);
+}
+
+.tile[data-tone='ok'] {
+  border-left-color: var(--gold-mark);
+}
+
+.tile[data-tone='off'] {
+  border-left-color: var(--line);
+}
+
+/* The tone colours the edge, the lamp and the mark word only: the name is --ink at every tone (docs/design-system.md,
+   Tile), not the page-wide rose of [data-tone='bad']. */
+.tile[data-tone] {
+  color: var(--ink);
 }
 
 .tile .lamp {
   margin-top: 6px;
 }
 
+/* The text column: the name, the sentence, then the button at the tile's foot, so the buttons of a row share a line. */
+.tile > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+/* A name breaks after a colon (the <wbr> nameParts leaves) before anywhere else; its mark word never breaks. */
+.tile strong {
+  max-width: 100%;
+}
+
+.tile .mark-word {
+  white-space: nowrap;
+}
+
 .tile p {
-  margin: 2px 0;
+  margin: 2px 0 0;
   color: var(--ink-soft);
   font-size: 13.5px;
+}
+
+.tile-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* Calm: no fill, the name a step lighter and the sentence quieter, so a section reads as a reference, not an alarm. */
+.tile[data-weight='calm'] {
+  background: transparent;
+}
+
+.tile[data-weight='calm'] strong {
+  font-weight: 550;
+}
+
+.tile[data-weight='calm'] p {
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+.tiles.calm {
+  gap: 8px;
+}
+
+/* Even rows (docs/design-system.md, tiles line up): in two columns or more every row is as tall as the grid's tallest
+   tile. In one column no tile stands beside another, so each takes its own height. The query reads the section's
+   content box, which has no gutter, so two 300 px columns and their gap fit from 610 px. */
+.tiles.even {
+  grid-auto-rows: 1fr;
+}
+
+@container (max-width: 609.98px) {
+  .tiles.even {
+    grid-auto-rows: auto;
+  }
+}
+
+/* Health's top and its sections, and Repos' background sessions: the page's section label, one sentence, then tiles.
+   More space above a section than inside it. */
+.health-top {
+  margin: 0 var(--gutter);
+  container-type: inline-size;
+}
+
+.health-section {
+  margin: 28px var(--gutter) 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  container-type: inline-size;
+}
+
+.health-section:last-child {
+  margin-bottom: 64px;
+}
+
+.health-top .tiles,
+.health-section .tiles,
+.fleet-section .tiles {
+  padding: 0;
+}
+
+.section-label {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.section-lede {
+  margin: 2px 0 10px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.section-head .section-lede,
+.section-head .fleet-bar {
+  margin-bottom: 0;
+}
+
+.fleet-section {
+  margin-bottom: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  container-type: inline-size;
+}
+
+.fleet-section[hidden] {
+  display: none;
+}
+
+/* A group of tiles (docs/design-system.md, collapsible group head): the button keeps the same box open or closed, so
+   nothing moves on toggle but the chevron; the summary under it says what is inside. */
+.tile-group {
+  margin-bottom: 10px;
+}
+
+.group-head {
+  margin: 0;
+  font: inherit;
+}
+
+.group-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Pressed is the hover look on pointer-down, at once, so a touch screen answers too. */
+.group-button:hover,
+.group-button:active {
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+}
+
+.group-button:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+.group-button::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  margin-left: auto;
+  border-right: 2px solid var(--ink-soft);
+  border-bottom: 2px solid var(--ink-soft);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 200ms ease-out;
+}
+
+.group-button[aria-expanded='true']::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.group-count {
+  color: var(--ink-faint);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.group-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding-left: 13px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.group-body {
+  padding: 8px 0 6px;
+}
+
+.group-body[hidden] {
+  display: none;
+}
+
+/* The tile that leads its group or its short list (the one that fails) sits in its own grid, in the same columns, above the rest. */
+.tiles.lead + .tiles {
+  padding-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-button::after {
+    transition: none;
+  }
 }
 
 /* Health's one action may be a link to docs/health.md: the quiet button, as a link. */
@@ -6638,10 +6879,6 @@ a.quiet-button {
   align-items: center;
   width: fit-content;
   text-decoration: none;
-}
-
-.tile a.quiet-button {
-  margin-top: 4px;
 }
 
 /* What changed in Claude Code's configuration, folded under its tile. */

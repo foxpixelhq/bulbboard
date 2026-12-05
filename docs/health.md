@@ -1,9 +1,26 @@
 # Health
 
-The Health view says what Bulbboard depends on and whether it works. Every item there is one short sentence and at
-most one action; what needs more words is here, and the item links to its heading. A working service or a passing
-check is Quiet (Working is only for a session running now), a problem shows Calling, and what is off is Quiet too
-([the lamps](features.md#the-lamps)).
+The Health view says what Bulbboard depends on and whether it works. Every item there is a tile: its lamp, its name,
+one short sentence and at most one action; what needs more words is here, and the item links to its heading. No
+path and no command is on the page.
+
+- **At the top**: only what you can act on, each item once. Where a Bulbboard power fixes it (plan usage, the findings
+  skill, the trust of Bulbboard's own folders, start at login), its button makes the change at once, as the power's
+  switch in the setup guide does; elsewhere it links here. "N things to look at" counts these.
+- **MCP servers**: a tile each, a server that failed first. Over 12 servers ([design-system.md](design-system.md#tile),
+  over about 12 items) they go into two groups, Not connected and Connected, each with its count. Not connected
+  comes first, with a server that failed leading it; it opens by itself when one failed. Open or closed is
+  remembered in this browser.
+  A server that is not signed in is calm: no tile at the top, not counted, an unlit lamp and the words "not signed
+  in"; sign in from Claude Code when you need it. One that failed says so in one sentence; `claude mcp get <name>` in
+  a terminal shows why.
+- **Setup**: what is done; what is left is at the top.
+- **Keep awake**, **Folder trust**, **Claude Code**: one tile each, or one per folder.
+
+What works is lit gold (a connected server, a step done, a trusted folder, the Mac held awake), what needs you calls,
+what failed is a still rose disc cut by a bar, and what is off or not signed in is unlit
+([the lamps](features.md#the-lamps), [design-system.md](design-system.md#lamps)). The background sessions, with
+Reload plugins and Stop all, are in Repos.
 
 ## Old login
 
@@ -26,10 +43,10 @@ What to do:
 ## Changed surface
 
 Bulbboard reads Claude Code's output and files ([claude-dependencies.md](claude-dependencies.md)). The checkup runs
-after the first sessions are read and on Check again in the Claude Code panel. A failed check means Claude Code
+after the first sessions are read and on Check again on the Claude Code tile. A failed check means Claude Code
 changed something Bulbboard reads: look for a Bulbboard update, and hold the mouse over the item for the check's own
-words. The panel says "Works with Claude Code <version>" first and lists only the checks that failed; Details holds
-every check. A check that could not be told (a Claude Code newer than the `claude --help` Bulbboard recorded, no
+words. The tile says "Works with Claude Code <version>", or how many surfaces changed; each check that failed is a
+tile at the top of Health; Details holds every check. A check that could not be told (a Claude Code newer than the `claude --help` Bulbboard recorded, no
 usage reading yet) is "not checked" there, not a problem.
 
 ## Protected folders
@@ -60,7 +77,9 @@ Claude Code starts a background session only in a folder you trusted. Trusting a
 folder's own `.claude` settings, hooks and MCP servers (`.mcp.json`) without asking first: code from the folder runs
 on this Mac as you. Trust only folders whose contents you trust.
 
-Trust in Health asks once, in the folder's own row, before anything is changed. Bulbboard sets
+Trust in Health asks once, in the folder's own tile, before anything is changed. Bulbboard's own folders (the
+orchestrator's, the reviews folder) are a tile at the top instead, whose button is the setup guide's power "Trust for
+Bulbboard's own folders". Bulbboard sets
 `hasTrustDialogAccepted` for the folder in `~/.claude.json` and keeps a copy of that file as it was; to take trust
 back, set it to `false` there.
 
@@ -72,7 +91,8 @@ never a repo inside it, so each repo needs its own. Your home folder is never tr
 Bulbboard runs `caffeinate -i -s` on a Mac so it does not fall asleep in the middle of a session's reply: `-i` holds
 off idle sleep, `-s` system sleep while the Mac is on AC power (on battery, `-s` does nothing). Neither stops a
 MacBook from sleeping when its lid closes, unless it is on power with an external display connected. The display can
-still turn off. On Linux the holder is `systemd-inhibit`. Change… sets the choice (the `keepAwake` setting).
+still turn off. On Linux the holder is `systemd-inhibit`. Change keep awake… sets the choice (the `keepAwake`
+setting).
 
 ## Stopped sessions
 
@@ -102,6 +122,7 @@ stop Bulbboard.
 
 ## Plugins
 
+Reload plugins and Stop all are in Repos, beside the background sessions they act on, while one runs or waits.
 Reload plugins types `/reload-plugins` into each idle background session; working and waiting ones are skipped.
 Stop all stops every background session and keeps its conversation; the orchestrator keeps running.
 

@@ -46,11 +46,13 @@ export function fill(el, ...children) {
 }
 
 /**
- * The three looks every lamp of the page has, by what the person must do: Working (lit, steady) when something of
- * theirs runs now, Calling (a ring around it, pulsing, the only look that moves) when they must act, and Quiet
- * (unlit) for everything else: fine, idle, on hold, unknown, off, none. A word beside the lamp (`lampWord`,
- * `markWord`) tells the quiet ones apart; the look never does.
- * `warn` (something to look at) and `bad` (something failed) are things the person must act on, so they call.
+ * The four looks every lamp of the page has, by what the person must do (docs/design-system.md, Lamps): Working (lit,
+ * steady) when something works or runs, Calling (a ring around it, pulsing, the only look that moves) when they must
+ * act, Fails (a full rose disc cut by a bar, still) for what failed and stays failed until fixed, and Quiet (unlit) for
+ * everything else: idle, on hold, unknown, off, none. A word beside the lamp (`lampWord`, `markWord`) tells the quiet
+ * ones apart; the look never does.
+ * `warn` (something to look at) calls; `bad` (something failed) fails: it does not call for an answer now, and it
+ * must never read as fine.
  * @param {LampState} state what the mark is in
  * @returns {LampLook}
  */
@@ -75,10 +77,10 @@ const reported = new Set();
  * @typedef {'busy' | 'waiting' | 'idle' | 'others' | 'limited' | 'interrupted' | 'stopped' | 'unknown' | 'off' | 'ok' | 'warn' | 'bad' | 'quiet'} LampState
  */
 
-/** The three looks. @typedef {'busy' | 'waiting' | 'quiet'} LampLook */
+/** The four looks. @typedef {'busy' | 'waiting' | 'failed' | 'quiet'} LampLook */
 
 /**
- * Everything a state is, in one place: its `look` (one of the three), the short `word` beside a lamp (the look's own,
+ * Everything a state is, in one place: its `look` (one of the four), the short `word` beside a lamp (the look's own,
  * working or calling, or why it is quiet) and the `label`, the full one of a row, a card, a tab. The word is in
  * the label, except for others, whose word is "on hold" and whose label "Waiting on others" is the same thing.
  * The first ones are a session's; ok, warn and bad are the page's other marks', quiet the Now strip's.
@@ -96,7 +98,7 @@ export const SESSION_WORDS = {
   off: { look: 'quiet', word: 'no session', label: 'No session' },
   ok: { look: 'quiet', word: 'ok', label: 'Ok' },
   warn: { look: 'waiting', word: 'needs you', label: 'Needs you' },
-  bad: { look: 'waiting', word: 'failed', label: 'Failed' },
+  bad: { look: 'failed', word: 'failed', label: 'Failed' },
   quiet: { look: 'quiet', word: 'quiet', label: 'Quiet' },
 };
 
@@ -124,6 +126,37 @@ export function lamp(state, extraClass = '') {
  */
 export function markWord(state, text) {
   return h('span', { class: 'mark-word', dataset: { state } }, ' ', text ?? lampWord(state));
+}
+
+/**
+ * A name's parts, each kept whole, so a long name breaks only after a colon: plugin:, github:, github. A part longer
+ * than its box still wraps at the box's edge.
+ * @param {string} name
+ */
+export const nameParts = (name) => name.split(/(?<=:)/);
+
+/**
+ * A tile (docs/design-system.md, Tile): one item with a state, its lamp, its name with the mark word, one sentence and
+ * at most one button, in one of two weights. `needs` is filled and stands forward (the top of a view, an item that
+ * fails); `calm` has no fill and a quieter sentence (every other item of a section). `tone` is its left edge: warn
+ * (needs you), bad (fails), ok (works) or off. What the tile holds under its sentence (`details`) and its button
+ * (`foot`) are given whole; the foot stands at the tile's foot, so the buttons of a row share a line.
+ * @param {{ tone: 'warn' | 'bad' | 'ok' | 'off', weight: 'needs' | 'calm', lamp: LampState, name: string, word?: string | null, wordState?: LampState, text?: string | null, tip?: string | null, details?: Child, foot?: Child, key?: string }} item
+ */
+export function tile({ tone, weight, lamp: state, name, word = null, wordState, text = null, tip = null, details = null, foot = null, key }) {
+  return h(
+    'article',
+    { class: 'tile', dataset: { tone, weight, key } },
+    lamp(state, 'small'),
+    h(
+      'div',
+      {},
+      h('strong', {}, nameParts(name).map((part, i) => [i ? h('wbr') : null, part]), word ? markWord(wordState ?? state, word) : null),
+      text ? h('p', { dataset: { healthText: '' }, title: tip }, text) : null,
+      details,
+      foot ? h('div', { class: 'tile-foot' }, foot) : null,
+    ),
+  );
 }
 
 /** @param {number | null | undefined} ts */

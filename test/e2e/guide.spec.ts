@@ -35,7 +35,8 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   await guide.assertPlan([/Start at login/], /Not available yet|LaunchAgent|systemd|Show the change|Set it up/);
   await expect(guide.power('Start at login'), 'off, and it can be switched on').toHaveAttribute('aria-checked', 'false');
   await expect(guide.power('Start at login')).toBeEnabled();
-  await guide.assertPanel([/systemd user unit/], [/LaunchAgent/]);
+  // Off, it is not in Health's Setup (only what is done is) but a tile at the top, with the button that sets it up.
+  await guide.assertPanel([/the other 1 is at the top\./], [/Start at login/, /LaunchAgent/]);
 
   // macOS: the panel names the LaunchAgent.
   const mac = demoState(Date.now());
@@ -55,7 +56,8 @@ test('the guide and the Setup panel say what Start at login is on Linux, on macO
   await guide.open();
   await guide.openPlanStep('The app and start at login', [item({ unavailable: 'Start at login is not available on Windows yet.' })]);
   await guide.assertPlan([/Start at login is not available on Windows yet\./, /Not available yet/], /Set it up|Done|Show the change/);
-  await guide.assertPanel([/Start at login is not available on Windows yet\./], [/npm run setup can start it at login/, /\d+ things? left to set up/]);
+  // Health's Setup shows what is done: a step this system does not have is neither there nor at the top.
+  await guide.assertPanel([], [/Start at login/]);
 });
 
 // ---------------------------------------------------------------------------------------------------------

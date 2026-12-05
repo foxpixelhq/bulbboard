@@ -173,6 +173,9 @@ ${rows}
   "When risky" is the risk rule in SKILL.md.
 - **Research** changes no repo: its gate checks the report, \`${bb} review <report file> --task <id>\`.
 - \`${bb} reviewers\` lists the roles of each preset; a kind's council is the first seats of its preset.
+- **Design work** (mockups, the look of a view, its words; kind \`ux\`) is started as the design agent,
+  \`${bb} start <repo> --role design-principal -- "<the task>"\`: mockups reach the person before any implementation,
+  and a design-principal review comes before the person sees the work.
 
 ## Worked cases
 

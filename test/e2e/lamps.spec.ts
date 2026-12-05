@@ -17,20 +17,20 @@ test.describe('the three looks on every surface', () => {
     test.setTimeout(test.info().timeout * 2);
     await openPage(app, 'health');
 
-    // Health: a check, a tile and an MCP server that need you call; what works or passes is Quiet, each with its word.
-    // What is fine is one line each (Setup, the trusted folders) until Show all opens it: open both.
-    await app.page.locator('#setup-panel, #trust-panel').getByRole('button', { name: /^Show all/ }).evaluateAll((buttons) => buttons.forEach((b) => (b as HTMLElement).click()));
-    await expect(app.page.locator('#setup-panel, #trust-panel').getByRole('button', { name: 'Hide them' })).toHaveCount(2);
+    // Health (docs/design-system.md, gold means works): what works is lit gold, what needs you calls, what is off or not
+    // signed in is unlit, each with its word in lower case. What is fine is folded (the trusted folders, the MCP groups): open them.
+    await app.page.locator('#trust-panel').getByRole('button', { name: /^Show all/ }).click();
+    const closed = app.page.locator('#mcp .group-button[aria-expanded="false"]');
+    while ((await closed.count()) > 0) await closed.first().click();
+    await expect(app.page.locator('#mcp .group-button[aria-expanded="false"]')).toHaveCount(0);
     await assertThreeLooks(app, '#view-health');
-    await assertMark(app, '#view-health', /^Linear needs you/, 'warn', /needs you/i, 'the MCP tile');
-    await assertMark(app, '#view-health', /^Linear Needs authentication/, 'warn', /Needs authentication/, 'the MCP server row');
-    await assertMark(app, '#view-health', /^GitHub Connected/, 'ok', /Connected/, 'a connected MCP server');
-    await assertMark(app, '#view-health', /^Claude Code done/, 'ok', /done/i, 'a check that is done');
-    await assertMark(app, '#view-health', /^mobile-app .*Not trusted/, 'warn', /Not trusted|needs you/i, 'a folder Claude Code does not trust');
-    await assertMark(app, '#view-health', /^Orchestrator .*Trusted/, 'ok', /Trusted/, 'a trusted folder');
-    await assertMark(app, '#view-health', /^Awake while sessions work/, 'ok', /Awake/, 'keep awake on Health');
-    await assertMark(app, '#view-health', /^Works with Claude Code [\d.]+/, 'ok', /Works with/, 'Claude Code, nothing it reads changed');
-    await assertMark(app, '#view-health', /^Start at login done/, 'ok', /done/, 'a setup item that is done');
+    await assertMark(app, '#view-health', /^Linear not signed in/, 'off', /not signed in/, 'an MCP server not signed in: calm');
+    await assertMark(app, '#view-health', /^GitHub$/, 'busy', /GitHub/, 'a connected MCP server: lit gold, its group says Connected');
+    await assertMark(app, '#view-health', /^mobile-app not trusted/, 'warn', /not trusted/, 'a folder Claude Code does not trust');
+    await assertMark(app, '#view-health', /^orchestrator trusted/i, 'busy', /trusted/, 'a trusted folder');
+    await assertMark(app, '#view-health', /^Sleep held off/, 'busy', /held off/, 'keep awake on Health');
+    await assertMark(app, '#view-health', /^Claude Code Works with Claude Code [\d.]+/, 'busy', /Works with/, 'Claude Code, nothing it reads changed');
+    await assertMark(app, '#view-health', /^Start at login done/, 'busy', /done/, 'a setup item that is done');
 
     // Two sessions call: the oldest is in the call slot, the other is listed in the Inbox, with its lamp.
     app.demo.useState(withSecondCall(demoState(Date.now())));
@@ -144,16 +144,14 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
     await expect(dot(app, 'health')).toHaveAttribute('data-tone', '');
     await expect(tiles).toHaveCount(0);
     const inputs: Array<[string, (s: any, arg?: any) => void, string, unknown?]> = [
-      ['a server failed to connect', (s) => Object.assign(s.mcp[0], { health: 'failed', statusText: 'Failed to connect' }), 'Linear failed'],
-      ['a server needs you to sign in', (s) => Object.assign(s.mcp[0], { health: 'needs-auth', statusText: 'Needs authentication' }), 'Linear needs you'],
-      ['a surface Claude Code changed', (s) => (s.checkup.checks[1].ok = false), 'Flags: --bg'],
+      ['a surface Claude Code changed', (s) => (s.checkup.checks[1].ok = false), 'Flags'],
       ['a source that could not be read', (s) => (s.sources.mcp.error = 'boom'), 'Mcp could not be read'],
       ['the session cleanup failed', (s) => (s.cleanup.error = 'disk full'), 'Removing stopped sessions failed'],
       ['the leftover clean-up failed', (s) => (s.leftovers.error = 'ps failed'), 'Ending leftover processes failed'],
       ['no status line', (s) => (s.setup.statusLine = 'none'), 'Plan usage'],
       ['Claude Code does not answer', (s) => (s.setup.claudeVersion = null), 'Claude Code'],
       ['Start at login is off', (s) => (s.startAtLogin = { ...s.startAtLogin, on: false }), 'Start at login'],
-      ['an own folder is not trusted', (s) => (s.trust.folders.find((f: any) => f.kind !== 'repo').trusted = false), 'does not trust the orchestrator folder'],
+      ['an own folder is not trusted', (s) => (s.trust.folders.find((f: any) => f.kind !== 'repo').trusted = false), 'Orchestrator folder'],
       ['a skill is missing', (s) => (s.setup.skills = { stale: [], missing: ['bulbboard-backlog-cleanup'], off: [] }), 'Skills'],
       ['the bulbboard-park-finding skill is missing', (s) => (s.setup.skill = false), 'Findings'],
       ['a setting waits for a restart', (s) => (s.settings.restartNeeded = ['keepAwake']), 'Restart Bulbboard'],
@@ -171,10 +169,26 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
       await expect(tiles, `${what}: gone from Health`).toHaveCount(0);
       await expect(dot(app, 'health'), `${what}: the lamp is out`).toHaveAttribute('data-tone', '');
     }
+    // An MCP server is in its own section, never a tile at the top, and lights nothing there: one that failed is
+    // drawn Fails, first of the list, one that is not signed in is calm.
+    const servers: Array<[string, (s: any) => void, string]> = [
+      ['a server failed to connect', (s) => Object.assign(s.mcp[0], { health: 'failed', statusText: 'Failed to connect' }), 'failed'],
+      ['a server is not signed in', (s) => Object.assign(s.mcp[0], { health: 'needs-auth', statusText: 'Needs authentication' }), 'quiet'],
+    ];
+    for (const [what, change, look] of servers) {
+      await app.demo.tweakState(change);
+      await app.demo.pollNow();
+      await expect(app.page.locator('#mcp .tile').first(), `${what}: first of the list`).toContainText('Linear');
+      await expect(app.page.locator('#mcp .tile').first().locator('.lamp'), `${what}: its lamp`).toHaveAttribute('data-state', look);
+      await expect(tiles, `${what}: no tile at the top`).toHaveCount(0);
+      await expect(dot(app, 'health'), `${what}: the lamp stays out`).toHaveAttribute('data-tone', '');
+      await app.demo.untweak();
+      await app.demo.pollNow();
+    }
     // A change that waits for the person says so in its mark, as the sign-in tile does: nothing failed.
     await app.demo.tweakState((s, tile) => (s.configChange = tile), configTile({ who: 'w1', at: 1, lines: ['/Users/ada/.claude/settings.json changed'], details: { '/Users/ada/.claude/settings.json': ['+ permissions.allow[0] = "Bash(curl:*)"'] } }));
     await app.demo.pollNow();
-    await assertMark(app, '#view-health', /^Claude Code's configuration changed/, 'bad', /needs you/i, 'the configuration tile');
+    await assertMark(app, '#view-health', /^Claude Code's configuration changed/, 'warn', /needs you/i, 'the configuration tile: it waits for you, nothing failed');
     // What changed is folded under it, each file with its lines as they are.
     const changed = tiles.filter({ hasText: "Claude Code's configuration changed" }).locator('details.tile-details');
     await changed.locator('summary').click();
@@ -201,6 +215,9 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
       await app.demo.pollNow();
       await expect(tiles.filter({ hasText: title }), `${what}: Health shows it`).toHaveCount(1);
       await expect(dot(app, 'health'), `${what}: the lamp stays out`).toHaveAttribute('data-tone', '');
+      // Calm and unlit, never a lamp without its word: its own, or "worth a look" (docs/features.md, the lamp table).
+      await expect(tiles.filter({ hasText: title }).locator('.lamp'), `${what}: unlit`).toHaveAttribute('data-state', 'quiet');
+      await expect(tiles.filter({ hasText: title }).locator('.mark-word'), `${what}: its word`).toHaveText(/\S/);
       await app.demo.untweak();
       await app.demo.pollNow();
     }

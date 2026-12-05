@@ -170,10 +170,31 @@ export function hidden(facts: LampFacts): string | null {
 
 /**
  * What fills a lamp's face: nothing (`empty`, a ring alone), all of it (`full`), part of it (`half`),
- * stripes (`striped`), or a face with a dot in its middle (`dotted`, as the working lamp had until
- * 2026-11-12).
+ * stripes (`striped`), a face with a dot in its middle (`dotted`, as the working lamp had until
+ * 2026-11-12), or a full face cut by a bar through its middle (`barred`, the Fails look).
  */
-export type Face = 'empty' | 'full' | 'half' | 'striped' | 'dotted';
+export type Face = 'empty' | 'full' | 'half' | 'striped' | 'dotted' | 'barred';
+
+/**
+ * The colour of a bar across the face: a top linear-gradient layer clear at both ends and solid between them, over a
+ * face of its own below. Null for any other face.
+ */
+function barOf(layers: Layer[]): Rgba | null {
+  const [top, ...below] = layers;
+  if (!top || below.length === 0 || top.kind !== 'linear-gradient' || top.stops.length < 3) return null;
+  const solid = top.stops.slice(1, -1);
+  if (top.stops[0]!.color[3] !== 0 || top.stops.at(-1)!.color[3] !== 0 || solid.some((s) => s.color[3] < 1)) return null;
+  return solid[0]!.color;
+}
+
+/** How a barred face's bar stands out from the face it cuts: against the face's worst stop. 0 when the face has no bar. */
+export function barContrast(facts: LampFacts): number {
+  const layers = parseLayers(facts.backgroundImage);
+  const bar = barOf(layers);
+  if (!bar) return 0;
+  const face = layers.slice(1).flatMap((l) => l.stops.map((s) => s.color)).filter((c) => c[3] > 0);
+  return face.length ? Math.min(...face.map((c) => ratio(bar, c))) : 0;
+}
 
 export interface Shape {
   /** Why the lamp cannot be seen at all, or null. */
@@ -209,6 +230,7 @@ export function shapeOf(facts: LampFacts): Shape {
   let face: Face;
   if (layers.length === 0) face = own[3] > 0 ? 'full' : 'empty';
   else if (layers.some((l) => l.kind.startsWith('repeating-'))) face = 'striped';
+  else if (barOf(layers)) face = 'barred';
   else if (layers.length > 1 && layers[0]!.stops.some((s) => s.color[3] === 0)) face = 'dotted';
   else {
     const stops = layers.flatMap((l) => l.stops);

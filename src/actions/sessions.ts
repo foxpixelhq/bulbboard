@@ -8,7 +8,7 @@ import { relayed } from '../relay.ts';
 import { fencedSpec } from '../taskSpec.ts';
 import { readTaskStart, saveTaskStart } from '../tasks.ts';
 import { repoGuardrailsBlock } from '../guardrails.ts';
-import { builtInBrief, readOnlyBrief } from '../workerBrief.ts';
+import { START_ROLES, builtInBrief, designAgentBrief, readOnlyBrief } from '../workerBrief.ts';
 import { expandHome } from '../paths.ts';
 import { lockOpenFlags } from '../platform/fileLock.ts';
 import { SETTINGS } from '../settings.ts';
@@ -26,8 +26,10 @@ import { keepsPlan } from './tasks.ts';
 export function startChoice(
   body: { model?: string | null; effort?: string | null },
   defaults: { defaultModel: string; defaultEffort: string },
+  /** The Design agent model and effort settings, for a start with --role design-principal: they come before the general defaults. */
+  role?: { model: string; effort: string } | null,
 ): { model: string | undefined; effort: string | undefined } {
-  return { model: body.model || defaults.defaultModel || undefined, effort: body.effort || defaults.defaultEffort || undefined };
+  return { model: body.model || role?.model || defaults.defaultModel || undefined, effort: body.effort || role?.effort || defaults.defaultEffort || undefined };
 }
 
 /** A start or a model switch that went through on Fable with a Pro login says what that costs, after its own message. */
@@ -72,6 +74,10 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
         const task = text(body.prompt);
         const readOnly = body.readOnly === true;
         if (readOnly && !task) return refuse('invalid', 'A read-only start needs a task.');
+        // --role: the worker works as that role, after the worker brief (designAgentBrief); one of START_ROLES.
+        const role = text(body.role);
+        if (role && !(START_ROLES as readonly string[]).includes(role)) return refuse('invalid', `--role is one of: ${START_ROLES.join(', ')}.`);
+        if (role && !task) return refuse('invalid', `A start with --role ${role} needs a task.`);
         // --task: the start belongs to a task of the board; refused before anything starts when it cannot.
         const taskId = text(body.task);
         const name = text(body.name) ?? defaultName(path.basename(found.repo.path));
@@ -89,14 +95,21 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
         const boardTask = taskId ? ctx.tasks.get(taskId) : null;
         const spec = task && boardTask?.spec ? fencedSpec(boardTask.id, boardTask.spec, { operator: settings.operator() }) : null;
         const compactAt = settings.get('compactAt');
-        const { model, effort } = startChoice({ model: text(body.model), effort: text(body.effort) }, { defaultModel: settings.get('defaultModel'), defaultEffort: settings.get('defaultEffort') });
+        const { model, effort } = startChoice(
+          { model: text(body.model), effort: text(body.effort) },
+          { defaultModel: settings.get('defaultModel'), defaultEffort: settings.get('defaultEffort') },
+          role ? { model: settings.get('designAgentModel'), effort: settings.get('designAgentEffort') } : null,
+        );
+        // The role's own instructions file, from the review catalog (yours over the built-in one); not found: the brief names the role only.
+        const roleFile = role ? ((await ctx.reviewCatalog().catch(() => null))?.roles.find((r) => r.id === role)?.file ?? null) : null;
+        const roleBrief = role ? designAgentBrief(settings.operator(), { roleFile, designSystem: settings.get('designSystemFile'), skills: settings.get('designAgentSkills') }) : null;
         // Without room (the ceiling, or the Mac with Adapt to the Mac) it waits in the start queue.
         const started = await startQueue.start(
           {
             cwd: found.repo.path,
             name,
             prompt: task,
-            brief: task ? [workerBrief(readOnly), spec, repoGuardrails].filter(Boolean).join('\n\n') : undefined,
+            brief: task ? [workerBrief(readOnly), roleBrief, spec, repoGuardrails].filter(Boolean).join('\n\n') : undefined,
             model,
             effort,
             env: compactAt > 0 ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(compactAt) } : undefined,

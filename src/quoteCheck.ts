@@ -327,19 +327,30 @@ export type ShownReplyCheck =
   | { found: false; why: Exclude<ReplyCheck, { found: true }>['why'] | 'not-assent' | 'shown-too-short' | 'not-shown' | 'worker-text' };
 
 /**
- * The replies that say yes to a decision the orchestrator showed, and nothing else: one of these, or a few in a row
- * ("ok, tak"), with a closing mark at most. Lower case, as foldQuote leaves them. "Zrób najpierw eksport" is no assent.
+ * The words and phrases that say yes to a decision the orchestrator showed. Lower case, as foldQuote leaves them.
+ * A reply is a yes (isAssent) when it opens or closes with one and holds at most MAX_ASSENT_EXTRA other words:
+ * "tak oba", "ok wdrażaj", "Tag 1.0.7 tak", "teraz wygląda dobrze :)". "Zrób najpierw eksport" is no assent.
  */
-export const ASSENTS: readonly string[] = ['tak', 'ok', 'okej', 'leć', 'lec', 'leć dalej', 'lec dalej', 'zgoda', 'akceptuję', 'yes', 'go'];
-const ASSENT_WORD = `(?:${[...ASSENTS]
-  .sort((a, b) => b.length - a.length)
-  .map((a) => a.replace(/ /g, '\\s+'))
-  .join('|')})`;
-const ASSENT = new RegExp(`^${ASSENT_WORD}(?:\\s*,\\s*${ASSENT_WORD}|\\s+${ASSENT_WORD})*[.!…]*$`, 'u');
+export const ASSENTS: readonly string[] = [
+  'tak', 'ok', 'okej', 'leć', 'lec', 'leć dalej', 'lec dalej', 'zgoda', 'akceptuję', 'akceptuje', 'yes', 'go',
+  'pasuje', 'jasne', 'dobrze', 'dawaj', 'wydawaj', 'wdrażaj', 'wdrazaj',
+];
+/** How many words besides the assent a yes may hold ("tak wydawaj", "tag 1.0.7 tak"). */
+const MAX_ASSENT_EXTRA = 3;
+const ASSENT_SET = new Set(ASSENTS);
 
-/** Whether a reply (folded, its last end mark aside) is an assent and nothing more (ASSENTS). */
+/**
+ * Whether a reply (folded) is an assent (ASSENTS) at its start or end with at most MAX_ASSENT_EXTRA words
+ * besides, and no negation among them. A question, "ale", "tylko" or "jeśli" never get here: replyRefusal turns
+ * them away first.
+ */
 export function isAssent(wanted: string): boolean {
-  return ASSENT.test(wanted);
+  // Marks and emoticons are no words: ":)" and "." fall away with the punctuation round each word.
+  const words = wanted.split(/\s+/u).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  if (words.length === 0 || words.some((w) => NEGATION.has(w))) return false;
+  const edge = (size: number) => words.length >= size && (ASSENT_SET.has(words.slice(0, size).join(' ')) || ASSENT_SET.has(words.slice(-size).join(' ')));
+  const size = [2, 1].find(edge);
+  return size !== undefined && words.length - size <= MAX_ASSENT_EXTRA;
 }
 
 /**

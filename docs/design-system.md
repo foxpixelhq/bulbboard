@@ -270,16 +270,16 @@ block; the geometry is [lamps.md](lamps.md).
 | Quiet | `quiet` | Unlit, a dent (`--lamp-off-hi` to `--lamp-off-lo`, `--lamp-dent`) | A mauve ring (`--lamp-off-ring`) | Never | Everything else: idle, off, not signed in, on hold | idle, on hold, stopped, not signed in, allowed |
 | Fails | `failed` | A full disc, rose deepening to `--lamp-call-face-lo` (`--bad-ink` at its heart, so paper darkens it), crossed by a bar: 2 px tall across the face's whole width, through its middle, in `--night` | The call's edge (`--lamp-call-edge`), no gap | Never: something is broken, not calling | It failed and stays failed until fixed | failed |
 
-- **Fails is accepted ([the Fails look](#the-fails-look)) and built by the Health redesign**: its rule goes into
-  the lamp block, its state into `LampLook` and `SESSION_WORDS`. Until then a failure is drawn Calling. It is
+- **Fails is accepted ([the Fails look](#the-fails-look)) and built with the Health redesign**: its rule is in
+  the lamp block, `failed` in `LampLook`, and `bad` in `SESSION_WORDS` is drawn in it. It is
   still because a failure does not call for an answer now; it is rose and full because it must never read as
   fine. Its bar is the sign for no entry: a second background layer over the face (`linear-gradient`, clear to
   `calc(50% - 1px)`, `--night` to `calc(50% + 1px)`, clear after), whole pixels at every size.
 - Every look has a shape of its own, so it reads the same without colour and without motion: Working a lit disc,
   Calling a ring apart from its face, Quiet an unlit dent in a ring, Fails a disc cut by a bar. Each stands 3:1
   or more against what is behind it in both themes, and Fails' bar 3:1 or more against its face
-  (`test/lamp-contrast.test.ts`, every size; Fails from the palette's tokens until it is built, then from the
-  page like the others).
+  (`test/lamp-contrast.test.ts` holds the arithmetic; the page is measured at every size in both themes by
+  `test/e2e/motion.spec.ts`, Fails on `--night` and on `--panel` by `assertFailsLook`).
 - **Sizes**: normal (18 px face, 22 outside), medium (14, 18), small (12, 16), tiny (8, 12), a 2 px ring at
   every size. A lamp in a line of text, a tile or a step is small; the nav dot is tiny. Small and tiny have no
   glow.
@@ -287,8 +287,8 @@ block; the geometry is [lamps.md](lamps.md).
 
 ## Components
 
-The tile's two weights, its even rows and the group head are the accepted Health mockups; the Health redesign
-brings them into `styles.css`. Every other component here is on the page now.
+The tile's two weights, its even rows and the group head are the accepted Health mockups, in `styles.css` since the
+Health redesign and drawn by `tile()` in `public/dom.js`. Every component here is on the page now.
 
 Every component below is judged in each data state (empty, one, typical, overloaded) and each interaction
 state (rest, hover, focus, pressed, disabled), at 320 and 1440 px, in both themes. **Pressed** is the hover
@@ -321,7 +321,7 @@ sits on the name's line. The name's mark word is in the tone's ink, 0.85em, and 
 | One | One tile, one column wide, at the start of its row; it does not stretch to the full width |
 | Typical | `repeat(auto-fill, minmax(min(100%, 300px), 1fr))`: three columns at 1440, one on a phone |
 | Overloaded | Over about 12 items, a section's tiles go into [collapsible groups](#collapsible-group-head) by state. A long name breaks only after a colon (`plugin:` `github:` `github`), each part kept whole; a word with no break wraps at the tile's edge (`overflow-wrap: anywhere`) and never runs out of it. A sentence that will not fit one line wraps, and its row grows with it |
-| Even rows ([tiles line up](#tiles-line-up)) | In two or more columns: `grid-auto-rows: 1fr`, the button at the tile's foot (`margin-top: auto`), so lamps, names, sentences and buttons share lines across the row. In one column (below about 640 px, a container query on the section): `grid-auto-rows: auto` |
+| Even rows ([tiles line up](#tiles-line-up)) | `.tiles.even`. In two or more columns: `grid-auto-rows: 1fr`, the button at the tile's foot (`.tile-foot`, `margin-top: auto`), so lamps, names, sentences and buttons share lines across the row. In one column (a container query on the section, whose content box has no gutter: under 610 px, where two 300 px columns and their gap no longer fit): `grid-auto-rows: auto`. `test/visual/check.ts`, `tilesOutOfLine`, measures it |
 | Hover, pressed | The tile itself is not a control and does not react; its button does |
 | Focus | On its button |
 | Disabled | A tile is never disabled; its button may be, with the sentence saying why |
@@ -493,7 +493,7 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
 - **The lamps' words**, in lower case beside the lamp, the ones `SESSION_WORDS` in `public/dom.js` defines:
   working, calling, idle, on hold, plan limit, API error, stopped, unknown, no session, ok, needs you, failed,
   quiet. A new state adds its word there first, and here (`test/lamp-states.test.ts` keeps the two in step). Words of their own for a kind of item, in the same voice: done, not signed in,
-  allowed, connected.
+  allowed, held off, connected, trusted, not trusted, refused, worth a look, checking.
 - **The telephone words** of the [glossary](glossary.md): Calls for you, No calls for you, Calling, On hold,
   Answer, Trunks. The page says "you" and "session", never "operator" or "line".
 - **Buttons** are verbs that say what happens; the result says the same verb.
@@ -543,5 +543,3 @@ and strike it here in the same change.
 - **The outlined button's border** (`--mauve`) is 2.4:1 on `--panel` in the dark theme, under the 3:1 a
   control's boundary needs; its label carries it. Its hit area is about 24 px tall on a phone.
 - **Sizes off the scale**: type at 10, 11.5, 16, 17, 18 and 19 px; radii of 4, 8, 9, 14 and 20 px.
-- **Health is still rows**, not tiles per section, and its working servers are drawn Quiet: the Health redesign
-  builds the accepted mockups, the Fails look with them.

@@ -34,13 +34,14 @@ for (const width of ['phone', 'desktop'] as const) {
       if (action) sent.push({ action, body: JSON.parse(r.postData() ?? '{}') });
     });
     await page.setViewportSize(WIDTHS[width]);
-    await openPage(page, { fixture: waiting(), view: 'health' });
+    // The starts waiting for room are in Repos' Background sessions.
+    await openPage(page, { fixture: waiting(), view: 'board' });
 
     await test.step('Edit is on the start only, not on the wake', async () => {
       await expect(queue(page).getByRole('button', { name: 'Edit' })).toHaveCount(1);
       await expect(queue(page).getByRole('button', { name: 'Edit', exact: true }), 'Edit opens from the name, not from a button of its own').toHaveCount(0);
       await expect(queue(page).getByRole('button', { name: 'Cancel' })).toHaveCount(2);
-      await checkRules(page, { state: 'typical', view: 'health with a queue', width });
+      await checkRules(page, { state: 'typical', view: 'repos with a queue', width });
     });
 
     const edit = queue(page).getByRole('button', { name: 'Edit' });

@@ -158,6 +158,9 @@ const USAGE = `Usage: bulbboard [<command>]   (alone, in a terminal: open Bulbbo
                                    (Background sessions, or a busy Mac) it is queued and starts by itself
       --name <name>  --model <model>  --effort <level>
       --task <id>  the start belongs to a task of the board (tasks): it is in progress with this worker
+      --role design-principal  start the worker as the design agent: its brief says to work as that role, load the
+                   apple-design and frontend-design skills, and hold the work to the design system; the model and
+                   effort come from the Design agent settings (Opus, high) unless --model or --effort is given
       --read-only  a task that changes no files (research, analysis, a review, a question): a short brief;
                    file-edit tools only are held to its job tmp dir (shell commands are not held), and the
                    plain git commit, push and merge commands are refused
@@ -1548,7 +1551,7 @@ const commands = {
   },
 
   async start(args) {
-    const { words, options } = parseArgs(args, ['name', 'model', 'effort', 'task'], ['read-only']);
+    const { words, options } = parseArgs(args, ['name', 'model', 'effort', 'task', 'role'], ['read-only']);
     const [repo, ...task] = words;
     if (!repo) throw new CliError('Name the repo to start in.', 2);
     const result = await action('sessions.start', {
@@ -1557,6 +1560,7 @@ const commands = {
       model: options.model,
       effort: options.effort,
       task: options.task,
+      role: options.role,
       prompt: task.join(' '),
       ...(options['read-only'] ? { readOnly: true } : {}),
     });

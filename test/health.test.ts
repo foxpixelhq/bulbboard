@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, healthCount, healthLamp, healthTiles, mcpText, setupFix, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
+import { HEALTH_ANCHORS, HEALTH_TEXT_MAX, awakeLine, claudeChecks, claudeLine, claudeNeeds, claudeSetupText, groupOpen, healthCount, healthLamp, healthTiles, mcpGroups, mcpText, setupFix, setupView, tileLamp, tileWord, setupItemState, setupItems, setupSwitch, skillsItem, stepFromItems, usageState, terminalEnded, trustAsk, trustErrorText, trustText } from '../public/health.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook } from '../public/dom.js';
 import { OUTLIVED_CHECK, outlivedCheck } from '../src/checkup.ts';
@@ -93,7 +93,7 @@ describe('Health › Claude Code says one line first, then only what needs you',
   it('works with the version, or how many surfaces changed; a check that could not be told is no problem and never a "?"', () => {
     const ok = { surface: 'a', ok: true, detail: 'fine' };
     const unknown = { surface: 'Flags', ok: null, detail: 'Claude Code 2.1.999 is newer than 2.1.332.' };
-    const bad = { surface: 'Job files', ok: false, detail: 'long', short: 'Job files changed.', docs: 'changed-surface' };
+    const bad = { surface: 'Job files (~/.claude/jobs/<id>/state.json)', ok: false, detail: 'long', short: 'Job files changed.', docs: 'changed-surface' };
     const rows: Array<[Array<unknown>, RegExp, string[]]> = [
       [[ok, unknown], /^Works with Claude Code 2\.1\.999$/, []],
       [[ok, bad, { ...bad, surface: 'Transcripts', short: undefined, docs: undefined }], /^Claude Code 2\.1\.999: 2 surfaces changed\.$/, ['Job files changed.', 'Claude Code changed something Bulbboard reads.']],
@@ -104,7 +104,9 @@ describe('Health › Claude Code says one line first, then only what needs you',
       assert.deepEqual((claudeNeeds(report) as Any[]).map((n) => n.text), needs);
       // The tiles of Health say the same, from the same function: no second filter or fallback text to drift.
       const state: Any = { ...demoState(NOW), mcp: [], checkup: report };
-      const tiles = (healthTiles(state, { tilde, setup: [], untrusted: [] }) as Any[]).filter((t) => (claudeNeeds(report) as Any[]).some((n) => n.surface === t.title));
+      const tiles = (healthTiles(state, { tilde, setup: [], untrusted: [] }) as Any[]).filter((t) => (claudeNeeds(report) as Any[]).some((n) => n.name === t.title));
+      // Named without the path in brackets; the whole surface is in its tooltip.
+      assert.deepEqual(tiles.map((t) => t.title), needs.map((n) => (n === 'Job files changed.' ? 'Job files' : 'Transcripts')));
       assert.deepEqual(tiles.map((t) => [t.text, t.docs]), (claudeNeeds(report) as Any[]).map((n) => [n.text, n.docs]));
       const words = (claudeChecks(report) as Any[]).map((c) => c.word);
       assert.equal(words.length, checks.length, 'the details list every check');
@@ -257,7 +259,7 @@ describe('Health says one short sentence per item', () => {
       trustAsk(['~/work/some-long-folder-name']),
       trustAsk(['a', 'b', 'c']),
       trustErrorText('/Users/ada/.claude.json', tilde),
-      skillsItem({ stale: ['a', 'b', 'c', 'd'], missing: [] }, 'npm run setup').text,
+      skillsItem({ stale: ['a', 'b', 'c', 'd'], missing: [] }).text,
     ];
     for (const text of lines) assert.ok(text.length <= LIMIT && !/[.!?]\s+\S/.test(text), text);
     assert.match(awakeLine({ mode: 'while-working', running: true, since: NOW, stopsAt: NOW + 120_000 }, 0).text, /^Awake until .+ unless a session starts\.$/, 'says when it stops');
@@ -266,17 +268,48 @@ describe('Health says one short sentence per item', () => {
 });
 
 describe('the lamps of Health', () => {
-  it('a passing check or a connected service is Quiet, a problem Calling, what is off Quiet', () => {
-    assert.equal(lampLook(healthLamp('ok')), 'quiet');
-    assert.equal(lampLook(healthLamp('warn')), 'waiting');
-    assert.equal(lampLook(healthLamp('bad')), 'waiting');
-    assert.equal(lampLook(healthLamp('off')), 'quiet');
-    assert.equal(lampLook(healthLamp('unknown')), 'quiet');
+  it('what works is lit gold, what needs you calls, what failed fails, what is off or unknown is Quiet: one rule in every list of Health', () => {
+    const rows: Array<[string, string]> = [
+      ['ok', 'busy'],
+      ['warn', 'waiting'],
+      ['bad', 'failed'],
+      ['off', 'quiet'],
+      ['unknown', 'quiet'],
+    ];
+    for (const [state, look] of rows) assert.equal(lampLook(healthLamp(state)), look, state);
+    // Keep awake: held off works (gold), allowed is off, a problem calls; the word beside it says which.
+    const awake = (k: string) => awakeLine(k === 'on' ? { mode: 'always', running: true } : k === 'running' ? { mode: 'while-working', running: true, stopsAt: NOW + 1 } : k === 'off' ? { mode: 'off', running: false } : k === 'idle' ? { mode: 'while-working', running: false } : { mode: 'always', running: true, problem: 'x' }, 0);
     assert.deepEqual(
-      ['on', 'running', 'off', 'problem'].map((k) => lampLook(healthLamp(awakeLine(k === 'on' ? { mode: 'always', running: true } : k === 'running' ? { mode: 'while-working', running: true, stopsAt: NOW + 1 } : k === 'off' ? { mode: 'off', running: false } : { mode: 'always', running: true, problem: 'x' }, 0).lamp))),
-      ['quiet', 'quiet', 'quiet', 'waiting'],
-      'Keep awake: running and off are Quiet (no session of the person runs), a problem Calling',
+      ['on', 'running', 'off', 'idle', 'problem'].map((k) => [lampLook(healthLamp(awake(k).lamp)), awake(k).word]),
+      [['busy', 'held off'], ['busy', 'held off'], ['quiet', 'allowed'], ['quiet', 'allowed'], ['waiting', 'needs you']],
     );
+    // MCP: connected gold with no word (its group says it), not signed in and unknown Quiet, failed Fails.
+    const { notConnected, connected } = mcpGroups([
+      { name: 'claude.ai Gmail', health: 'connected' },
+      { name: 'claude.ai Asana', health: 'needs-auth' },
+      { name: 'plugin:github:github', health: 'failed' },
+      { name: 'odd', health: 'unknown' },
+    ]) as Any;
+    assert.deepEqual(
+      [...connected.tiles, ...notConnected.lead, ...notConnected.tiles].map((t: Any) => [t.name, lampLook(t.lamp), t.word, t.tone]),
+      [['Gmail', 'busy', null, 'ok'], ['plugin:github:github', 'failed', 'failed', 'bad'], ['Asana', 'quiet', 'not signed in', 'off'], ['odd', 'quiet', 'unknown', 'off']],
+    );
+    // Setup: what is done is lit gold, through the same rule (the page draws healthLamp('ok') with the word done).
+    assert.deepEqual((setupView(setupItems(demoState(NOW), product)) as Any).tiles.map((t: Any) => t.title), (setupItems(demoState(NOW), product) as Any[]).filter((i) => i.ok).map((i) => i.label));
+  });
+
+  it('a top tile calls when it asks you to act and fails when something failed, unless its own word says it needs you', () => {
+    // The tile, its look, and the word beside its lamp (null: the look's own word); a lamp never stands without one.
+    const rows: Array<[Any, string, string | null]> = [
+      [{ tone: 'warn' }, 'waiting', null],
+      [{ tone: 'bad' }, 'failed', null],
+      [{ tone: 'bad', word: 'needs you' }, 'waiting', 'needs you'],
+      [{ tone: 'warn', word: 'needs you' }, 'waiting', 'needs you'],
+      // Only informs (a folder in iCloud, a warning) or passes by itself: unlit, as the Health lamp does not count it.
+      [{ tone: 'warn', informational: true }, 'quiet', 'worth a look'],
+      [{ tone: 'bad', passing: true }, 'quiet', 'checking'],
+    ];
+    for (const [t, look, word] of rows) assert.deepEqual([lampLook(tileLamp(t)), tileWord(t)], [look, word], JSON.stringify(t));
   });
 
   it('every problem tile calls (warn or bad) and carries one action: a link to docs/health.md or the server\'s button, never both', async () => {
@@ -306,7 +339,86 @@ describe('the lamps of Health', () => {
     for (const t of [...tiles, changed, gh]) {
       assert.ok(['warn', 'bad'].includes(t.tone), t.title);
       assert.ok(!(t.action && t.docs), `${t.title}: one action`);
-      assert.equal(lampLook(t.tone), 'waiting', t.title);
+      assert.ok(!(t.action && t.fix), `${t.title}: one button`);
+      assert.equal(lampLook(tileLamp(t)) !== 'quiet', healthCount([t]).n === 1, `${t.title}: lit exactly when counted`);
+      // No path and no command on the page (docs/design-system.md, no walls of text).
+      assert.doesNotMatch(`${t.title} ${t.text}`, /\/Users\/|~\/|\brun (?:bulbboard|npm|claude)\b/, t.title);
+    }
+  });
+
+  it('at the top only what you can act on, once: no MCP server (they have their section), and what a Bulbboard power fixes names it as its button', () => {
+    const state = troubled();
+    const tiles = healthTiles(state, { setup: setupItems(state, product), untrusted: [{ kind: 'reviews', folder: '/Users/ada/.config/bulbboard/reviews' }, { kind: 'orchestrator', folder: '/Users/ada/.config/bulbboard/orchestrator' }] }) as Any[];
+    assert.deepEqual(tiles.filter((t) => /gmail|playwright|filesystem/i.test(t.title)), [], 'no server is a tile at the top');
+    const fixes = tiles.filter((t) => t.fix).map((t) => [t.title, t.fix.id, t.fix.label]);
+    assert.deepEqual(fixes, [
+      ['Plan usage', 'statusline', 'Set up plan usage'],
+      ['Findings', 'skill', 'Set up findings'],
+      ['Reviews folder', 'trust', 'Trust the reviews folder'],
+      ['Orchestrator folder', 'trust', 'Trust the orchestrator folder'],
+    ]);
+    assert.equal(tiles.find((t) => t.title === 'Reviews folder')?.text, 'Reviews cannot start until you trust it.');
+    // A repo folder is named by its last part, not its path.
+    assert.ok(tiles.some((t) => t.title === 'Repo folder app'), tiles.map((t) => t.title).join(' | '));
+    // Start at login off is a power too; on, or not on this system, it is no tile.
+    const login = (startAtLogin: Any) => (setupItems({ ...demoState(NOW), startAtLogin }, product) as Any[]).find((i) => i.label === 'Start at login');
+    assert.deepEqual(login({ file: '/Users/ada/Library/LaunchAgents/b.plist', on: false }).fix, { id: 'login', label: 'Start it at login' });
+    assert.equal(login({ file: '/Users/ada/Library/LaunchAgents/b.plist', on: true }).fix, undefined);
+  });
+});
+
+describe('Health’s MCP servers', () => {
+  const server = (name: string, health: string) => ({ name, health });
+  const failedIn = (servers: Any[]) => servers.some((s) => s.health === 'failed');
+  it('over 12 are two groups, Not connected (failed first, leading the group) and Connected, each with its count; fewer are plain tiles; the lede and the summary say each state by its word, and only a failure fails', () => {
+    const rows: Array<[string, Any[], string, number, string, boolean, number, boolean]> = [
+      ['a crowded Mac', [...Array.from({ length: 22 }, (_, i) => server(`c${i}`, 'connected')), ...Array.from({ length: 13 }, (_, i) => server(`n${i}`, 'needs-auth')), server('plugin:github:github', 'failed')], '36 servers: 22 connected, 1 failed and 13 not signed in.', 14, '13 not signed in and 1 failed; sign in from Claude Code when you need one.', true, 22, true],
+      ['all connected', [server('a', 'connected'), server('b', 'connected')], 'All 2 connected.', 0, '', false, 2, false],
+      ['only not signed in: calm, closed by default', [server('a', 'needs-auth'), server('b', 'connected')], '2 servers: 1 connected and 1 not signed in.', 1, '1 not signed in; sign in from Claude Code when you need one.', false, 1, false],
+      ['failed and unknown', [server('a', 'failed'), server('b', 'unknown'), server('c', 'failed')], '3 servers: 2 failed and 1 unknown.', 3, '2 failed and 1 unknown.', true, 0, false],
+      ['12 servers: no groups yet', Array.from({ length: 12 }, (_, i) => server(`c${i}`, 'connected')), 'All 12 connected.', 0, '', false, 12, false],
+      ['13 servers: groups', Array.from({ length: 13 }, (_, i) => server(`c${i}`, i ? 'connected' : 'needs-auth')), '13 servers: 12 connected and 1 not signed in.', 1, '1 not signed in; sign in from Claude Code when you need one.', false, 12, true],
+    ];
+    for (const [what, servers, lede, down, summary, needsYou, up, grouped] of rows) {
+      const g = mcpGroups(servers) as Any;
+      assert.equal(g.lede, lede, what);
+      assert.equal(g.grouped, grouped, `${what}: groups only over 12 servers`);
+      if (!failedIn(servers)) assert.doesNotMatch(g.lede, /fail|not work/, `${what}: nothing failed, so the lede says nothing fails`);
+      assert.deepEqual([g.notConnected.count, g.notConnected.summary, g.notConnected.needsYou, g.connected.count], [down, summary, needsYou, up], what);
+      assert.equal(g.notConnected.lead.length + g.notConnected.tiles.length, down, `${what}: every server that does not work is a tile`);
+      assert.equal(lampLook(g.notConnected.lamp), needsYou ? 'failed' : 'quiet', `${what}: the group's summary lamp is its worst`);
+      for (const text of [g.lede, g.notConnected.summary]) assert.ok(text.length <= 100 && !/[.!?]\s+\S/.test(text), `${what}: one short sentence: ${text}`);
+    }
+    // The one that failed says one short sentence, never Claude Code's raw error.
+    const failed = (mcpGroups([{ name: 'x', health: 'failed', statusText: '✗ Failed to connect — HTTP 400: Authorization header is badly formatted' }]) as Any).notConnected.lead[0];
+    assert.equal(failed.text, 'Claude Code could not connect to it.');
+    // Names without "claude.ai ", in order.
+    assert.deepEqual((mcpGroups([server('claude.ai Slack', 'connected'), server('claude.ai Asana', 'connected')]) as Any).connected.tiles.map((t: Any) => t.name), ['Asana', 'Slack']);
+  });
+
+  it('a group opens as you left it, else open when it holds a failure and closed when it is all calm', () => {
+    const rows: Array<[boolean | undefined, boolean, boolean]> = [
+      [undefined, true, true],
+      [undefined, false, false],
+      [false, true, false],
+      [true, false, true],
+    ];
+    for (const [saved, needsYou, open] of rows) assert.equal(groupOpen(saved, needsYou), open, `${saved} ${needsYou}`);
+  });
+});
+
+describe('Health’s Setup section', () => {
+  it('shows only what is done; the lede counts what is left at the top, an item this system does not have counts for nothing', () => {
+    const item = (ok: boolean, unavailable = false) => ({ ok, label: `${ok}-${unavailable}`, text: 't', ...(unavailable ? { unavailable } : {}) });
+    const rows: Array<[Any[], string, number]> = [
+      [[item(true), item(true)], 'Everything is set up.', 2],
+      [[item(true), item(false), item(false), item(true), item(false, true)], '2 of 4 done; the other 2 are at the top.', 2],
+      [[item(true), item(false)], '1 of 2 done; the other 1 is at the top.', 1],
+    ];
+    for (const [items, lede, done] of rows) {
+      const view = setupView(items) as Any;
+      assert.equal(view.lede, lede);
+      assert.equal(view.tiles.length, done);
     }
   });
 });

@@ -152,7 +152,7 @@ test.describe('Activity', () => {
     app.demo.useState(state);
     await activity.open();
     await activity.assertLede(/background sessions in use\. No room for more now\. The Mac: load 11\.0 on 12 cores, 40% of memory free\.$/);
-    await activity.openHealth();
+    await activity.openFleet();
     await activity.assertStartQueue({
       // One sentence and one visible action per row (Cancel); the reason is the sentence's tooltip, and the name of a start opens Edit.
       queue: [/^Waiting to start \(2\)/, /storefront-fix Start in \S+, queued 2 min ago by a session\. Cancel/, /docs-pass Wake in \S+, queued 1 min ago\. Cancel/],

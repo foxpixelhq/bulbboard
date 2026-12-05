@@ -7,16 +7,36 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- `bulbboard start --role design-principal` starts a worker as the design agent: its brief says to work as the
+  design-principal role, load the `apple-design` and `frontend-design` skills when you have them, show mockups at
+  desktop and phone width first, and hold the work to the product's design system. Settings › Design agent model
+  and effort (Opus, high), Design agent skills and Design system file (`docs/design-system.md`) set it. The orchestrator now sends design
+  work to it, shows you the mockups before anything is built, and has a design-principal review before you see it.
+
 ### Changed
 
 - The design-principal review seat reads the product's design system first (`docs/design-system.md` by default) and
   holds the work to it: a departure from it is a finding, a new pattern belongs in it in the same change, and a
   product without one gets one proposed first. Bulbboard's own is in [docs/design-system.md](docs/design-system.md).
+- Health is tiles in every section. At the top only what you can act on, with the button that fixes it where a
+  Bulbboard power does (Set up findings, Trust the reviews folder); MCP servers, over 12 of them in two collapsible
+  groups, Not connected and Connected, remembered open or closed; Setup shows what is done. What works is lit gold, and an MCP
+  server that is not signed in is calm: no tile at the top and not counted.
+- A failure has a lamp of its own: a still rose disc cut by a bar, apart from a call; "What the lamps mean" lists it.
+- Background sessions, with Reload plugins and Stop all, moved from Health to the top of Repos, beside the sessions
+  they act on, and show only while one runs or waits.
 - Tasks shows only tasks and starts empty: a session no task has is no longer an Unplanned card, a count or a
   repo chip (Start still offers it), and Add to plan is gone.
 - Every empty view (Tasks, Inbox, Agent notes, Roadmap, Decisions, Activity, Repos, Agents, Team) shows a small
   drawing and one line instead of texts such as "Nothing planned.", without a lede of zeros, empty filters or empty
   charts. Repos with no repo has Add repo folders…, and Team shows its drawing instead of the blurred preview.
+
+### Fixed
+
+- The decision register takes a plain yes of a few words ("tak oba", "ok wdrażaj", "pasuje", "Tag 1.0.7 tak") as your
+  confirmation; a reply with "ale", "tylko", "jeśli", "nie" or a question mark still waits for your click.
 
 ## [1.0.7] - 2026-12-04
 

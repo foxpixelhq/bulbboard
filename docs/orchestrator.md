@@ -25,6 +25,13 @@ Claude Code asks once per folder whether you trust it. The first time, the page 
   worktree each, and nothing else needs a worktree; another repo, long work on a branch, or a task that
   must outlive the conversation gets a new worker. One task is one branch, no two workers share a branch,
   and a branch is free again only once the previous worker's worktree is removed.
+- **Design work** (mockups, the look of a view, its words) goes to the design agent, not to an ordinary worker:
+  `bulbboard start <repo> --role design-principal -- "<task>"`. Its brief, after the worker brief, makes it work as
+  the design-principal review role, load the `apple-design` and `frontend-design` skills when you have them, and hold
+  the work to the product's design system (`docs/design-system.md`, or the Design system file setting); its model
+  and effort come from the Design agent settings (Opus, high). The orchestrator shows you mockups at desktop and phone
+  width before anything is implemented, and runs a design-principal review (`bulbboard review --roles design-principal`)
+  before you see the work.
 - **Shipping a branch** follows the `deliveryFlow` setting. `pull-request` (the default): once the tests
   pass and you say yes, the worker pushes the branch and opens a pull request; you merge it, unless Merge pull
   requests when CI is green is on: then, once the milestone gate has no MUST, the orchestrator runs
