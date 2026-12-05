@@ -446,10 +446,14 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
   and a lamp's glow may spill into the gutter.
 - **Line** (`.empty-line`): Body (15 / 400), `--ink-soft`, one or two short sentences, about 12 words: what is not
   there yet, and how it comes.
-- **Spacing**, one rule in every view: 14 above the canvas, so the ink stands 28 under what is above it; the line
-  12 under the canvas, so 26 under the ink; 64 at the view's foot (none inside a block that pads its own).
+- **Spacing**, one rule in every view: the ink stands **28** under the last thing above it (a title, a lede, a
+  button), measured from that box to the ink: 14 of the canvas's air and 14 of space, less what the blocks above
+  already leave (`--empty-above`: a header's foot, a body's top, a panel's gap), so none of them adds to it; the line
+  12 under the canvas, so 26 under the ink; 64 at the view's foot (none inside a block that pads its own). The
+  visual tests measure the 28 in every view, width and theme. A bar with nothing shown in it takes no room.
 - **At most one action** under the line, only where the next step is outside the view: Repos, **Add repo
-  folders…** (Settings at Repo folders); Team, the link to bulbboard.com. A view's own primary button (New task,
+  folders…** (Settings at Repo folders); Team, the link to bulbboard.com. The one exception is Agent notes, whose
+  list keeps its two ways to add a note (Add a guardrail yourself, Start a review), across the whole width. A view's own primary button (New task,
   New idea) stays where it is and is not repeated.
 - **What leaves with it**: what would only count or filter nothing. A lede of zeros, counts, a repo filter, a
   search, a heading or caption with nothing under it; Repos with no repo has no board of lamps in any view.
@@ -461,7 +465,7 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
 | Agent notes | A page written line by line: the first line there, the rest dotted | No finding, guardrail or review; the two ways to add one stay under it |
 | Roadmap | A line built to its first station, planned on to the later ones | No idea |
 | Decisions | A circle line the orchestrator comes back round | No decision, retired ones included |
-| Activity | A week's time line, a dotted column over each day, all one height | No token counted; Tokens per repo waits for the first |
+| Activity | A week's time line, a dotted column over each day, all one height | No token counted; no lede of zeros while no session runs; Tokens per repo waits for the first |
 | Repos | The board with its sockets and no lamp, wired to the exchange | The scan found no repo |
 | Agents, Skills | The exchange's hub, dotted lines out to the agents it can call | The tab has no agent or skill; the tabs stay |
 | Team | Trunks between your lit exchange and your team's unlit ones | Always, while no Team module fills the slot |

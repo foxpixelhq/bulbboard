@@ -15,7 +15,8 @@ const SCHEMES = ['light', 'dark'] as const;
  * The views at a width: on a phone the terminals are a view of their own, opened first. A terminal made
  * while its view is hidden is fitted when the view opens, and where xterm's view then stands depends on
  * when the screen arrives; made in view, it is drawn the same every time. Agents last: its screenshots
- * are agents.spec.ts's, here it is held to the rules, axe and its rows in every state.
+ * are agents.spec.ts's, here it is held to the rules, axe and its rows in every state, and its empty view is
+ * kept here as every other view's is.
  */
 const viewsAt = (width: Width): View[] => (width === 'phone' ? ['terminal', ...VIEWS, 'agents'] : [...VIEWS, 'agents']);
 
@@ -40,7 +41,7 @@ for (const name of STATES) {
               await checkRules(page, { state: name, view, width });
               await checkCounts(page, data.state, view, data.extras.agents ?? NO_MATRIX);
               // The repo keeps some of them (keptScreenshot); a stress page is seen by its first screen.
-              const kept = view === 'agents' ? null : keptScreenshot(info.project.name, name, width, scheme);
+              const kept = view === 'agents' && name !== 'empty' ? null : keptScreenshot(info.project.name, name, width, scheme);
               await checkScreenshot(page, info, `${name}-${view}-${width}-${scheme}`, kept, { stress: name === 'stress' });
             });
           }

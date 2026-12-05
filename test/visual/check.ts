@@ -287,6 +287,30 @@ async function checkEmptyView(page: Page, state: DashboardState, view: View, age
   // The lamp's ring, the drawing's ink, starts where the line does: the canvas stands 19 px into the gutter.
   const [artBox, lineBox] = await Promise.all([art.boundingBox(), empty.locator('.empty-line').boundingBox()]);
   if (artBox && lineBox) expect.soft(Math.round(lineBox.x - artBox.x), `${view}: the drawing's ink lines up with its line`).toBe(19);
+  expect.soft(await inkUnderAbove(empty), `${view}: the ink stands 28 under the last thing above it (styles.css, Empty view)`).toBe(28);
+}
+
+/**
+ * How far the drawing's ink (its canvas less the 14 px of air, empty.js AIR) stands under the last thing seen above it in its
+ * view: the lowest box, above the canvas, of an element with text of its own, a control or a border (a group of tabs is seen by
+ * its outline). Boxes, not glyphs, so the number is the stylesheet's own.
+ */
+function inkUnderAbove(empty: Locator): Promise<number> {
+  return empty.evaluate((ev) => {
+    const art = ev.querySelector('.empty-art')!.getBoundingClientRect();
+    const view = ev.closest('.view') ?? document.body;
+    let above = -Infinity;
+    for (const el of view.querySelectorAll('*')) {
+      if (ev.contains(el) || el.contains(ev)) continue;
+      const own =
+        /^(BUTTON|INPUT|SELECT|TEXTAREA|IMG|svg)$/.test(el.tagName) ||
+        parseFloat(getComputedStyle(el).borderBottomWidth) > 0 ||
+        [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '');
+      const box = el.getBoundingClientRect();
+      if (own && box.width > 0 && box.height > 0 && box.bottom <= art.top + 0.5) above = Math.max(above, box.bottom);
+    }
+    return Math.round(art.top + 14 - above);
+  });
 }
 
 /**

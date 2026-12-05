@@ -98,10 +98,15 @@ test.describe('Activity', () => {
     // and no Tokens per repo until the first token.
     const none = onlyTheOrchestrator();
     none.tokens = none.tokens!.map((d) => ({ ...d, input: 0, output: 0, cacheRead: 0, replies: 0, byModel: {} }));
+    // And nothing runs: the lede could count only zeros.
+    for (const repo of none.repos) repo.sessions = repo.sessions.filter((s) => !s.live);
+    none.outsideSessions = [];
+    none.fleet = { ...none.fleet, liveBackground: 0 };
     app.demo.useState(none);
     await activity.reopen();
     await assertEmptyView(app.page.locator('#tokens'), 'activity');
     await expect(app.page.locator('#view-activity').getByRole('heading', { name: /Plan usage|Tokens per day|Tokens per repo/ })).toHaveText(['Plan usage', 'Tokens per day']);
+    await expect(app.page.locator('#activity-lede'), 'no lede of zeros over the empty view').toBeHidden();
 
     // The tokens per day chart beside it: Fable as its own family, every bar labelled, nothing written under it, the day's numbers in a tooltip.
     const state = onlyTheOrchestrator();
@@ -121,6 +126,7 @@ test.describe('Activity', () => {
     app.demo.useState(state);
     await activity.reopen();
     await assertNoEmptyView(app.page.locator('#view-activity'));
+    await expect(app.page.locator('#activity-lede'), 'the lede is back with the first token').toBeVisible();
     await activity.assertTokensChart(state.tokens!.length);
     await activity.assertTokensTooltip();
     await activity.assertTokensByRepo({ rows: [[first!.name, '1.2M'], [second!.name, '450k'], ['Orchestrator', '120k'], ['Reviews', '18k'], ['Finished sessions', '12k']], widths: [100, 37.5, 10, 1.5, 1], days: state.tokens!.length });

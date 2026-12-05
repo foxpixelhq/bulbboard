@@ -484,6 +484,9 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     await expect(app.page.locator('#notes-list .queue-item strong')).toHaveText(['Add a guardrail yourself', 'Start a review']);
     await expect(app.page.locator('#notes-list h4, #notes-list .notes-caption'), 'no heading or caption with nothing under it').toHaveCount(0);
     await expect(app.page.locator('#notes-detail')).toBeHidden();
+    // The hidden panel takes its column with it: the list has the width, and no row's subtitle is cut.
+    const cut = await app.page.locator('#notes-list .queue-text small').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    expect(cut, 'every subtitle whole').toEqual([]);
     await notes.openReviewForm();
     await expect(app.page.locator('#notes-detail')).toBeVisible();
 

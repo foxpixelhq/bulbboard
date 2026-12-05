@@ -1003,7 +1003,7 @@ window.addEventListener('pointercancel', releaseInboxPointer, true);
 
 function drawActivitySection() {
   const s = ui.state;
-  section('activity-lede', [withoutContext(liveWorkers()), s.fleet], renderActivityLede);
+  section('activity-lede', [withoutContext(liveWorkers()), s.fleet, s.tokens], renderActivityLede);
   section('usage-detail', [s.limits, s.setup?.statusLine, actionsFor('usage-')], renderUsageDetail);
   section('tokens', [s.tokens], renderTokens);
   section('tokens-repo', [s.tokens, s.tokensByRepo], renderTokensByRepo);
@@ -7359,6 +7359,8 @@ function renderActivityLede() {
   const { fleet } = ui.state;
   const room = fleet.free === null || fleet.free === undefined ? '' : fleet.free > 0 ? ` Room for ${fleet.free} more now.` : ' No room for more now.';
   const mac = fleet.machine ? ` The Mac: ${fleet.machine.summary}.` : '';
+  // Nothing has run yet (no session, no token): the empty view says it, and a lede of zeros would only count nothing.
+  $('activity-lede').hidden = workers.length === 0 && !fleet.liveBackground && noTokensYet(ui.state.tokens);
   $('activity-lede').textContent =
     `${plural(workers.length, 'live session')}: ${working} working${others ? `, ${others} waiting on others` : ''}. ` +
     `${fleet.liveBackground} of ${fleet.maxBackground} background sessions in use.${room}${mac}`;

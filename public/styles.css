@@ -6225,6 +6225,12 @@ small.block {
   grid-template-columns: minmax(300px, 3fr) minmax(0, 2fr);
 }
 
+/* With no note the panel is hidden, and its track goes with it: the list (Add a guardrail yourself, Start a review)
+   takes the whole width, so no subtitle is cut beside an empty column. */
+.notes:has(> #notes-detail[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* A dense row: the title and the rest on one line, the title shortened where they do not fit. */
 .queue[data-dense='true'] .queue-item {
   align-items: center;
@@ -9417,15 +9423,44 @@ a.doc-link:hover {
 /* ---------- Empty view (public/empty.js, docs/design-system.md): a drawing and one line, for nothing yet ---------- */
 
 /* Left aligned, no fill and no border (never an empty frame). The one spacing rule: every canvas is its ink plus 14 px
-   of air above and below (empty.js, AIR), so with 14 above the canvas the ink stands 28 under what is above it, and
-   with the 12 gap the line stands 26 under the ink, in every view; 64 at a view's foot. */
+   of air above and below (empty.js, AIR), and the ink stands 28 under the last thing above it (a title, a lede, a
+   button) in every view: 14 of air and 14 of space, less what the blocks above already leave (--empty-above), so a
+   header's foot, a body's top or a panel's gap never adds to it. With the 12 gap the line stands 26 under the ink;
+   64 at a view's foot. test/visual/check.ts measures the 28 in every view, width and theme. */
 .empty-view {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
   max-width: 68ch;
-  margin: 14px 0 64px;
+  margin: calc(14px - var(--empty-above, 0px)) 0 64px;
+}
+
+/* What the blocks above already leave under their last line: the view header's foot (14) over the Inbox's, Agent
+   notes' and Decisions' grids; that and a board's or a section's top (4) under Tasks', the Roadmap's and a section's
+   bar or header; a panel's gap under its title (10); nothing in the Agents panel, whose bar's foot margin (10) folds
+   into this one. */
+.empty-slot,
+.decisions {
+  --empty-above: 14px;
+}
+
+.task-board,
+.section-body {
+  --empty-above: 18px;
+}
+
+.panel {
+  --empty-above: 10px;
+}
+
+.agent-panel {
+  --empty-above: 0px;
+}
+
+/* A bar with nothing shown in it (Agent notes' repo filter with no repo to choose) takes no room. */
+.task-bar:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 /* Inside a block that pads its own foot (a panel, a list row, the Inbox's and Agent notes' grids): no foot of its own. */
