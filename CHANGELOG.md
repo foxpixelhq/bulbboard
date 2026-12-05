@@ -7,6 +7,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Fixed
+
+- In Safari, Trust (and Cancel) on a folder near the bottom of Health › Folder trust no longer moves the page up:
+  the question opens in the folder's tile and the page stays where it was, as in Chrome.
+
 ## [1.0.8] - 2026-12-05
 
 ### Added

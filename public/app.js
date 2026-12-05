@@ -3964,11 +3964,27 @@ function trustButton(folders, where, label) {
   const key = `${where === 'needs' ? 'need:untrusted' : 'trust'}:${folders.join('|')}`;
   return button(label, () => {
     ui.confirmTrust = { folders, where };
-    render();
     // Health asks in the row itself, so the page stays where it is; Calls for you keeps its own scrolling.
-    if (where === 'health') focusByKey(`trust-confirm:${where}`, { preventScroll: true });
-    else focusByKey(`trust-confirm:${where}`);
+    if (where === 'health') {
+      renderInPlace();
+      focusByKey(`trust-confirm:${where}`, { preventScroll: true });
+    } else {
+      render();
+      focusByKey(`trust-confirm:${where}`);
+    }
   }, { key, pending: ui.pending.has(trustGrantKey(where)) });
+}
+
+/**
+ * Redraws and keeps the page where it was. Safari's WebKit lays out a size container (Health's sections have
+ * `container-type`) once with the content a redraw just put in left out, and clamps the page's scroll to that shorter
+ * page: Trust near the bottom of Health moved the page up by the height of the sections it redrew. Only for a redraw
+ * that changes nothing above the screen (an answer opening in place), or it would undo Chromium's scroll anchoring.
+ */
+function renderInPlace() {
+  const [x, y] = [scrollX, scrollY];
+  render();
+  if (scrollX !== x || scrollY !== y) scrollTo(x, y);
 }
 
 /** Health, Folder trust: the confirmation in the row of the folder (or the group head) it asks about, one sentence and a link. */
@@ -3980,7 +3996,7 @@ function trustAskInline(folders, entries) {
   const names = c.folders.map((f) => entries.find((e) => e.folder === f)?.name ?? folderName(f));
   const cancel = () => {
     ui.confirmTrust = null;
-    render();
+    renderInPlace();
     focusByKey(`trust:${folders.join('|')}`, { preventScroll: true });
   };
   return confirmBox(
