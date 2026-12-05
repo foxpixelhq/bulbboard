@@ -57,7 +57,7 @@ interface Common {
 }
 
 export type SettingSpec =
-  | (Common & { kind: 'text'; default: string; pattern: RegExp; maxLength: number; placeholder?: string })
+  | (Common & { kind: 'text'; default: string; pattern: RegExp; maxLength: number; placeholder?: string; /** What a refused value is told, when the text is not a name. */ invalid?: string })
   | (Common & { kind: 'number'; default: number; min: number; max: number; step: number; offAtZero?: boolean; unit?: string })
   | (Common & { kind: 'choice'; default: string; options: ReadonlyArray<{ value: string; label: string }> })
   | (Common & { kind: 'path'; default: string })
@@ -180,6 +180,63 @@ export const SETTINGS = {
       { value: 'xhigh', label: 'Extra high' },
       { value: 'max', label: 'Max' },
     ],
+    apply: 'new-sessions',
+  },
+  designAgentModel: {
+    kind: 'choice',
+    group: 'sessions',
+    label: 'Design agent model',
+    help: 'The model of a worker started with --role design-principal, when no one passes --model.',
+    default: 'opus',
+    options: [
+      { value: '', label: 'Same as Model' },
+      { value: 'fable', label: 'Fable' },
+      { value: 'opus', label: 'Opus' },
+      { value: 'opus[1m]', label: 'Opus, 1M context' },
+      { value: 'sonnet', label: 'Sonnet' },
+      { value: 'sonnet[1m]', label: 'Sonnet, 1M context' },
+      { value: 'haiku', label: 'Haiku' },
+    ],
+    apply: 'new-sessions',
+  },
+  designAgentEffort: {
+    kind: 'choice',
+    group: 'sessions',
+    label: 'Design agent effort',
+    help: 'The effort of a worker started with --role design-principal, when no one passes --effort.',
+    default: 'high',
+    options: [
+      { value: '', label: 'Same as Effort' },
+      { value: 'low', label: 'Low' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'high', label: 'High' },
+      { value: 'xhigh', label: 'Extra high' },
+      { value: 'max', label: 'Max' },
+    ],
+    apply: 'new-sessions',
+  },
+  designAgentSkills: {
+    kind: 'text',
+    group: 'sessions',
+    label: 'Design agent skills',
+    help: 'The skills the design agent loads when you have them, separated by commas; empty means the default.',
+    default: 'apple-design, frontend-design:frontend-design',
+    pattern: /^[\w.-]+(:[\w.-]+)?(, ?[\w.-]+(:[\w.-]+)?)*$/,
+    maxLength: 200,
+    placeholder: 'apple-design, frontend-design:frontend-design',
+    invalid: 'Design agent skills: skill names (a plugin skill as plugin:skill) separated by commas, up to 200 characters.',
+    apply: 'new-sessions',
+  },
+  designSystemFile: {
+    kind: 'text',
+    group: 'sessions',
+    label: 'Design system file',
+    help: 'The file in the repo the design agent holds its work to; empty means docs/design-system.md.',
+    default: 'docs/design-system.md',
+    pattern: /^(?![/~])(?!.*\.\.)[\w@.+/-]+$/,
+    maxLength: 200,
+    placeholder: 'docs/design-system.md',
+    invalid: 'Design system file: a path inside the repo, such as docs/design-system.md (no spaces, no .., not starting with / or ~), up to 200 characters.',
     apply: 'new-sessions',
   },
   compactAt: {
@@ -652,7 +709,7 @@ export function settingProblem(key: SettingKey, value: unknown): string | null {
     case 'text':
       if (typeof value !== 'string') return `${spec.label} must be text.`;
       if (value === '' || (value.length <= spec.maxLength && spec.pattern.test(value))) return null;
-      return `${spec.label}: use letters, spaces, dots, apostrophes or dashes, up to ${spec.maxLength} characters.`;
+      return spec.invalid ?? `${spec.label}: use letters, spaces, dots, apostrophes or dashes, up to ${spec.maxLength} characters.`;
     case 'number': {
       if (typeof value !== 'number' || !Number.isInteger(value)) return `${spec.label} must be a whole number.`;
       if (spec.offAtZero && value === 0) return null;

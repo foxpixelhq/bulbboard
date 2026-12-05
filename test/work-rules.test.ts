@@ -12,7 +12,7 @@ import { SessionControl } from '../src/control.ts';
 import { type Brief, type DeliveryFlow, instructions, prepareWorkspace, references } from '../src/orchestrator.ts';
 import type { Runner } from '../src/run.ts';
 import { SETTINGS, SettingsStore, settingProblem } from '../src/settings.ts';
-import { builtInBrief, readOnlyBrief } from '../src/workerBrief.ts';
+import { START_ROLES, builtInBrief, readOnlyBrief } from '../src/workerBrief.ts';
 import { lockOpenFlags } from '../src/platform/fileLock.ts';
 import { fakePtys, result, scratch, startBulbboard } from './helpers.ts';
 
@@ -257,7 +257,7 @@ describe('the orchestrator file stays short (B6: Anthropic asks for a CLAUDE.md 
 
   it('moves what is needed only now and then to reference/*.md, written beside CLAUDE.md, and names each file where it applies', async () => {
     const files = references(long).map((r) => r.file);
-    assert.deepEqual(files, [path.join('reference', 'review.md'), path.join('reference', 'guardrails.md')]);
+    assert.deepEqual(files, [path.join('reference', 'review.md'), path.join('reference', 'guardrails.md'), path.join('reference', 'design.md')]);
     const text = instructions(long);
     for (const file of files) assert.ok(text.includes(file.replace(path.sep, '/')), `${file} is named in CLAUDE.md`);
     const dir = scratch(null, 'orchestrator-reference');
@@ -365,6 +365,21 @@ describe('worker brief', () => {
     const wait = text.indexOf('`bulbboard wait <name>...`');
     assert.ok(start >= 0 && wait > start, 'the start bullet is there');
     assert.match(text.slice(start, wait), /`--read-only` \(research, a review, a question\): a short brief\./);
+  });
+
+  it('sends design work to the design agent, with mockups shown first and a design-principal review before the person sees it', () => {
+    const text = instructions(brief('pull-request'));
+    // CLAUDE.md says the rule where it says how to start a worker; the rest is in reference/design.md, which it names.
+    const start = flat(text).slice(flat(text).indexOf('`bulbboard start <repo> --name'), flat(text).indexOf('`bulbboard wait <name>...`'));
+    assert.match(start, /Design work \(mockups, looks, words\): `--role design-principal`; mockups reach Ada before any implementation, a design review before Ada sees it \(reference\/design\.md\)\./);
+    assert.ok(START_ROLES.includes('design-principal'), 'start takes the role the template names');
+    const design = flat(references(brief('pull-request')).find((r) => r.file === path.join('reference', 'design.md'))?.text ?? '');
+    assert.match(design, /Design work goes to the design agent, never to an ordinary worker: `bulbboard start <repo> --name <repo>-design-<what> --role design-principal -- "<the task>"`/);
+    assert.match(design, /apple-design and frontend-design skills/);
+    assert.match(design, /`docs\/design-system\.md`, or the Design system file setting/);
+    assert.match(design, /Design agent settings \(opus, high by default\)/);
+    assert.match(design, /Mockups come first, at desktop and phone width\. Show them to Ada .* only after Ada accepted them/);
+    assert.match(design, /A design-principal review comes before Ada sees the work, mockups included: `bulbboard review <branch \| path> --repo <repo> --roles design-principal`/);
   });
 
   it('tells a task that changes no files to skip the code-only lines and keep the report headings', () => {

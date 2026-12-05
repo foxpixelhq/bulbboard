@@ -19,6 +19,20 @@ describe('the model and effort of a start', () => {
   it('leaves both to Claude Code when nothing is passed and the settings are empty', () => {
     assert.deepEqual(startChoice({}, { defaultModel: '', defaultEffort: '' }), { model: undefined, effort: undefined });
   });
+
+  // A start with --role design-principal: what was passed, then the Design agent settings, then the general ones.
+  const general = { defaultModel: 'sonnet', defaultEffort: 'medium' };
+  const designRows: Array<[string, Parameters<typeof startChoice>[0], { model: string; effort: string } | null, { model: string | undefined; effort: string | undefined }]> = [
+    ['the Design agent settings over the general ones', {}, { model: 'opus', effort: 'high' }, { model: 'opus', effort: 'high' }],
+    ['--model and --effort over the Design agent settings', { model: 'haiku', effort: 'low' }, { model: 'opus', effort: 'high' }, { model: 'haiku', effort: 'low' }],
+    ['only the model passed', { model: 'haiku' }, { model: 'opus', effort: 'high' }, { model: 'haiku', effort: 'high' }],
+    ['a Design agent setting left empty falls to the general one', {}, { model: '', effort: '' }, { model: 'sonnet', effort: 'medium' }],
+    ['no role: the general settings only', {}, null, { model: 'sonnet', effort: 'medium' }],
+  ];
+
+  it('puts the Design agent settings between what was passed and the general settings', () => {
+    for (const [what, body, role, want] of designRows) assert.deepEqual(startChoice(body, general, role), want, what);
+  });
 });
 
 // Pro pays for Fable in usage credits from the first request; a background session holds Claude Code's consent

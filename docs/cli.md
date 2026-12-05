@@ -2,13 +2,21 @@
 
 ```text
 bulbboard sessions                         every session: name, id, activity, repo, context, new tokens
-bulbboard start <repo> [--name N] [--model M] [--effort E] [--task <id>] [--read-only] -- <task>
+bulbboard start <repo> [--name N] [--model M] [--effort E] [--task <id>] [--role design-principal] [--read-only] -- <task>
                                              without room it is queued and starts by itself; --task <id>: the
                                              start belongs to that task of the board (in progress with this
                                              worker); --read-only: a
                                              task that changes no files gets a short brief; file-edit tools
                                              only are held to its job tmp dir (shell commands are not held),
                                              and the plain git commit, push and merge commands are refused
+                                             --role design-principal: start the worker as the design agent;
+                                             its brief, after the worker brief, says to work as that review
+                                             role, load the apple-design and frontend-design skills when you
+                                             have them, make mockups at desktop and phone width first, and hold
+                                             the work to the design system (the Design system file setting,
+                                             `docs/design-system.md` by default); model and effort come from
+                                             the Design agent settings (Opus, high) unless --model or --effort
+                                             is passed; any other role is refused, and a role needs a task
 bulbboard stop|wake <session>              by name or id; stop takes a queued one off the queue
 bulbboard send <session> <text>            into an idle background session, or one at the plan limit or
                                              stopped on an API error ("-" reads stdin); not sent, exit 1,

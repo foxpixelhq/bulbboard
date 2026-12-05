@@ -215,6 +215,10 @@ describe('bulbboard CLI', () => {
     const { code } = await cli(['start', 'app', '--model', 'sonnet', '--effort', 'medium', '--', 'add', 'a', 'test']);
     assert.equal(code, 0);
     assert.deepEqual(posted[0]?.body, { repo: 'app', model: 'sonnet', effort: 'medium', prompt: 'add a test' });
+    // --role goes to the action as it is; the server checks it and picks the Design agent model and effort.
+    posted.length = 0;
+    assert.equal((await cli(['start', 'app', '--role', 'design-principal', '--', 'redesign', 'Health'])).code, 0);
+    assert.deepEqual(posted[0]?.body, { repo: 'app', role: 'design-principal', prompt: 'redesign Health' });
   });
 
   it('starts a session with the task after --, and names the calling session', async () => {
