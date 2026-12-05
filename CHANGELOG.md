@@ -11,6 +11,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 - In Safari, Trust (and Cancel) on a folder near the bottom of Health › Folder trust no longer moves the page up:
   the question opens in the folder's tile and the page stays where it was, as in Chrome.
+- The ⋯ menu in a task's details stays open when the page under the details scrolls; in Safari, Enter on ⋯ could
+  open it and close it again at once. A scroll that moves a ⋯ away still closes its menu.
 
 ## [1.0.8] - 2026-12-05
 

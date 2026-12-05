@@ -512,6 +512,13 @@ export const E2E_BATCH_1: Mutation[] = [
   ...forModule('public/app.js', REPOS, [
     ['context-brief-twice', 'a live session says its model and size twice, in its status and in its context column', 's.live ? null : briefCell(s),', 'briefCell(s),'],
   ]),
+  // ---- the ⋯ menu stays where it opened: a scroll that moves its button closes it, one that leaves it keeps it ----
+  ...forModule('public/app.js', TASKS, [
+    ['menu-closes-on-page-scroll', 'a scroll of the page under a task’s details closes the ⋯ menu whose button stood still', "  if (event.type === 'resize' || moved) menu.hidePopover();", "  if (event.type === 'resize' || moved || event.target === document) menu.hidePopover();"],
+  ]),
+  ...forModule('public/app.js', REPOS, [
+    ['menu-outlives-scroll', 'a scroll that moves a row’s ⋯ leaves its menu open away from it', "  if (event.type === 'resize' || moved) menu.hidePopover();", "  if (event.type === 'resize') menu.hidePopover();"],
+  ]),
   // ---- lamps.spec.ts: no lamp is cut by a box that clips ----
   ...forModule('public/styles.css', ['test/e2e/lamps.spec.ts'], [
     ['lamp-cut-by-row', 'a session’s row clips its lamp at its edge', '  padding: 7px 0;\n  border-top: 1px solid var(--line);\n}\n\n.session-rows > .session-row:first-child', '  padding: 7px 0;\n  border-top: 1px solid var(--line);\n  overflow: hidden;\n}\n\n.session-rows > .session-row:first-child'],

@@ -6278,9 +6278,13 @@ function moreMenu(session, items, pending) {
   return [trigger, menu];
 }
 
+/** Where each open menu's button stood when the menu was placed under it (closeMenuOnScroll). */
+const menuAnchors = new WeakMap();
+
 /** Under its button, right edges lined up; above it when the window ends too close below. */
 function placeMenu(menu, trigger) {
   const at = trigger.getBoundingClientRect();
+  menuAnchors.set(menu, { left: at.left, top: at.top });
   const below = window.innerHeight - at.bottom >= 150 || at.top < 150;
   menu.style.top = below ? `${at.bottom + 4}px` : 'auto';
   menu.style.bottom = below ? 'auto' : `${window.innerHeight - at.top + 4}px`;
@@ -6300,12 +6304,19 @@ function menuKeys(event) {
   }
 }
 
-/** The menu stays where it opened, so scrolling the page (not a terminal) closes it. */
+/**
+ * The menu stays where it opened, so a resize, or a scroll that moved its button away, closes it. A scroll that left
+ * the button where it was (the page under a modal's menu, a terminal) keeps it: closing on any scroll of the page let
+ * WebKit on a slow runner open the menu of a task's details with Enter and close it at once, its ⋯ standing still.
+ */
 function closeMenuOnScroll(event) {
   const menu = document.querySelector('.row-menu:popover-open');
   if (!menu) return;
   const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
-  if (event.type === 'resize' || event.target === document || event.target.contains?.(trigger)) menu.hidePopover();
+  const was = menuAnchors.get(menu);
+  const at = trigger?.getBoundingClientRect();
+  const moved = !at || !was || Math.abs(at.left - was.left) >= 1 || Math.abs(at.top - was.top) >= 1;
+  if (event.type === 'resize' || moved) menu.hidePopover();
 }
 addEventListener('scroll', closeMenuOnScroll, { capture: true, passive: true });
 addEventListener('resize', closeMenuOnScroll);

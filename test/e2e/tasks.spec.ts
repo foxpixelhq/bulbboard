@@ -614,6 +614,26 @@ test.describe('the task board on the demo', () => {
     await tasks.assertFocus('More actions for First planned');
     await tasks.pressKey('Tab');
     await tasks.assertFocus('Close');
+    // Its ⋯ menu, opened with Enter, stays open while the page under the modal scrolls: its button does not move once
+    // the details stand still (their opening animation moves it).
+    const edit = app.page.locator('#task-detail').getByRole('menuitem', { name: 'Edit First planned', exact: true });
+    await app.page.locator('#task-detail').evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    await tasks.pressKey('Shift+Tab');
+    await tasks.pressKey('Enter');
+    await expect(edit).toBeFocused();
+    const scrolled = await app.page.evaluate(async () => {
+      const from = scrollY;
+      const told = new Promise((r) => addEventListener('scroll', r, { once: true, capture: true }));
+      scrollBy(0, 120);
+      await told;
+      return scrollY - from;
+    });
+    expect(scrolled, 'the page under the details scrolled').toBeGreaterThan(0);
+    await expect(edit, 'the menu is still open, on Edit').toBeFocused();
+    await tasks.pressKey('Escape');
+    await tasks.assertFocus('More actions for First planned');
+    await tasks.assertDetail('t7 First planned');
+    await tasks.pressKey('Tab');
     // The heading and the actions stay in sight while the body scrolls.
     expect(await app.page.locator('#task-detail').evaluate((d) => [getComputedStyle(d.querySelector('header')!).position, getComputedStyle(d.querySelector('footer')!).position])).toEqual(['sticky', 'sticky']);
     await tasks.closeDetail();

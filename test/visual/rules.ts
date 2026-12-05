@@ -289,9 +289,13 @@ export interface AxeProblem {
   help: string;
 }
 
-/** Serious and critical axe violations on the page as it is now, without the named exceptions. */
+/**
+ * Serious and critical axe violations on the page as it is now, without the named exceptions. axe.run in the page
+ * itself (legacy mode): the page has no frames, and the default opens a blank page for every check to merge the
+ * frames' results in, which in WebKit on CI cost two to four seconds a view and took a state's walk past its minute.
+ */
 export async function axeProblems(page: Page): Promise<AxeProblem[]> {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const results = await new AxeBuilder({ page }).setLegacyMode().withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   return results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .flatMap((v) => v.nodes.map((n) => ({ rule: v.id, impact: v.impact!, target: n.target.join(' '), help: `${v.help}: ${n.failureSummary?.replace(/\s+/g, ' ') ?? ''}` })))

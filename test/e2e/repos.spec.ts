@@ -390,6 +390,20 @@ test.describe('the sessions of a repo', () => {
     await expect(more, 'focus on ⋯').toBeFocused();
     expect(await sentActions(app), 'nothing sent').toEqual([]);
 
+    // The menu stays where it opened: a scroll of the page that moves its ⋯ closes it.
+    await app.page.keyboard.press('Enter');
+    await expect(repos.openMenu()).toHaveCount(1);
+    const scrolled = await app.page.evaluate(async () => {
+      const from = scrollY;
+      const told = new Promise((r) => addEventListener('scroll', r, { once: true, capture: true }));
+      scrollBy(0, 60);
+      await told;
+      return scrollY - from;
+    });
+    expect(scrolled, 'the page scrolled').toBeGreaterThan(0);
+    await expect(repos.openMenu()).toHaveCount(0);
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+
     // Confirmed, it is sent once, for that session, and the row goes.
     await more.click();
     await repos.itemOf(WORKING, 'Remove…').click();
