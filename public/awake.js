@@ -4,7 +4,7 @@
 // can and cannot hold off. The choice is the
 // keepAwake setting, so the dialog and the Settings dialog change the same value.
 
-import { fill, h, lamp, plural } from './dom.js';
+import { fill, h, lamp, plural, tile } from './dom.js';
 import { awakeLine, healthLamp } from './health.js';
 
 /** @import { LampState } from './dom.js' */
@@ -158,15 +158,25 @@ export function renderAwake(state, save) {
     ),
   );
 
-  // One line: the lamp, what the holder does now, and Change…; what caffeinate cannot hold off is in docs/health.md (the dialog's link).
+  // One tile, as every item of Health: Sleep, what the holder does now, and Change keep awake…; what caffeinate cannot
+  // hold off is in docs/health.md (the dialog's link). Held off is lit gold (it works), allowed is unlit, a problem calls.
   const line = awakeLine(status, working);
   fill(
     element('awake-health'),
     h(
       'div',
-      { class: 'source-line awake-line', dataset: { tone: line.lamp === 'warn' ? 'bad' : null } },
-      h('span', { class: 'awake-now' }, lamp(healthLamp(line.lamp), 'small'), h('span', { dataset: { healthText: '' }, title: line.detail ?? words.caveat }, line.text)),
-      h('button', { type: 'button', class: 'quiet-button', 'aria-haspopup': 'dialog', dataset: { key: 'awake-change' }, onclick: () => openAwake('awake-change') }, 'Change…'),
+      { class: 'tiles even calm' },
+      tile({
+        tone: line.lamp === 'ok' ? 'ok' : line.lamp === 'warn' ? 'warn' : 'off',
+        weight: line.lamp === 'warn' ? 'needs' : 'calm',
+        lamp: healthLamp(line.lamp),
+        name: 'Sleep',
+        word: line.word,
+        text: line.text,
+        tip: line.detail ?? words.caveat,
+        key: 'awake-tile',
+        foot: h('button', { type: 'button', class: 'quiet-button', 'aria-haspopup': 'dialog', dataset: { key: 'awake-change' }, onclick: () => openAwake('awake-change') }, 'Change keep awake…'),
+      }),
     ),
   );
 

@@ -1,6 +1,6 @@
 // The lamp component, measured from pixels (its sizes are docs/lamps.md and the --lamp-* tokens of public/palette.css).
 // Every lamp is the same size, whatever its state (idle, waiting, at plan limit and
-// no session looked smaller than the rest; every lamp has three looks and no more, busy, waiting and
+// no session looked smaller than the rest; every lamp has four looks and no more, busy, waiting, failed and
 // quiet, which is what data-state holds; a bare lamp is the quiet one). Each state at each size, in both themes, is drawn on a plain
 // grey, screenshot at 4x and measured by its pixels: the visible lamp, ring included, must be as wide and
 // as tall as the others, within 0.5 px. The glow of a lit lamp is taken away first (it fades out past the
@@ -144,14 +144,14 @@ const COMPONENT_SIZES = [
   { name: 'small', classes: 'lamp small' },
   { name: 'tiny', classes: 'lamp tiny' },
 ] as const;
-const LOOKS = ['busy', 'waiting', 'quiet'] as const;
+const LOOKS = ['busy', 'waiting', 'failed', 'quiet'] as const;
 const CONCENTRIC = 0.5;
 const EVEN_RING = 0.5;
 const GREY = 128;
 /** The band's colour in the ring picture: pure blue, which no face has. */
 const BLUE = 'rgb(0,0,255)';
 /** The tokens a lamp's band is drawn in (the lamp block of styles.css): set to blue, the band is the blue in the picture. */
-const BAND_TOKENS = ['--lamp-off-ring', '--lamp-rim', '--lamp-busy-edge', '--lamp-call-ring'];
+const BAND_TOKENS = ['--lamp-off-ring', '--lamp-rim', '--lamp-busy-edge', '--lamp-call-ring', '--lamp-call-edge'];
 
 /** A part of a picture, in device pixels, with one lamp in its middle and nothing else drawn in it. */
 interface Window {
@@ -330,7 +330,12 @@ function withWork(): Fixture {
 const PLACES: Place[] = [
   {
     name: "the rail's Health dot",
-    open: (page) => openPage(page, { fixture: fixture('typical'), view: 'board' }),
+    // Lit only while Health has something to look at: a server that is not signed in no longer is, a step left is.
+    open: (page) => {
+      const f = fixture('typical');
+      f.state.setup = { ...f.state.setup!, statusLine: 'none' };
+      return openPage(page, { fixture: f, view: 'board' });
+    },
     lamps: '.view-dot[data-dot="health"]',
   },
   {
@@ -512,6 +517,8 @@ for (const dpr of [1, 2]) {
           await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
           await place.open(page);
           await expect(page.locator(place.lamps).first()).toBeAttached();
+          // In sight: only a lamp inside the screen is measured, and Repos' Background sessions can stand above a repo's row.
+          await page.locator(place.lamps).first().scrollIntoViewIfNeeded();
           const bad: string[] = [];
           const seen: string[] = [];
           for (const offset of OFFSETS) {

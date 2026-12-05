@@ -4,7 +4,7 @@
 // take it, a spec says what must be true after.
 import type { Locator } from '@playwright/test';
 import { type App, expect } from './fixtures.ts';
-import { type Face, type LampFacts, type Rgba, lampFactsScript, outlineOf, parseColor, parseLayers, parseShadows, ratio, shapeOf } from '../lamp-contrast.ts';
+import { type Face, type LampFacts, type Rgba, barContrast, lampFactsScript, outlineOf, parseColor, parseLayers, parseShadows, ratio, shapeOf } from '../lamp-contrast.ts';
 
 /** One request the page sent: what, where, and the headers the server judges it by. */
 export interface Sent {
@@ -338,11 +338,11 @@ export async function assertNowStickyCard(app: App): Promise<void> {
 // ---------------------------------------------------------------------------------------------------------
 
 /** The look each state is drawn in, as docs/lamps.md has it: what the person must do. Written out here, never read from the page. */
-export const LAMP_LOOK: Record<string, 'busy' | 'waiting' | 'quiet'> = {
+export const LAMP_LOOK: Record<string, 'busy' | 'waiting' | 'failed' | 'quiet'> = {
   busy: 'busy',
   waiting: 'waiting',
   warn: 'waiting',
-  bad: 'waiting',
+  bad: 'failed',
   idle: 'quiet',
   others: 'quiet',
   limited: 'quiet',
@@ -395,12 +395,12 @@ export async function assertMark(app: App, root: string, needle: RegExp, activit
     .toBe('ok');
 }
 
-/** Every mark of `root` is in the one look its state maps to, none is a fourth, and no lamp is drawn outside lamp() in dom.js. */
+/** Every mark of `root` is in the one look its state maps to, none is a fifth (the four looks: docs/design-system.md), and no lamp is drawn outside lamp() in dom.js. */
 export async function assertThreeLooks(app: App, root: string): Promise<void> {
   const all = await lampMarks(app, root);
   expect(all.length, `marks in ${root}`).toBeGreaterThan(0);
   for (const m of all) {
-    expect(LAMP_LOOK[m.activity], `${root}: "${m.text.slice(0, 50)}": ${m.activity} is a state the three looks know`).toBeDefined();
+    expect(LAMP_LOOK[m.activity], `${root}: "${m.text.slice(0, 50)}": ${m.activity} is a state the four looks know`).toBeDefined();
     expect(m.state, `${root}: "${m.text.slice(0, 50)}": ${m.activity} is drawn as ${LAMP_LOOK[m.activity]}, not ${m.state}`).toBe(LAMP_LOOK[m.activity]);
   }
   const bare = await app.page.locator(`${root} .lamp`).evaluateAll((lamps) => lamps.filter((l) => l.checkVisibility() && !(l as HTMLElement).dataset.activity).map((l) => l.parentElement!.innerText.slice(0, 40)));
@@ -917,13 +917,64 @@ export async function assertThreeLooksWithWords(app: App): Promise<void> {
   expect(seen.length, `the page draws session lamps: ${seen.length}`).toBeGreaterThan(10);
   const activities = new Set(seen.map((l) => l.activity));
   for (const activity of ['busy', 'waiting', 'idle', 'limited', 'stopped', 'off']) expect(activities.has(activity), `a ${activity} lamp is on the page, saw ${[...activities].join(', ')}`).toBe(true);
-  const look = (activity: string) => (activity === 'busy' ? 'busy' : ['waiting', 'warn', 'bad'].includes(activity) ? 'waiting' : 'quiet');
+  const look = (activity: string) => (activity === 'busy' ? 'busy' : ['waiting', 'warn'].includes(activity) ? 'waiting' : activity === 'bad' ? 'failed' : 'quiet');
   for (const l of seen) {
     expect(l.state, `${l.activity} is drawn in the look ${look(l.activity)}, not ${l.state}`).toBe(look(l.activity));
     expect(WORDS[l.activity], `a word is known for ${l.activity}: ${l.html}`).toBeDefined();
     expect(l.text, `the word for ${l.activity} beside its lamp, in: ${l.text.replace(/\s+/g, ' ')} (${l.html})`).toMatch(WORDS[l.activity]!);
   }
-  expect([...new Set(seen.map((l) => l.state))].sort(), 'three looks, never a fourth').toEqual(['busy', 'quiet', 'waiting']);
+  // A session is never failed, so its board shows three of the four; Fails is Health's (assertFailsLook).
+  expect([...new Set(seen.map((l) => l.state))].sort(), 'the session looks, never Fails or a fifth').toEqual(['busy', 'quiet', 'waiting']);
+}
+
+/** A Fails lamp of `size` drawn for the occasion on `surface` (a colour token of the page), its facts read, and taken away again. */
+const factsOfFailed = async (app: App, size: string, surface: string): Promise<LampFacts> =>
+  JSON.parse(
+    await app.page.evaluate<string>(`(() => {
+      const ground = Object.assign(document.createElement('div'), { id: 'probe' });
+      ground.style.cssText = 'position: fixed; left: 0; top: 0; padding: 8px; z-index: 99; background: var(${surface})';
+      const lamp = Object.assign(document.createElement('span'), { className: '${size === 'normal' ? 'lamp' : `lamp ${size}`}' });
+      lamp.dataset.state = 'failed';
+      ground.append(lamp);
+      document.body.append(ground);
+      try { return ${lampFactsScript(`document.querySelector('#probe .lamp')`)}; } finally { ground.remove(); }
+    })()`),
+  ) as LampFacts;
+
+/**
+ * Fails (docs/design-system.md, Lamps) as the page draws it, at every size, on the page and on a panel: a full rose
+ * disc cut by a bar through its middle and no ring apart from it, so it reads apart from the other three without
+ * colour and without motion; the disc 3:1 or more against what is behind it and the bar 3:1 against the disc; rose,
+ * as a call is; and still.
+ */
+export async function assertFailsLook(app: App, theme: string): Promise<void> {
+  const rose = hue(await token(app, '--rose'));
+  for (const size of ['normal', 'medium', 'small', 'tiny']) {
+    for (const surface of ['--night', '--panel']) {
+      const facts = await factsOfFailed(app, size, surface);
+      const where = `${theme}: a ${size} Fails lamp on ${surface}`;
+      expect(shapeOf(facts), `${where}: a disc cut by a bar, no ring apart from it`).toEqual({ problem: null, face: 'barred', ring: true, halo: false });
+      expect(outlineOf(facts), `${where} stands 3:1 or more from what is behind it, saw ${outlineOf(facts).toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+      expect(barContrast(facts), `${where}: its bar 3:1 or more against its face, saw ${barContrast(facts).toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+      const disc = parseLayers(facts.backgroundImage)[1]!.stops[0]!.color;
+      expect(Math.abs(hue(disc) - rose), `${where}: rose, at hue ${hue(disc).toFixed(0)}°`).toBeLessThanOrEqual(8);
+    }
+  }
+  // Still where a call moves: read with motion allowed, then back to the still page the other checks read.
+  await app.page.emulateMedia({ reducedMotion: 'no-preference' });
+  const moving = await app.page.evaluate(() =>
+    (['failed', 'waiting'] as const).map((state) => {
+      const lamp = Object.assign(document.createElement('span'), { className: 'lamp' });
+      lamp.dataset.state = state;
+      document.body.append(lamp);
+      const name = getComputedStyle(lamp).animationName;
+      lamp.remove();
+      return name;
+    }),
+  );
+  await app.page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(moving[1], `${theme}: a call moves, so the reading can see motion`).not.toBe('none');
+  expect(moving[0], `${theme}: Fails is still`).toBe('none');
 }
 
 /** Marks the lamps the page drew, so a later check can tell whether one of them was drawn again. */

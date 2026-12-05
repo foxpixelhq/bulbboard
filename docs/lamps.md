@@ -3,7 +3,7 @@
 Every lamp of the page, a session's, a mark's, the version chip's, a view's dot in the nav, the loading screen's and the
 page that cannot load, is one component: the
 `.lamp` block of `public/styles.css`, drawn by the one helper `lamp()` in `public/dom.js`. The lamps differ in size
-and in state, in nothing else. The three looks (Working, Calling, Quiet) are in [features.md](features.md#the-lamps);
+and in state, in nothing else. The four looks (Working, Calling, Fails, Quiet) are in [features.md](features.md#the-lamps);
 this page is the geometry, so a lamp is the same shape at every size.
 
 ## The size table

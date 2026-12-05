@@ -20,6 +20,13 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - The design-principal review seat reads the product's design system first (`docs/design-system.md` by default) and
   holds the work to it: a departure from it is a finding, a new pattern belongs in it in the same change, and a
   product without one gets one proposed first. Bulbboard's own is in [docs/design-system.md](docs/design-system.md).
+- Health is tiles in every section. At the top only what you can act on, with the button that fixes it where a
+  Bulbboard power does (Set up findings, Trust the reviews folder); MCP servers, over 12 of them in two collapsible
+  groups, Not connected and Connected, remembered open or closed; Setup shows what is done. What works is lit gold, and an MCP
+  server that is not signed in is calm: no tile at the top and not counted.
+- A failure has a lamp of its own: a still rose disc cut by a bar, apart from a call; "What the lamps mean" lists it.
+- Background sessions, with Reload plugins and Stop all, moved from Health to the top of Repos, beside the sessions
+  they act on, and show only while one runs or waits.
 
 ### Fixed
 

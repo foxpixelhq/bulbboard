@@ -12,7 +12,7 @@ describe('demoState', () => {
     const now = Date.UTC(2026, 9, 30, 15);
     const state = demoState(now);
     const copy = JSON.parse(JSON.stringify(state));
-    assert.deepEqual(copy.needsYou.map((n: { kind: string }) => n.kind).sort(), ['findings', 'guardrails', 'mcp', 'review-rejected', 'waiting']);
+    assert.deepEqual(copy.needsYou.map((n: { kind: string }) => n.kind).sort(), ['findings', 'guardrails', 'review-rejected', 'waiting'], 'a server that is not signed in is calm: not among them');
     assert.equal(state.home, '/Users/ada');
     assert.ok(state.repos.some((r) => r.sessions.some((s) => s.waitingOn)), 'a session waits on others');
     assert.ok(state.repos.some((r) => r.cloud.git), 'a clone only in iCloud');

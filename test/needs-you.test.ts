@@ -158,12 +158,12 @@ describe('the other things that need you', () => {
     assert.deepEqual(needs, [{ kind: 'findings', count: 1, weight: 'informational' }]);
   });
 
-  it('lists an MCP server that failed or needs a login, and one that works not', () => {
+  it('lists an MCP server that failed, and not one that works or is only not signed in (calm, docs/design-system.md)', () => {
     const server = (name: string, health: string) => ({ name, target: 't', transport: 'http', origin: 'local', health, statusText: health, npmPackage: null });
     const servers = [server('a', 'connected'), server('b', 'needs-auth'), server('c', 'failed'), server('d', 'unknown')];
     const mcp = { data: { servers, unparsed: [] }, updatedAt: 1, attemptedAt: 1, error: null, running: false };
     const needs = buildState(inputs({ mcp: mcp as never })).needsYou;
-    assert.deepEqual(needs, [{ kind: 'mcp', name: 'b', health: 'needs-auth', weight: 'informational' }, { kind: 'mcp', name: 'c', health: 'failed', weight: 'informational' }]);
+    assert.deepEqual(needs, [{ kind: 'mcp', name: 'c', health: 'failed', weight: 'informational' }]);
   });
 
   it('passes the items of modules on, in their place', () => {

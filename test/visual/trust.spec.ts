@@ -35,19 +35,19 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
       test('Health: Folder trust with every folder trusted, by its own entry, its repo or a folder above', async ({ page }, info) => {
         await openPage(page, { fixture: trusted(), view: 'health' });
         const panel = page.locator('#trust-panel');
-        // The trusted folders are one line, and Show all (the board's button) opens them.
+        // The trusted folders are folded into one line, and Show all (the board's button) opens them: a tile each, lit gold, named by its name.
         await expect(panel).toContainText('12 trusted.');
-        await expect(panel.locator('li')).toHaveCount(0);
+        await expect(panel.locator('.tile')).toHaveCount(0);
         const all = panel.getByRole('button', { name: 'Show all (12)' });
         await expect(all).toHaveAttribute('aria-expanded', 'false');
         await expect(all).toHaveAttribute('aria-controls', 'trust-trusted');
         await all.click();
         await expect(panel.getByRole('button', { name: 'Hide them' })).toHaveAttribute('aria-expanded', 'true');
-        await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(12);
-        await expect(panel.locator('li[data-trusted="false"]')).toHaveCount(0);
+        await expect(panel.locator('.tile[data-tone="ok"]')).toHaveCount(12);
+        await expect(panel.locator('.tile:not([data-tone="ok"])')).toHaveCount(0);
         await expect(panel.getByRole('button', { name: /Trust/ })).toHaveCount(0);
-        await expect(panel).toContainText('Trusted with its repo ~/work/mobile-app-main.');
-        await expect(panel).toContainText('Trusted by ~/work.');
+        await expect(panel).toContainText('Trusted with its repo mobile-app-main.');
+        await expect(panel).toContainText('Trusted by work.');
         await checkRules(page, { state: 'trusted', view: 'health', width });
         await checkScreenshot(page, info, `trusted-health-${width}-${scheme}`, keptScreenshot(info.project.name, 'trusted', width, scheme));
       });
@@ -55,10 +55,11 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
       test('Health: Folder trust when ~/.claude.json cannot be read, with why', async ({ page }, info) => {
         await openPage(page, { fixture: trustError(), view: 'health' });
         const panel = page.locator('#trust-panel');
-        await expect(panel).toContainText('Cannot read ~/.claude.json.');
+        await expect(panel).toContainText('Cannot read .claude.json.');
         await expect(panel.locator('[data-tone="bad"][title]')).toHaveAttribute('title', /is not valid JSON/);
         await expect(panel).toContainText('12 of 12 folders not trusted.');
-        await expect(panel.locator('li[data-trusted="false"]')).toHaveCount(12);
+        // Bulbboard's own two folders are tiles at the top, once; the ten repos are here.
+        await expect(panel.locator('.tile[data-tone="warn"]')).toHaveCount(10);
         await expect(panel.getByRole('button', { name: /Show all/ }), 'nothing is known to be trusted').toHaveCount(0);
         await checkRules(page, { state: 'trust-error', view: 'health', width });
         await checkScreenshot(page, info, `trust-error-health-${width}-${scheme}`, keptScreenshot(info.project.name, 'trust-error', width, scheme));
@@ -68,19 +69,20 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
         await openPage(page, { fixture: untrusted(), view: 'health' });
         const panel = page.locator('#trust-panel');
         await expect(panel).toContainText('2 of 12 folders not trusted.');
-        await expect(page.locator('#health-problems')).toContainText('Claude Code does not trust the reviews folder');
-        // Only the folders that are not trusted are rows; the 10 trusted ones are one line behind Show all.
-        await expect(panel.locator('li[data-trusted="false"]')).toHaveCount(2);
-        await expect(panel.locator('li[data-trusted="true"]')).toHaveCount(0);
+        // At the top, once; this fixture's setup plan cannot trust it (its button is test/e2e/health.spec.ts'), so it links to what to do.
+        await expect(page.locator('#health-problems .tile', { hasText: 'Reviews folder' })).toContainText('Reviews cannot start until you trust it.');
+        // Only the folders that are not trusted are tiles (the reviews folder is at the top, once); the 10 trusted ones are one line behind Show all.
+        await expect(panel.locator('.tile[data-tone="warn"]')).toHaveCount(1);
+        await expect(panel.locator('.tile[data-tone="ok"]')).toHaveCount(0);
         await expect(panel).toContainText('10 trusted.');
         await expect(panel.getByRole('button', { name: 'Show all (10)' })).toHaveAttribute('aria-expanded', 'false');
-        // Trust asks in the folder's own row, in one sentence with a docs link, and the page does not move; focus is on its Trust.
-        const row = panel.locator('li[data-trusted="false"]', { hasText: 'mobile-app' });
+        // Trust asks in the folder's own tile, in one sentence with a docs link, and the page does not move; focus is on its Trust.
+        const row = panel.locator('.tile[data-tone="warn"]', { hasText: 'mobile-app' });
         await row.scrollIntoViewIfNeeded();
         const before = await page.evaluate(() => [scrollX, scrollY]);
         const top = (await row.boundingBox())!.y;
         await row.getByRole('button', { name: 'Trust', exact: true }).click();
-        await expect(row.locator('.confirm')).toHaveText(/^Trust ~\/work\/mobile-app so Claude Code runs its hooks and MCP servers\? What trust means\s*TrustCancel$/);
+        await expect(row.locator('.confirm')).toHaveText(/^Trust mobile-app so Claude Code runs its hooks and MCP servers\? What trust means\s*TrustCancel$/);
         await expect(row.locator('.confirm a')).toHaveAttribute('href', /docs\/health\.md#folder-trust$/);
         // The link is in the page's own link colour (--accent-ink), not the browser's blue.
         const colours = await page.evaluate(() => {
@@ -95,8 +97,8 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
         await expect(panel.locator('.confirm')).toHaveCount(1);
         await expect(row.locator('.confirm').getByRole('button', { name: 'Trust' })).toBeFocused();
         expect(await page.evaluate(() => [scrollX, scrollY]), 'the page did not scroll').toEqual(before);
-        expect((await row.boundingBox())!.y, 'the row stayed where it was').toBe(top);
-        // Escape cancels it and gives focus back to the row's Trust.
+        expect((await row.boundingBox())!.y, 'the tile stayed where it was').toBe(top);
+        // Escape cancels it and gives focus back to the tile's Trust.
         await page.keyboard.press('Escape');
         await expect(panel.locator('.confirm')).toHaveCount(0);
         await expect(row.getByRole('button', { name: 'Trust', exact: true })).toBeFocused();
@@ -124,10 +126,10 @@ test('Trust sends the folders it named, only after the confirmation, and Cancel 
   await need.locator('.confirm').getByRole('button', { name: 'Trust' }).click();
   await expect.poll(() => sent).toEqual([{ folders: [MOBILE] }]);
 
-  // Health: the same, in the folder's row; Cancel sends nothing, the confirmation's Trust sends that folder.
+  // Health: the same, in the folder's tile; Cancel sends nothing, the confirmation's Trust sends that folder.
   sent.length = 0;
   await page.evaluate(() => { location.hash = location.hash.replace('/inbox', '/health'); });
-  const row = page.locator('#trust-panel li[data-trusted="false"]', { hasText: 'mobile-app' });
+  const row = page.locator('#trust-panel .tile[data-tone="warn"]', { hasText: 'mobile-app' });
   await row.getByRole('button', { name: 'Trust', exact: true }).click();
   await row.getByRole('button', { name: 'Cancel' }).click();
   await expect(row.locator('.confirm')).toHaveCount(0);

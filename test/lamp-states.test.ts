@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { SESSION_WORDS, lamp, lampLook, lampWord, stateLabel } from '../public/dom.js';
 import { unreadablePage } from '../src/icloud.ts';
 
-const LOOKS = ['busy', 'waiting', 'quiet'];
+const LOOKS = ['busy', 'waiting', 'failed', 'quiet'];
 const words = SESSION_WORDS as Record<string, { look: string; word: string; label: string }>;
 
 /** The members of the `LampState` union as dom.js writes it. */
@@ -24,7 +24,7 @@ describe('the states of a lamp', () => {
     assert.deepEqual(declaredStates().sort(), Object.keys(words).sort());
   });
 
-  it('every state, quiet included, gives one of the three looks, and lampLook reads it from the table', () => {
+  it('every state, quiet included, gives one of the four looks, and lampLook reads it from the table', () => {
     assert.ok('quiet' in words, 'quiet is a state');
     for (const [state, entry] of Object.entries(words)) {
       assert.ok(LOOKS.includes(entry.look), `${state} has a look: ${entry.look}`);
@@ -33,9 +33,10 @@ describe('the states of a lamp', () => {
     }
   });
 
-  it('calling is only what you must act on: a call, something to look at, something failed', () => {
+  it('calling is only what you must act on: a call, something to look at; Fails only what failed', () => {
     const calling = Object.entries(words).filter(([, e]) => e.look === 'waiting').map(([s]) => s).sort();
-    assert.deepEqual(calling, ['bad', 'waiting', 'warn']);
+    assert.deepEqual(calling, ['waiting', 'warn']);
+    assert.deepEqual(Object.entries(words).filter(([, e]) => e.look === 'failed').map(([s]) => s), ['bad'], 'Fails is only something failed (docs/design-system.md, the Fails look)');
     assert.deepEqual(Object.entries(words).filter(([, e]) => e.look === 'busy').map(([s]) => s), ['busy'], 'working is only busy');
   });
 

@@ -42,7 +42,14 @@ export function isSecurity(latest) {
  */
 
 /**
- * The lamp for what the panel holds, in the three looks (lamp in dom.js): only a failure and a security release call
+ * The state the chip's lamp is drawn in (lamp in dom.js): a failure and a security release call for you, so `bad` is
+ * drawn Calling here, not in the still Fails look a broken item of Health has.
+ * @param {'idle' | 'busy' | 'bad'} state lampOf's
+ */
+export const chipLamp = (state) => (state === 'bad' ? 'warn' : state);
+
+/**
+ * The lamp for what the panel holds, in three of the looks (chipLamp): only a failure and a security release call
  * (bad); an update or a reconnect at work is working, and steady (busy); everything else is quiet (idle), a plain
  * update or a to-do included: it waits for you, but nothing must be done now. Most urgent first. `text`, `word` and
  * `count` are what the chip says beside it: the version, why it is quiet (up to date, update, to do) and how many things

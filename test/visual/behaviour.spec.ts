@@ -6,9 +6,9 @@
 
 import { type Page, expect, test } from '@playwright/test';
 import { axeProblems, axeReport } from './rules.ts';
-import { busy, notificationsOff, one, PAGE_BUILD, typical } from './fixtures.ts';
+import { busy, healthCrowd, notificationsOff, one, PAGE_BUILD, typical } from './fixtures.ts';
 import { WIDTHS, openPage, terminalSockets } from './harness.ts';
-import { checkRules, checkScreenshot, keptScreenshot, showView } from './check.ts';
+import { checkRules, checkScreenshot, keptScreenshot, showView, tilesOutOfLine } from './check.ts';
 import { MODS_ADVICE } from '../../src/mods.ts';
 import { HELP_DECLINED } from '../../src/platform/darwin.ts';
 
@@ -238,6 +238,54 @@ test.describe('Needs you, in the Inbox: a Claude Code update changed something',
     await expect(entry).toContainText('Claude Code 2.1.999 changed something Bulbboard reads');
     await expect(entry).toContainText('Flags: --bg');
   });
+});
+
+// Health as the accepted mockups drew it (fixtures.ts healthCrowd), from 320 to 1440 px in both themes: every item a tile,
+// the tiles line up in every grid of two columns or more and take their own height in one, Not connected before
+// Connected with the one that failed leading it, Setup with only what is done, no tile at the top for a server, and
+// Background sessions in Repos, not in Health. The page never scrolls sideways.
+test.describe('Health laid out as tiles', () => {
+  for (const width of [320, 390, 760, 1024, 1440]) {
+    for (const scheme of ['dark', 'light'] as const) {
+      test(`at ${width} px, ${scheme}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+        await page.addInitScript(() => localStorage.setItem('bulbboard-health-groups', JSON.stringify({ 'not-connected': true, connected: true })));
+        const data = healthCrowd();
+        await openPage(page, { fixture: data, view: 'health' });
+        const view = page.locator('#view-health');
+        await expect(view.locator('#health-problems .tile')).toHaveCount(4);
+        // The repo folder only informs: calm, unlit, with its word, and not among the three counted.
+        await expect(view.locator('#health-lede')).toHaveText('3 things to look at.');
+        await expect(view.locator('#health-problems .tile', { hasText: 'Repo folder' })).toHaveAttribute('data-weight', 'calm');
+        await expect(view.locator('#health-problems .tile', { hasText: 'Repo folder' }).locator('.mark-word')).toHaveText(' worth a look');
+        await expect(view.locator('#health-problems .tile').first().getByRole('button', { name: 'Add the reading to my status line' })).toBeVisible();
+        expect(await tilesOutOfLine(page), 'tiles line up').toEqual([]);
+        const columns = await view.locator('[data-group="connected"] .tiles').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+        expect(columns, 'three columns of 300 px or more where they fit, one on a phone').toBe(width <= 390 ? 1 : width >= 1440 ? 2 : columns);
+        // Not connected first, the one that failed leading it with its own still lamp and one sentence, not Claude Code's error.
+        await expect(view.locator('.tile-group h4')).toHaveText([/^Not connected\s+14$/, /^Connected\s+22$/]);
+        const failed = view.locator('[data-group="not-connected"] .tiles.lead .tile');
+        await expect(failed).toHaveCount(1);
+        await expect(failed.locator('.lamp')).toHaveAttribute('data-state', 'failed');
+        await expect(failed).toHaveText(/^plugin:code-host:code-host\s*failed\s*Claude Code could not connect to it\.$/);
+        await expect(view).not.toContainText('made-up token');
+        expect(await view.locator('#setup .tile .lamp').evaluateAll((lamps) => lamps.map((l) => (l as HTMLElement).dataset.state)), 'Setup: only what is done, lit gold').toEqual(['busy', 'busy', 'busy']);
+        await expect(view.getByRole('heading', { name: 'Background sessions' })).toHaveCount(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll').toBe(true);
+        await checkRules(page, { state: 'health-crowd', view: 'health', width: width <= 390 ? 'phone' : width >= 1440 ? 'desktop' : 'tablet' });
+
+        await openPage(page, { fixture: data, view: 'board' });
+        const fleet = page.locator('#fleet-panel');
+        await expect(fleet.getByRole('heading', { name: 'Background sessions' })).toBeVisible();
+        await expect(fleet.getByRole('button', { name: 'Reload plugins' })).toBeVisible();
+        await expect(fleet.locator('.tile')).toHaveCount(data.state.fleet.liveBackground);
+        // The session that calls stands forward (the needs weight); the others are calm.
+        await expect(fleet.locator('.tile[data-weight="needs"]')).toHaveText([/calling/]);
+        expect(await tilesOutOfLine(page), 'the sessions’ tiles line up').toEqual([]);
+      });
+    }
+  }
 });
 
 test.describe('Health: a Claude Code mod can switch off the worker guard (src/mods.ts)', () => {

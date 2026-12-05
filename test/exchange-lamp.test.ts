@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { isSecurity, lampName, lampOf, securityWord } from '../public/exchange-lamp.js';
+import { chipLamp, isSecurity, lampName, lampOf, securityWord } from '../public/exchange-lamp.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { lampLook, plural } from '../public/dom.js';
 
@@ -12,14 +12,14 @@ const quiet = { label: '0.76.0', rows: [] as string[], security: false, step: nu
 describe('the exchange lamp', () => {
   it('is Quiet, unlit, with the version and its word when there is nothing to do', () => {
     assert.deepEqual(lampOf(quiet), { kind: 'quiet', state: 'idle', text: 'v0.76.0', word: 'up to date', count: 0 });
-    assert.equal(lampLook(lampOf(quiet).state), 'quiet');
+    assert.equal(lampLook(chipLamp(lampOf(quiet).state)), 'quiet');
   });
 
   it('is quiet, with a count and its word, when something wants a look: an update alone, or several things: nothing must be done now', () => {
     assert.deepEqual(lampOf({ ...quiet, rows: ['update'] }), { kind: 'update', state: 'idle', text: 'v0.76.0', word: 'update', count: 1 });
     assert.deepEqual(lampOf({ ...quiet, rows: ['stale', 'app', 'update'] }), { kind: 'todo', state: 'idle', text: 'v0.76.0', word: 'to do', count: 3 });
-    assert.equal(lampLook(lampOf({ ...quiet, rows: ['update'] }).state), 'quiet', 'a plain update does not call');
-    assert.equal(lampLook(lampOf({ ...quiet, rows: ['stale', 'app'] }).state), 'quiet', 'nor does a to-do');
+    assert.equal(lampLook(chipLamp(lampOf({ ...quiet, rows: ['update'] }).state)), 'quiet', 'a plain update does not call');
+    assert.equal(lampLook(chipLamp(lampOf({ ...quiet, rows: ['stale', 'app'] }).state)), 'quiet', 'nor does a to-do');
     assert.equal(lampOf({ ...quiet, rows: ['stale'] }).kind, 'todo', 'one row that is not the update is something to do');
   });
 
@@ -35,18 +35,18 @@ describe('the exchange lamp', () => {
   it('calls with its word when something failed, over everything else', () => {
     const failed = lampOf({ ...quiet, rows: ['page-error'], step: 'Updating…', reconnecting: true, security: true, failed: 'Page error' });
     assert.deepEqual(failed, { kind: 'failed', state: 'bad', text: 'Page error', word: '', count: 0 });
-    assert.equal(lampLook(failed.state), 'waiting');
+    assert.equal(lampLook(chipLamp(failed.state)), 'waiting');
   });
 
   it('calls with the word Security for a release marked security', () => {
     const lamp = lampOf({ ...quiet, rows: ['update'], security: true });
     assert.deepEqual(lamp, { kind: 'security', state: 'bad', text: 'Security', word: '', count: 1 });
-    assert.equal(lampLook(lamp.state), 'waiting');
+    assert.equal(lampLook(chipLamp(lamp.state)), 'waiting');
   });
 
   it('has the three looks and no more: every state it gives is one of working, calling or quiet', () => {
     const inputs = [quiet, { ...quiet, rows: ['update'] }, { ...quiet, step: 'Updating…' }, { ...quiet, reconnecting: true }, { ...quiet, security: true, rows: ['update'] }, { ...quiet, failed: 'x' }];
-    assert.deepEqual([...new Set(inputs.map((i) => lampLook(lampOf(i).state)))].sort(), ['busy', 'quiet', 'waiting']);
+    assert.deepEqual([...new Set(inputs.map((i) => lampLook(chipLamp(lampOf(i).state))))].sort(), ['busy', 'quiet', 'waiting']);
   });
 
   it('draws each state in its look and word: only security and a page error call; an update, a to-do and up to date are quiet; at work and reconnecting are working', () => {
@@ -61,7 +61,7 @@ describe('the exchange lamp', () => {
     ];
     for (const [name, input, look, word] of rows) {
       const lamp = lampOf(input);
-      assert.equal(lampLook(lamp.state), look, `${name}: the look`);
+      assert.equal(lampLook(chipLamp(lamp.state)), look, `${name}: the look`);
       assert.ok([lamp.word, lamp.text].includes(word), `${name}: its word "${word}" is what the chip says, saw ${JSON.stringify(lamp)}`);
     }
   });

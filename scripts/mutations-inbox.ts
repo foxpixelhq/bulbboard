@@ -80,6 +80,8 @@ export const INBOX: Mutation[] = [
   ]),
   // The weight of a need: one field in the state that the Inbox count, its band, the rail's badge and the briefing read.
   ...forModule('src/state.ts', ['test/needs-you.test.ts'], [
+    ['mcp-auth', 'a server that is not signed in needs you again (it is calm)', "if (server.health === 'failed') needsYou", "if (server.health === 'failed' || server.health === 'needs-auth') needsYou"],
+    ['mcp-failed', 'a server that failed no longer needs you', "if (server.health === 'failed') needsYou", 'if (false) needsYou'],
     ['weight-fresh-blocks', 'a session that has not got its task yet is a hold-up', "if (need.kind === 'waiting') return need.fresh ? 'informational' : 'blocking';", "if (need.kind === 'waiting') return 'blocking';"],
     ['weight-cleanup-kept-blocks', 'the sessions the cleanup kept block work', "'guardrails', 'cleanup-kept', 'claude-old'", "'guardrails', 'claude-old'"],
     ['weight-findings-block', 'new findings block work', "'queued', 'findings', 'guardrails'", "'queued', 'guardrails'"],

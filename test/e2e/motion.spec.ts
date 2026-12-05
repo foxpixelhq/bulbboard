@@ -6,7 +6,7 @@
 // compositor animates without painting; decorations stop while nobody looks; each state has a shape of its own.
 import { demoTest as test, expect } from './fixtures.ts';
 import {
-  assertAnimatesOnlyComposited, assertHaloIsTheCalls, assertLampsStandOff, assertLookColours, assertPaintBudget, assertShapes, assertSteadyAndPulsing, assertThreeLooksWithWords, assertWorkingColours,
+  assertAnimatesOnlyComposited, assertFailsLook, assertHaloIsTheCalls, assertLampsStandOff, assertLookColours, assertPaintBudget, assertShapes, assertSteadyAndPulsing, assertThreeLooksWithWords, assertWorkingColours,
   inEachTheme, lampReport, lampsDrawnAgain, markDrawnLamps, openEveryRepo, openPage, pollCount, setCalm, setFocused, setHidden, settle, traceNames, waitForTerminalTabs,
 } from './global.ts';
 import { busyDay } from './states.ts';
@@ -49,7 +49,7 @@ test('holds the working lamps steady and pulses the ones waiting for you, withou
   expect(refocused.running).toBeGreaterThan(0);
 });
 
-test('tells each state of a session by its shape alone, without motion and without colour, in both themes: three looks in the board’s colours, each with its word, the ring for the call only, every lamp 3:1 from what is behind it', async ({ app }) => {
+test('tells each state of a session by its shape alone, without motion and without colour, in both themes: three looks in the board’s colours, each with its word, the ring for the call only, every lamp 3:1 from what is behind it, and Fails a still disc cut by a bar', async ({ app }) => {
   await openEveryRepo(app);
   // Three looks and never a fourth, each with the word of its state beside it: the words and the looks do not depend on the theme.
   await assertThreeLooksWithWords(app);
@@ -61,6 +61,8 @@ test('tells each state of a session by its shape alone, without motion and witho
     await assertLookColours(app, theme);
     await assertWorkingColours(app, theme);
     await assertLampsStandOff(app, theme);
+    // Fails is no look of a session: Health draws it, and it is read here from lamps drawn for the occasion.
+    await assertFailsLook(app, theme);
   });
 });
 

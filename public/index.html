@@ -142,6 +142,11 @@
                 <label class="toggle"><input type="checkbox" id="live-only" /> Live sessions only</label>
               </div>
             </div>
+            <!-- The background sessions, with the two buttons that act on all of them beside them, and the starts that
+                 wait for room: shown only while one runs or waits, so it is never a section of buttons alone. -->
+            <section class="fleet-section" id="fleet-panel" aria-labelledby="fleet-title" hidden>
+              <div id="fleet"></div>
+            </section>
             <!-- The repo rows' columns, named; sticks under the toolbar while the list scrolls. Where the columns stack
                  (the Repos list narrower than 720 px) it is hidden and each cell names itself (renderRepos, styles.css). -->
             <div class="repo-head" id="repo-head" hidden>
@@ -238,7 +243,7 @@
             <h2 id="activity-title">Activity</h2>
             <p class="view-lede" id="activity-lede"></p>
           </header>
-          <!-- One column, full width: two meters and two charts read best stacked. The sessions are in Repos, the buttons for them in Health. -->
+          <!-- One column, full width: two meters and two charts read best stacked. The sessions are in Repos, with the buttons for the background ones. -->
           <div class="view-column">
             <section class="panel" aria-labelledby="usage-title">
               <h3 id="usage-title">Plan usage</h3>
@@ -260,34 +265,30 @@
             <h2 id="health-title">Health</h2>
             <p class="view-lede" id="health-lede" data-health-text></p>
           </header>
-          <div class="tiles" id="health-problems"></div>
-          <div class="view-grid">
-            <section class="panel" id="fleet-panel" aria-labelledby="fleet-title">
-              <h3 id="fleet-title">Background sessions</h3>
-              <div id="fleet"></div>
-            </section>
-            <section class="panel" aria-labelledby="mcp-title">
-              <h3 id="mcp-title">MCP servers</h3>
-              <div id="mcp"></div>
-            </section>
-            <section class="panel" id="setup-panel" aria-labelledby="setup-title">
-              <h3 id="setup-title">Setup</h3>
-              <div id="setup"></div>
-            </section>
-            <section class="panel" id="awake-panel" aria-labelledby="awake-panel-title">
-              <h3 id="awake-panel-title">Keep awake</h3>
-              <div id="awake-health"></div>
-            </section>
-            <section class="panel" id="trust-panel" aria-labelledby="trust-title">
-              <h3 id="trust-title">Folder trust</h3>
-              <div id="trust"></div>
-            </section>
-            <section class="panel" aria-labelledby="claude-title">
-              <h3 id="claude-title">Claude Code</h3>
-              <div id="claude"></div>
-              <div class="source-line" id="claude-sessions"></div>
-            </section>
-          </div>
+          <!-- One convention in every section (docs/design-system.md): items are tiles. At the top only what you can act on;
+               each section below has its label, one sentence, then its tiles. Background sessions are in Repos. -->
+          <div class="health-top"><div class="tiles even" id="health-problems"></div></div>
+          <section class="health-section" id="mcp-panel" aria-labelledby="mcp-title">
+            <h3 class="section-label" id="mcp-title">MCP servers</h3>
+            <div id="mcp"></div>
+          </section>
+          <section class="health-section" id="setup-panel" aria-labelledby="setup-title">
+            <h3 class="section-label" id="setup-title">Setup</h3>
+            <div id="setup"></div>
+          </section>
+          <section class="health-section" id="awake-panel" aria-labelledby="awake-panel-title">
+            <h3 class="section-label" id="awake-panel-title">Keep awake</h3>
+            <div id="awake-health"></div>
+          </section>
+          <section class="health-section" id="trust-panel" aria-labelledby="trust-title">
+            <h3 class="section-label" id="trust-title">Folder trust</h3>
+            <div id="trust"></div>
+          </section>
+          <section class="health-section" id="claude-panel" aria-labelledby="claude-title">
+            <h3 class="section-label" id="claude-title">Claude Code</h3>
+            <div id="claude"></div>
+            <div class="source-line" id="claude-sessions"></div>
+          </section>
         </section>
         <section class="view" id="view-setup" aria-labelledby="setup-guide-title" hidden>
           <header class="view-head guide-head">
