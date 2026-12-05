@@ -90,7 +90,7 @@ export function personWords(ctx: ActionContext) {
         : `the quote is not whole sentences of a message ${you()} typed to you in the last 24 hours (not a question; a paste, a tool result and text Bulbboard typed in do not count)`,
       'too-long': 'a reply that confirms is a few words; a longer message is an answer to discuss, or quote its whole sentences with --quote',
       asks: 'the reply asks a question',
-      'not-assent': `the reply is not a plain yes (${ASSENTS.map((a) => `"${a}"`).join(', ')}, alone or a few in a row): it may answer something else`,
+      'not-assent': `the reply is not a plain yes (${ASSENTS.map((a) => `"${a}"`).join(', ')}, at the start or the end of a reply of a few words): it may answer something else`,
       negation: 'the reply starts with a no',
       condition: `the reply holds a condition or a "but" (such as "ale", "tylko", "if")`,
       'not-first': `the reply is not, whole and as typed, the first message ${you()} typed to you after your message that showed it (one typed while you were still working, a paste and text Bulbboard typed in do not count)`,

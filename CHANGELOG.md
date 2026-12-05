@@ -7,6 +7,14 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- `bulbboard start --role design-principal` starts a worker as the design agent: its brief says to work as the
+  design-principal role, load the `apple-design` and `frontend-design` skills when you have them, show mockups at
+  desktop and phone width first, and hold the work to the product's design system. Settings › Design agent model
+  and effort (Opus, high), Design agent skills and Design system file (`docs/design-system.md`) set it. The orchestrator now sends design
+  work to it, shows you the mockups before anything is built, and has a design-principal review before you see it.
+
 ### Changed
 
 - The design-principal review seat reads the product's design system first (`docs/design-system.md` by default) and
@@ -19,6 +27,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - A failure has a lamp of its own: a still rose disc cut by a bar, apart from a call; "What the lamps mean" lists it.
 - Background sessions, with Reload plugins and Stop all, moved from Health to the top of Repos, beside the sessions
   they act on, and show only while one runs or waits.
+
+### Fixed
+
+- The decision register takes a plain yes of a few words ("tak oba", "ok wdrażaj", "pasuje", "Tag 1.0.7 tak") as your
+  confirmation; a reply with "ale", "tylko", "jeśli", "nie" or a question mark still waits for your click.
 
 ## [1.0.7] - 2026-12-04
 
