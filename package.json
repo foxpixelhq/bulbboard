@@ -1,6 +1,6 @@
 {
   "name": "bulbboard",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Local dashboard and orchestrator for running many Claude Code sessions at once: sessions, terminals, plan usage, findings, MCP health and outdated packages.",
   "license": "MIT",
   "author": "Dawid Florczak (https://www.linkedin.com/in/dawid-florczak-84595286/)",
