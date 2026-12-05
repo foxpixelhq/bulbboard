@@ -284,9 +284,10 @@ async function checkEmptyView(page: Page, state: DashboardState, view: View, age
   expect.soft(await art.locator('svg').count(), `${view}: the drawing`).toBe(1);
   expect.soft(await art.locator('.lamp[data-state="busy"]').count(), `${view}: the one lit lamp`).toBe(1);
   expect.soft((await empty.locator('.empty-line').textContent())?.trim() ?? '', `${view}: the line under the drawing`).not.toBe('');
-  // The lamp's ring, the drawing's ink, starts where the line does: the canvas stands 19 px into the gutter.
+  // The lamp's ring, the drawing's ink, starts where the line does: the canvas stands 19 px into the gutter. Tasks, a
+  // full-width board, centres both instead (test/e2e/tasks.spec.ts measures it).
   const [artBox, lineBox] = await Promise.all([art.boundingBox(), empty.locator('.empty-line').boundingBox()]);
-  if (artBox && lineBox) expect.soft(Math.round(lineBox.x - artBox.x), `${view}: the drawing's ink lines up with its line`).toBe(19);
+  if (artBox && lineBox && expected.name !== 'tasks') expect.soft(Math.round(lineBox.x - artBox.x), `${view}: the drawing's ink lines up with its line`).toBe(19);
   expect.soft(await inkUnderAbove(empty), `${view}: the ink stands 28 under the last thing above it (styles.css, Empty view)`).toBe(28);
 }
 

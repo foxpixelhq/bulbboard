@@ -9516,6 +9516,24 @@ a.doc-link:hover {
   margin-top: -4px;
 }
 
+/* A view whose content is a full-width board (Tasks, its columns) centres its empty view on the board: the drawing's
+   ink, not its canvas (empty.js sets --ink-shift, whole pixels), and the line under it. Every other view keeps it
+   left aligned, in line with the text. */
+#task-board > .empty-view {
+  align-items: center;
+  max-width: none;
+  text-align: center;
+}
+
+#task-board > .empty-view .empty-art {
+  margin-left: 0;
+  translate: var(--ink-shift, 0) 0;
+}
+
+#task-board > .empty-view .empty-line {
+  max-width: 68ch;
+}
+
 /* The drawing's parts: one quiet tone for every line and ring, the page's ground inside a ring. */
 .empty-art .art-line {
   fill: none;

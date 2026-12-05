@@ -431,7 +431,8 @@ The compact form, for progress inside a line (`.update-steps`): steps in a row t
 ### Empty view
 
 A view, or the part of one that holds its items, with nothing in it yet (`.empty-view`, `emptyView()` in
-`public/empty.js`): a drawing and one line, left aligned, with no fill and no border (never an empty frame). It
+`public/empty.js`): a drawing and one line, left aligned (centred in a full-width board, see Alignment), with no
+fill and no border (never an empty frame). It
 replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak 3 tak".
 
 - **Drawing** (`.empty-art`, `aria-hidden`): a small piece of the exchange map at rest, the quiet exchange. One
@@ -446,6 +447,10 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
   and a lamp's glow may spill into the gutter.
 - **Line** (`.empty-line`): Body (15 / 400), `--ink-soft`, one or two short sentences, about 12 words: what is not
   there yet, and how it comes.
+- **Alignment**: left, in line with the view's text, in every view but one whose content is a full-width board:
+  Tasks, its columns. That one centres its empty view on the board: the drawing's ink (not its canvas: `inkCols()`
+  gives `--ink-shift`, in whole pixels so the lamps stay sharp) and the line, centred text under 68ch. The e2e test
+  of Tasks measures both on the board's middle at 1440 and 390 px.
 - **Spacing**, one rule in every view: the ink stands **28** under the last thing above it (a title, a lede, a
   button), measured from that box to the ink: 14 of the canvas's air and 14 of space, less what the blocks above
   already leave (`--empty-above`: a header's foot, a body's top, a panel's gap), so none of them adds to it; the line

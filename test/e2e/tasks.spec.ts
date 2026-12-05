@@ -5,7 +5,7 @@ import { reposActions } from './actions/repos.ts';
 import { boardActions, tasksActions } from './actions/tasks.ts';
 import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
 import type { RealServer } from './fixtures.ts';
-import { assertCurrentInRail, assertEmptyView, assertNoEmptyView, assertRailOrder, assertShownViews, openPage, pollNow } from './global.ts';
+import { assertCurrentInRail, assertEmptyView, assertNoEmptyView, emptyOffCentre, assertRailOrder, assertShownViews, openPage, pollNow } from './global.ts';
 import { stateOf, stopped, storeOf } from './server.ts';
 import { type DemoState, demoState } from '../../src/demo.ts';
 import type { Task, WorkerLamp } from '../../src/tasks.ts';
@@ -372,6 +372,16 @@ test.describe('the task board on the demo', () => {
     await expect(app.page.locator('#task-counts')).toBeHidden();
     await expect(app.page.locator('#task-repos')).toBeHidden();
     await expect(app.page.getByRole('button', { name: 'New task' })).toBeVisible();
+    // Its content is a full-width board, so the empty view stands on the board's middle (every other view keeps it
+    // left aligned): the drawing's ink and the line, at a desktop width and a phone's.
+    const size = app.page.viewportSize()!;
+    for (const width of [1440, 390]) {
+      await app.page.setViewportSize({ width, height: 900 });
+      const off = await emptyOffCentre(app.page.locator('#task-board .empty-view'));
+      expect(off.ink, `the drawing on the board's middle at ${width} px`).toBeLessThanOrEqual(1);
+      expect(off.line, `the line on the board's middle at ${width} px`).toBeLessThanOrEqual(1);
+    }
+    await app.page.setViewportSize(size);
     await expect(app.page.locator('#orchestrator-line').getByRole('link', { name: /^Tasks:/ })).toHaveText('Tasks: No tasks yet');
     // The first task added lands on the board: the empty view goes, the columns and the counts come.
     await tasks.openNewTask();

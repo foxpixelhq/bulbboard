@@ -22,10 +22,10 @@ export const AIR = 14;
 
 /**
  * A mark of a drawing. `line`: a route through points (`dots`: still to come); `loop`: a closed path with the rows
- * its ink spans; `stop`: a station's open ring; `socket`: a hole of the lamp board; `board`: the lamp board itself;
+ * and the columns its ink spans; `stop`: a station's open ring; `socket`: a hole of the lamp board; `board`: the lamp board itself;
  * `trunk`: double lines between exchanges; `lamp`: the page's lamp, its face centred on the point.
  * @typedef {{ t: 'line', pts: Array<[number, number]>, dots?: boolean }
- *   | { t: 'loop', d: string, ys: [number, number] }
+ *   | { t: 'loop', d: string, ys: [number, number], xs: [number, number] }
  *   | { t: 'stop', x: number, y: number, r?: number }
  *   | { t: 'socket', x: number, y: number }
  *   | { t: 'board', x: number, y: number, w: number, h: number }
@@ -96,7 +96,7 @@ export const EMPTY = {
   decisions: {
     line: 'No decisions yet. Give the orchestrator a standing order in the chat.',
     marks: [
-      { t: 'loop', d: 'M30 66 A44 44 0 0 1 74 22 H192 A44 44 0 0 1 192 110 H74 A44 44 0 0 1 30 66 Z', ys: [22, 110] },
+      { t: 'loop', d: 'M30 66 A44 44 0 0 1 74 22 H192 A44 44 0 0 1 192 110 H74 A44 44 0 0 1 30 66 Z', ys: [22, 110], xs: [30, 236] },
       stop(132, 22),
       stop(236, 66, 5.5),
       stop(132, 110),
@@ -180,6 +180,28 @@ export function inkRows(marks) {
 }
 
 /**
+ * The columns a drawing's ink spans, left and right, as inkRows measures its rows.
+ * @param {Mark[]} marks
+ * @returns {[number, number]}
+ */
+export function inkCols(marks) {
+  /** @type {number[]} */
+  const xs = [];
+  /** @param {number} x @param {number} out */
+  const add = (x, out) => xs.push(x - out, x + out);
+  for (const m of marks) {
+    if (m.t === 'line') for (const [x] of m.pts) add(x, m.dots ? 1 : 0.75);
+    else if (m.t === 'loop') for (const x of m.xs) add(x, 1);
+    else if (m.t === 'trunk') for (const route of m.routes) for (const [x] of route) add(x, 3);
+    else if (m.t === 'stop') add(m.x, (m.r ?? 4) + 0.75);
+    else if (m.t === 'socket') add(m.x, 6.5);
+    else if (m.t === 'board') xs.push(m.x - 0.5, m.x + m.w + 0.5);
+    else if (m.t === 'lamp') add(m.x, LAMP_HALF);
+  }
+  return [Math.floor(Math.min(...xs)), Math.ceil(Math.max(...xs))];
+}
+
+/**
  * Where a drawing's canvas stands in its own units: from AIR above its ink to AIR below it.
  * @param {Mark[]} marks
  */
@@ -236,7 +258,12 @@ export function emptyArt(view) {
       lamps.push(el);
     }
   }
-  return h('div', { class: 'empty-art', 'aria-hidden': 'true', dataset: { art: view } }, drawing, lamps);
+  const art = h('div', { class: 'empty-art', 'aria-hidden': 'true', dataset: { art: view } }, drawing, lamps);
+  // How far the canvas moves for its ink's middle to stand on its own middle, in whole pixels (the lamps stay sharp):
+  // what a centred empty view uses (styles.css, Empty view).
+  const [left, right] = inkCols(marks);
+  art.style.setProperty('--ink-shift', `${Math.round(ART_WIDTH / 2 - (left + right) / 2)}px`);
+  return art;
 }
 
 /**

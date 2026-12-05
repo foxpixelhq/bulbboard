@@ -176,6 +176,24 @@ export async function assertEmptyView(scope: Locator, name: string): Promise<voi
   await expect(empty.locator('.empty-line')).toHaveText(EMPTY[name].line);
 }
 
+/**
+ * How far, in px, an empty view's drawing and its line stand off the middle of the block it is in (its content box):
+ * the ink as drawn (every ring, line and lamp, a lamp by its face) and the line's text as set.
+ */
+export function emptyOffCentre(empty: Locator): Promise<{ ink: number; line: number }> {
+  return empty.evaluate((ev) => {
+    const box = ev.parentElement!.getBoundingClientRect();
+    const pad = getComputedStyle(ev.parentElement!);
+    const middle = (box.left + parseFloat(pad.paddingLeft) + box.right - parseFloat(pad.paddingRight)) / 2;
+    const midOf = (rects: DOMRect[]) => (Math.min(...rects.map((r) => r.left)) + Math.max(...rects.map((r) => r.right))) / 2;
+    const ink = [...ev.querySelectorAll('.empty-art svg :is(path, circle, rect), .empty-art .lamp')].map((e) => e.getBoundingClientRect());
+    const text = document.createRange();
+    text.selectNodeContents(ev.querySelector('.empty-line')!);
+    const off = (rects: DOMRect[]) => Math.round(Math.abs(midOf(rects) - middle) * 10) / 10;
+    return { ink: off(ink), line: off([...text.getClientRects()]) };
+  });
+}
+
 /** `scope` shows no empty view: it has something in it. */
 export async function assertNoEmptyView(scope: Locator): Promise<void> {
   await expect(scope.locator('.empty-view')).toHaveCount(0);
