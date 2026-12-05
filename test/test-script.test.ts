@@ -90,6 +90,12 @@ describe('npm test', () => {
       assert.match(gated.out, /^# Gate: the unit tests fail it: 1 skipped and 0 todo of 2/m);
     });
 
+    it('names how node --test ended when a test ends the run before its totals', async () => {
+      const { code, out } = await go(`it('ends the run', () => { process.kill(process.ppid, 'SIGKILL'); });`, true);
+      assert.equal(code, 1, out);
+      assert.match(out, /^# Gate: the unit tests fail it: no totals in the output: the run did not finish \(node --test ended by SIGKILL; its last line: /m);
+    });
+
     it('passes a run where every test ran, and tells the tests it is CI so a missing Chrome throws', async () => {
       const { code, out } = await go(`it('sees CI', () => { if (process.env.CI !== '1' && process.env.CI !== 'true') throw new Error('CI is ' + process.env.CI); });`, true);
       assert.equal(code, 0, out);
@@ -160,6 +166,13 @@ describe('npm test', () => {
       assert.match(gateProblem(totals(5, 0, 1)) ?? '', /^0 skipped and 1 todo of 5/);
       assert.equal(gateProblem(totals(0, 0, 0)), 'no tests ran');
       assert.match(gateProblem('✖ crashed') ?? '', /no totals/);
+      // How node --test ended and the last line it printed: in CI the full log goes with the runner.
+      const unfinished: Array<[string, { code: number; signal: NodeJS.Signals | null }, string]> = [
+        ['✔ one (1ms)\n﹣ two (0ms) # macOS only\n\n', { code: 1, signal: 'SIGKILL' }, 'no totals in the output: the run did not finish (node --test ended by SIGKILL; its last line: "﹣ two (0ms) # macOS only")'],
+        ['✔ one (1ms)\n', { code: 7, signal: null }, 'no totals in the output: the run did not finish (node --test exited with code 7; its last line: "✔ one (1ms)")'],
+        ['', { code: 1, signal: 'SIGTERM' }, 'no totals in the output: the run did not finish (node --test ended by SIGTERM; its last line: none)'],
+      ];
+      for (const [output, end, reason] of unfinished) assert.equal(gateProblem(output, [], end), reason);
       assert.match(gateProblem(`# the test printed ℹ skipped 0\n${totals(3, 1, 0)}`) ?? '', /^1 skipped/, 'the last totals count');
     });
 
