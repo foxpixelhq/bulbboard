@@ -45,7 +45,7 @@ export const E2E_BATCH_3: Mutation[] = [
 
   // ---- tasks.spec.ts: the board on the real server -------------------------------------------------------
   ...forModule('public/app.js', TASKS, [
-    ['b3-task-new-first', 'New task adds at the end of To do', "...(adding ? { sessionId: f.sessionId } : { next: f.next })", '...(adding ? { sessionId: f.sessionId } : {})'],
+    ['b3-task-new-first', 'New task adds at the end of To do', 'repo: f.repo || null, next: f.next, ...moduleValues(f.modules) };', 'repo: f.repo || null, ...moduleValues(f.modules) };'],
     ['b3-task-ack-at', 'Acknowledge sends no time of the report', "act('tasks.ack', { id: task.id, at: o.at }, key)", "act('tasks.ack', { id: task.id }, key)"],
     ['b3-task-spec-hash', 'Accept the spec sends no version', "act('tasks.specAccept', { id: task.id, hash: spec.hash }, key)", "act('tasks.specAccept', { id: task.id }, key)"],
     ['b3-task-down-before', 'Down sends the task before the one below', "act('tasks.move', { id: task.id, [up ? 'before' : 'after']: target.id }, key)", "act('tasks.move', { id: task.id, before: target.id }, key)"],
@@ -140,7 +140,7 @@ export const E2E_BATCH_3: Mutation[] = [
     ['b3-idea-detail-move-here', 'Move to offers the zone the idea is in', 'IDEA_ZONES.filter(([id]) => id !== here).map(', 'IDEA_ZONES.map('],
     ['b3-idea-detail-planned-moves', 'the details of an idea on the plan offer Move to', "      here === 'plan'\n        ? h('p', { class: 'quiet board-detail-note' }", "      false\n        ? h('p', { class: 'quiet board-detail-note' }"],
     ['b3-idea-say-task', 'what a move says goes to the Tasks status line', "sayTask(text, ok, 'idea-status');", 'sayTask(text, ok);'],
-    ['b3-idea-opener-key', 'focus does not go back to an idea’s title when its details close', "(id.startsWith('unplanned:') || id.startsWith('idea:') ? id : `task:${id}`)", "(id.startsWith('unplanned:') ? id : `task:${id}`)"],
+    ['b3-idea-opener-key', 'focus does not go back to an idea’s title when its details close', "(id.startsWith('idea:') ? id : `task:${id}`)", "(false ? id : `task:${id}`)"],
     // The repo filter of both boards.
     ['b3-idea-filter-off', 'the Roadmap shows every idea whatever repo is chosen', "const items = (ui.state.ideas?.items ?? []).filter((i) => inRepo(i, shownIdeaRepo()));", "const items = ui.state.ideas?.items ?? [];"],
     ['b3-idea-filter-redraw', 'the Roadmap’s board is not drawn again when its repo is chosen', "section('ideas', [ui.state.ideas, ui.ideaRepo, ui.ideasShowAll, actionsFor('idea:')], renderRoadmap);", "section('ideas', [ui.state.ideas, ui.ideasShowAll, actionsFor('idea:')], renderRoadmap);"],
@@ -198,7 +198,7 @@ export const E2E_BATCH_3: Mutation[] = [
     ['b3-unhide-all-named', 'Show all hidden names no kind', "name === null ? { kind: tab } : { kind: tab, name }", "name === null ? {} : { kind: tab, name }"],
     // What a definition file says (a description, a model, tools) drawn as markup: the security case of HOSTILE.
     ['b3-fact-html', 'a fact on a tile’s back is drawn as HTML', "[h('dt', {}, name), h('dd', {}, value)]", "[h('dt', {}, name), typeof value === 'string' ? Object.assign(h('dd'), { innerHTML: value }) : h('dd', {}, value)]"],
-    ['b3-empty-words', 'an empty matrix says nothing of why', "? `No ${noun} are defined or used.`", "? 'Nothing here.'"],
+    ['b3-empty-tab', 'an empty Skills tab shows the Agents tab’s empty view', 'fill(parts.panel, emptyView(model.tab));', "fill(parts.panel, emptyView('agents'));"],
     ['b3-refresh-fail-forgets', 'a failed Refresh drops what was shown', "      const message = err instanceof Error ? err.message : '';\n      model.error =", "      model.result = null;\n      const message = err instanceof Error ? err.message : '';\n      model.error ="],
     ['b3-refresh-fail-unsaid', 'a failed Refresh does not say the tiles are from the last reading', "${model.result ? 'What is shown is from the last time it was read.' : ''}", "${''}"],
   ]),

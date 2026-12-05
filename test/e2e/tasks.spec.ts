@@ -5,7 +5,7 @@ import { reposActions } from './actions/repos.ts';
 import { boardActions, tasksActions } from './actions/tasks.ts';
 import { demoTest as test, expect, ownServerTest } from './fixtures.ts';
 import type { RealServer } from './fixtures.ts';
-import { assertCurrentInRail, assertRailOrder, assertShownViews, openPage, pollNow } from './global.ts';
+import { assertCurrentInRail, assertEmptyView, assertNoEmptyView, emptyOffCentre, assertRailOrder, assertShownViews, openPage, pollNow } from './global.ts';
 import { stateOf, stopped, storeOf } from './server.ts';
 import { type DemoState, demoState } from '../../src/demo.ts';
 import type { Task, WorkerLamp } from '../../src/tasks.ts';
@@ -232,7 +232,7 @@ ownServerTest.describe('the orchestrator on the real server', () => {
 // The task board (was tasks-page, 24 tests). What the board draws from a state (the lists, what each worker shows, the
 // counts, the band's line, the repo chips, the cards' buttons, a session no task has, steps, a report and a spec as
 // text) runs on the demo build. Every action on a task runs on the real server, from a task store in its home: New
-// task, Add to plan, Edit and its refusals, Move, Accept and Drop of a proposal, Clear finished, Acknowledge a report
+// task, Edit and its refusals, Move, Accept and Drop of a proposal, Clear finished, Acknowledge a report
 // and Accept a spec, each with the status, `worklist.json`, the state and the page.
 // ---------------------------------------------------------------------------------------------------------
 
@@ -270,9 +270,10 @@ function board(): DemoState {
   state.tasks = { items: tasks.map((t) => ({ ...t, session: lampOf.get(t.title) ?? null, steps: null })), unplanned: [] };
   return state;
 }
+/** No task, while sessions no task has run (the demo's two): Tasks starts empty all the same. */
 const emptyBoard = () => {
   const state = board();
-  state.tasks = { items: [], unplanned: [] };
+  state.tasks = { items: [], unplanned: demoState(Date.now()).tasks.unplanned };
   return state;
 };
 
@@ -293,7 +294,7 @@ const backdropOf = (el: Element): string => {
 test.describe('the task board on the demo', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('draws To do, In progress and Done in the Tasks section with the counts, each tile’s state in words beside its lamp, the gold edge of In progress, and one line of it in the band; says so when nothing is planned', async ({ app }) => {
+  test('draws To do, In progress and Done in the Tasks section with the counts, each tile’s state in words beside its lamp, the gold edge of In progress, and one line of it in the band; its empty view when there is no task, even with sessions running', async ({ app }) => {
     const tasks = boardActions(app);
     app.demo.useState(board());
     await tasks.open();
@@ -359,12 +360,36 @@ test.describe('the task board on the demo', () => {
     await assertShownViews(app, ['view-tasks']);
     await assertCurrentInRail(app, 'tasks');
 
-    app.demo.useState(emptyBoard());
+    // No task, two sessions no task has running: the board starts empty, its drawing and line in the board's
+    // place, with no counts, no repo filter and no tile; New task stays where it is.
+    const empty = emptyBoard();
+    expect(empty.tasks.unplanned.length, 'sessions with no task run').toBeGreaterThan(0);
+    app.demo.useState(empty);
     await tasks.open('tasks', { load: 'empty' });
-    await expect(app.page.locator('#task-board')).toHaveText('No tasks yet. Add one with New task, or the orchestrator writes its plan here as it works: what is to do, what runs and what is done.');
+    await assertEmptyView(app.page.locator('#task-board'), 'tasks');
     await expect(app.page.locator('#task-board').getByRole('list')).toHaveCount(0);
+    await expect(app.page.locator('#task-board .task')).toHaveCount(0);
     await expect(app.page.locator('#task-counts')).toBeHidden();
+    await expect(app.page.locator('#task-repos')).toBeHidden();
+    await expect(app.page.getByRole('button', { name: 'New task' })).toBeVisible();
+    // Its content is a full-width board, so the empty view stands on the board's middle (every other view keeps it
+    // left aligned): the drawing's ink and the line, at a desktop width and a phone's.
+    const size = app.page.viewportSize()!;
+    for (const width of [1440, 390]) {
+      await app.page.setViewportSize({ width, height: 900 });
+      const off = await emptyOffCentre(app.page.locator('#task-board .empty-view'));
+      expect(off.ink, `the drawing on the board's middle at ${width} px`).toBeLessThanOrEqual(1);
+      expect(off.line, `the line on the board's middle at ${width} px`).toBeLessThanOrEqual(1);
+    }
+    await app.page.setViewportSize(size);
     await expect(app.page.locator('#orchestrator-line').getByRole('link', { name: /^Tasks:/ })).toHaveText('Tasks: No tasks yet');
+    // The first task added lands on the board: the empty view goes, the columns and the counts come.
+    await tasks.openNewTask();
+    await tasks.fillTaskForm({ title: 'The first one' });
+    await tasks.pressInForm('Add task');
+    await tasks.assertTitles('To do', ['The first one']);
+    await assertNoEmptyView(app.page.locator('#task-board'));
+    await tasks.assertCounts('0 in progress · 1 to do · 0 done today');
   });
 
   test('lists In progress as Calling, Working, Quiet in the plan’s order, moves a tile when its lamp changes with no reload, and keeps the columns To do, In progress, Done side by side while a phone puts In progress on top', async ({ app }) => {
@@ -476,7 +501,7 @@ test.describe('the task board on the demo', () => {
     await tasks.closeDetail();
     await tasks.assertHasButton('Clear finished older than a week', true);
 
-    // The repo chips: All first, every repo of the demo and No repo (a session outside the repos), a tile's repo, the choice kept in this browser.
+    // The repo chips: All first, every repo the tasks are in and No repo (a task in none), a tile's repo, the choice kept in this browser.
     app.demo.useState(demoState(Date.now()));
     await tasks.open('tasks', { load: 'chips' });
     const chips = app.page.getByRole('group', { name: 'Show the tasks of' }).getByRole('button');
@@ -486,12 +511,13 @@ test.describe('the task board on the demo', () => {
     await tasks.assertCardPart('t6', 'repo', 'Repo: storefront');
     await tasks.chooseRepo('storefront');
     await expect(app.page.locator('#task-repos .board-filter-on'), 'the filter says in words that it is on').toHaveText('Only storefront');
-    await tasks.assertTitles('In progress', ['Checkout v2: the address form', 'Unplanned storefront-review']);
+    // The session no task has in storefront is not on the board, nor in its counts.
+    await tasks.assertTitles('In progress', ['Checkout v2: the address form']);
     await expect(app.page.getByRole('list', { name: 'To do' }).getByRole('listitem')).toHaveText(['Nothing planned.']);
-    await tasks.assertCounts(/^1 in progress · 1 unplanned · 0 to do/);
+    await tasks.assertCounts(/^1 in progress · 0 to do/);
     await tasks.open('tasks', { load: 'chips-again' });
     await expect(chips.filter({ hasText: /^storefront$/ }), 'still storefront after a load').toHaveAttribute('aria-pressed', 'true');
-    // No repo: the tasks and the unplanned sessions in none, and the counts count what shows.
+    // No repo: the tasks in none, and the counts count what shows.
     await tasks.chooseRepo('No repo');
     await expect(app.page.locator('#task-repos .board-filter-on')).toHaveText('Only no repo');
     await expect(app.page.locator('#task-board .task-column .task:not(:has(.task-repo))'), 'every tile shown is in no repo').toHaveCount(await app.page.locator('#task-board .task-column .task').count());
@@ -676,22 +702,15 @@ test.describe('the task board on the demo', () => {
     await tasks.assertDropState(null);
   });
 
-  test('draws a session no task has as Unplanned and lets it go when it ends, and in the details a task’s steps, a worker’s report and a spec as the text they are', async ({ app }) => {
+  test('shows only the tasks, never a session no task has, and in the details a task’s steps, a worker’s report and a spec as the text they are', async ({ app }) => {
     const tasks = boardActions(app);
     await tasks.open();
-    await tasks.assertCards('In progress', ['t5 Idempotency keys for refunds', 't6 Checkout v2: the address form', 't7 Contrast pass on the design tokens', 'Unplanned storefront-review', 'Unplanned data-pipeline-3']);
-    const unplanned = app.page.locator('[data-unplanned]').last();
-    await expect(unplanned).toHaveClass(/task-unplanned/);
-    await expect(unplanned.locator('.task-repo')).toHaveText('Repo: data-pipeline');
-    await expect(unplanned.locator('.lamp')).toHaveAttribute('data-state', 'busy');
-    await expect(unplanned.locator('.board-tile-state')).toHaveText('Working');
-    await expect(unplanned.locator('.board-grip'), 'not dragged').toHaveCount(0);
-    await unplanned.locator('.task-open').click();
-    await tasks.assertDetail('Unplanned data-pipeline-3');
-    await tasks.assertDetailPart('steps', /^1\/4 steps done · Checking the row counts$/);
-    await tasks.assertDetailActions(['Add to plan: data-pipeline-3']);
-    await tasks.closeDetail();
-    await tasks.assertCounts(/· 2 unplanned ·/);
+    // The demo runs two sessions no task has (storefront-review, data-pipeline-3): not on the board, nor counted.
+    expect(demoState(Date.now()).tasks.unplanned.map((u) => u.name)).toEqual(['storefront-review', 'data-pipeline-3']);
+    await tasks.assertCards('In progress', ['t5 Idempotency keys for refunds', 't6 Checkout v2: the address form', 't7 Contrast pass on the design tokens']);
+    await expect(app.page.locator('#task-board')).not.toContainText('storefront-review');
+    await expect(app.page.locator('#task-board')).not.toContainText('data-pipeline-3');
+    await tasks.assertCounts(/^3 in progress · /);
     for (const [id, steps] of [['t6', /^3\/7 steps done · Writing the address form tests$/], ['t7', null], ['t8', null]] as const) {
       await tasks.openDetail(id);
       await tasks.assertDetailPart('steps', steps); // t7 keeps no list; t8 is in To do, with no session
@@ -699,11 +718,9 @@ test.describe('the task board on the demo', () => {
     }
     const evil = '<img src=x onerror="window.pwned = 1"> Profiling';
     await app.demo.tweakState((state, current) => {
-      state.tasks.unplanned = state.tasks.unplanned.filter((u: any) => u.name !== 'data-pipeline-3');
       state.tasks.items.find((t: any) => t.id === 't6').steps = { done: 4, total: 7, current };
     }, evil);
     await pollNow(app);
-    await tasks.assertCards('In progress', ['t5 Idempotency keys for refunds', 't6 Checkout v2: the address form', 't7 Contrast pass on the design tokens', 'Unplanned storefront-review']);
     await tasks.openDetail('t6');
     await expect(app.page.locator('#task-detail .task-steps-now')).toHaveText(evil);
     await tasks.closeDetail();
@@ -1249,7 +1266,7 @@ ownServerTest.describe('the other moves of the table, on the real server', () =>
   });
 });
 
-ownServerTest.describe('a report, a spec and Add to plan, on the real server', () => {
+ownServerTest.describe('a report, a spec and a session no task has, on the real server', () => {
   const REPORT_AT = Date.now() - 60_000;
   ownServerTest.use({
     viewport: { width: 1440, height: 1000 },
@@ -1267,7 +1284,7 @@ ownServerTest.describe('a report, a spec and Add to plan, on the real server', (
     ),
   });
 
-  ownServerTest('Acknowledge sends the report the details show and Accept the spec its version, each folding its part; Start picks a running session with no task; Add to plan makes a task of a session no task has: the status, the store, the state and the board', async ({ app, server }) => {
+  ownServerTest('Acknowledge sends the report the details show and Accept the spec its version, each folding its part; Start picks a running session with no task: the status, the store, the state and the board', async ({ app, server }) => {
     const tasks = boardActions(app);
     await tasks.open();
     await tasks.openDetail(tid(1));
@@ -1301,26 +1318,14 @@ ownServerTest.describe('a report, a spec and Add to plan, on the real server', (
     await expect.poll(async () => (await stateOf(server)).tasks.unplanned.length, 'the session has its task').toBe(0);
   });
 
-  ownServerTest('Add to plan, in the details of a session no task has, makes a task of it in its repo: the status, the store, the state and the board', async ({ app, server }) => {
+  ownServerTest('keeps a session no task has off the board: the state lists it for Start, the board, its counts and its repo filter do not', async ({ app, server }) => {
     const tasks = boardActions(app);
     await tasks.open();
     await repoScanned(app, server, 'data-pipeline');
-    // Add to plan: the session's first prompt as the title, its repo, no First in To do (it runs already).
-    await tasks.assertCards('In progress', [`${tid(1)} Idle worker`, 'Unplanned data-pipeline-3']);
-    await app.page.locator('[data-unplanned] .task-open').click();
-    await tasks.press('Add to plan: data-pipeline-3');
-    await tasks.assertDetail(null);
-    await tasks.assertForm('Add data-pipeline-3 to the plan');
-    await tasks.assertFormTitleFocused();
-    await tasks.assertFormTitle('Backfill October for the events table');
-    await tasks.assertFormRepo(`${server.home}/code/data-pipeline`);
-    await tasks.assertFormHasFirst(false);
-    await tasks.fillTaskForm({ title: 'Backfill October' });
-    const planned = await tasks.pressInFormAnswered('Add to plan', 'tasks.new');
-    expect([planned.status, planned.sent]).toEqual([200, { title: 'Backfill October', note: '', repo: `${server.home}/code/data-pipeline`, sessionId: 'w-backfill' }]);
-    expect(savedTasks(server)['Backfill October'], 'joined to its session in the store').toMatchObject({ sessionId: 'w-backfill' });
-    await expect.poll(async () => (await stateOf(server)).tasks.unplanned.length, 'no longer unplanned in the state').toBe(0);
-    await tasks.assertFocusOnNewTask(); // the tile it came from leaves
-    await expect(app.page.locator('[data-unplanned]')).toHaveCount(0);
+    await expect.poll(async () => (await stateOf(server)).tasks.unplanned.map((u: { name: string }) => u.name), 'the server knows the session, for Start').toEqual(['data-pipeline-3']);
+    await tasks.assertCards('In progress', [`${tid(1)} Idle worker`]);
+    await expect(app.page.locator('#task-board')).not.toContainText('data-pipeline-3');
+    await tasks.assertCounts(/^1 in progress · /);
+    await expect(app.page.locator('#task-repos button', { hasText: 'data-pipeline' }), 'no chip for a repo only the session is in').toHaveCount(0);
   });
 });

@@ -152,10 +152,9 @@ line says "3 in progress · 5 to do" and links there.
   nobody). Each card and `bulbboard tasks` say so in one line: "Added by w5 · accepted by you". Its repo is the one named with
   `--repo` or in the form, or else its worker's repo when the worker starts. Each card says its repo, and
   chips above the board show one repo's tasks (All first); the browser remembers the choice.
-- **Unplanned**: every live session no task is joined to, except the orchestrator and reviews, shows in
-  In progress as a grey card with its name, repo, lamp and what it does now. **Add to plan** makes it a
-  task joined to that session, titled from its first prompt or its recap line (you can edit it). A
-  session that ends leaves Unplanned, and nothing is written unless you add it.
+- Only tasks are on the board: a live session no task is joined to is not a card, a count or a repo chip
+  (it is in Repos). Tasks starts empty, with its [empty view](design-system.md#empty-view), until the first
+  task is added. **Start** on a task in To do offers those sessions, to join one to it.
 - A running task's card shows its session's own steps, "3/7 · Writing the tests", from the task list
   Claude Code keeps in `~/.claude/tasks/<session id>/`; nothing when the session keeps none. Bulbboard
   only reads those files and shows their text as text.

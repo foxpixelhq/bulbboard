@@ -20,7 +20,7 @@ export const FEATURES_URL = 'https://github.com/foxpixelhq/bulbboard/blob/main/d
  * @typedef {object} TourState
  * @property {{ session: unknown } | null} [orchestrator]
  * @property {unknown[]} [repos]
- * @property {{ items?: unknown[], unplanned?: unknown[] }} [tasks]
+ * @property {{ items?: unknown[] }} [tasks]
  * @property {{ items?: unknown[] }} [decisions]
  * @property {{ items?: unknown[] }} [ideas]
  * @property {unknown[]} [needsYou]
@@ -55,7 +55,8 @@ export const STEPS = [
   {
     id: 'lamps',
     view: 'repos',
-    target: '#board',
+    // The board of lamps; with no repo found it is hidden, and Repos' empty view (its board, empty) stands for it.
+    target: '#overview:not([hidden]) #board, #repo-list .empty-view',
     title: 'Repos and their lamps',
     text: () =>
       'Every git repo in your folders gets a lamp: gold is a session at work, a pulsing rose lamp is one calling for you, and unlit is quiet. “What the lamps mean” above lists them all.',
@@ -76,7 +77,7 @@ export const STEPS = [
     target: '#task-board',
     title: 'The task board',
     text: () => 'One plan for every repo: To do, In progress and Done, a tile each, whose title opens the details and whose grip drags it on. New task adds one of your own.',
-    empty: (s) => ((s.tasks?.items?.length ?? 0) + (s.tasks?.unplanned?.length ?? 0) > 0 ? null : 'There are no tasks yet. To do, In progress and Done fill in as work starts.'),
+    empty: (s) => ((s.tasks?.items?.length ?? 0) > 0 ? null : 'There are no tasks yet. To do, In progress and Done fill in as work starts.'),
   },
   {
     id: 'roadmap',

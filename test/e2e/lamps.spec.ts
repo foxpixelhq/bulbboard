@@ -1,6 +1,6 @@
 // Every mark of the page that is drawn as a lamp has one of three looks and its word, on every surface (was
 // lamp-surfaces-page.test.ts, 9 tests): Health (checks, tiles, MCP servers, folders, keep awake), the Inbox, Tasks,
-// Repos, the setup list and its guide, the nav dots and the team preview. On the demo build. The exchange
+// Repos, the setup list and its guide and the nav dots. On the demo build. The exchange
 // lamp, the status screens, keep awake's own button, the page that cannot load and the menu bar have their tests
 // beside their own code. The look of each state is written out in global.ts (LAMP_LOOK), as docs/lamps.md has it.
 import { type App, demoTest as test, expect, withSecondCall } from './fixtures.ts';
@@ -12,7 +12,7 @@ import { configPassedTile, configSeenTile, configTile } from '../../src/configWa
 import { lawSandboxTile } from '../../src/healthTile.ts';
 
 test.describe('the three looks on every surface', () => {
-  test('Health, the Inbox, Tasks, Repos, the nav dots, the team preview and the setup guide’s steps: each mark in its look, with its word', async ({ app }) => {
+  test('Health, the Inbox, Tasks, Repos, the nav dots and the setup guide’s steps: each mark in its look, with its word', async ({ app }) => {
     // Two tests' journeys in one (merged within this spec): two tests' time.
     test.setTimeout(test.info().timeout * 2);
     await openPage(app, 'health');
@@ -60,13 +60,8 @@ test.describe('the three looks on every surface', () => {
     await assertMark(app, '#view-repos', /clones? with git files only in iCloud/, 'off', /iCloud\s+not read/, 'folders only in iCloud');
     await assertNowLooks(app, ['waiting:waiting', 'busy:busy', 'quiet:quiet']);
 
-    // The nav dots are tiny lamps; the team preview's example sessions are lamps with their words.
+    // The nav dots are tiny lamps.
     await assertNavDots(app);
-    await showViewWithLamps(app, 'team');
-    await assertThreeLooks(app, '#view-team');
-    await assertMark(app, '#view-team', /^Release notes working/, 'busy', /working/, 'a session at work');
-    await assertMark(app, '#view-team', /^Billing export calling/, 'waiting', /calling/, 'a session that calls');
-    await assertMark(app, '#view-team', /^Onboarding flow idle/, 'idle', /idle/, 'an idle one');
 
     // The setup guide: done is lit gold, to do is unlit and what needs you calls, each with its word.
     // Signed out: Sign in is to do (the normal next step on a new Mac, not broken), and the step you open is the one you are on.

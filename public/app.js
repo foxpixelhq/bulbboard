@@ -32,6 +32,7 @@ import { REPO_ALL, boardDrag, boardTile, fillRepoFilter, inRepo, newestList, rep
 import { IDEA_ZONES, moveBody as ideaMoveBody, moveOf as ideaMoveOf, zoneOf as ideaZoneOf } from './idea-moves.js';
 import { filterItems, findingsIn, guardrailProvenance, guardrailsIn, recurrenceNote, reviewRepo } from './notes.js';
 import { TASK_COLUMNS, columnOf, moveBody, moveOf, progressOrder } from './task-moves.js';
+import { emptyView } from './empty.js';
 
 /** The demo build (npm run demo, GitHub Pages) answers from made-up data; see demo.js. */
 const DEMO = document.documentElement.dataset.demo === 'true';
@@ -141,11 +142,7 @@ const ui = {
   ideaRepo: readRepoChoice(IDEA_REPO_KEY),
   /** Plan on the Roadmap shows every planned idea, not the newest few. */
   ideasShowAll: false,
-  /**
-   * Tasks: the New task or Add to plan form while it is open, with what was typed, kept across redraws.
-   * `sessionId` and `name`: the session Add to plan joins; null for New task. `opener`: the key of the
-   * button that opened it, where focus goes back.
-   */
+  /** Tasks: the New task form while it is open, with what was typed, kept across redraws. */
   taskForm: null,
   /** The task being edited in its details: `{ id, title, note }`, what is typed so far; null when none is. */
   taskEdit: null,
@@ -153,7 +150,7 @@ const ui = {
   overviewOpen: false,
   /**
    * The details of a task (a modal over Tasks): `{ id, ask, release, worker }` while open, else null. `id` is a task's
-   * id or `unplanned:<session id>`; `ask` is the question it asks before an action ('done', 'drop', 'start' or null),
+   * id or `idea:<id>`; `ask` is the question it asks before an action ('done', 'drop', 'start' or null),
    * with the release and the worker picked so far.
    */
   taskDetail: null,
@@ -868,7 +865,7 @@ function render() {
   section('awake', [s.keepAwake, awakeHolders(s), s.settings.values.keepAwake, s.settings.specs.find((spec) => spec.key === 'keepAwake')], () => renderAwake(s, saveSettings));
   section('waiting', [waitingForYou().length], renderTabTitle);
   section('nav', [sectionCounts(), ui.view], renderNav);
-  section('overview', [ui.view, ui.overviewOpen, s.repos.length], syncOverview);
+  section('overview', [ui.view, ui.overviewOpen, s.repos.length, noRepos()], syncOverview);
   section(
     SECTION.guide,
     [s.setup, s.settings.values, s.settings.sources, s.repos.length, s.orchestrator.session?.live, s.guide, s.startAtLogin, s.macApp, ui.guideStep, ui.guide, ui.view, actionsFor('guide')],
@@ -932,7 +929,7 @@ function drawReposSection() {
 function drawTasksSection() {
   section('task-repos', [repoChoices(taskFilterItems()), shownTaskRepo()], renderTaskRepos);
   const fields = moduleHost.taskFields().map((f) => [f.module, f.key, f.label, f.placeholder]);
-  section('task-form', [ui.taskForm === null ? null : [ui.taskForm.sessionId, ui.taskForm.opener], ui.state.repos.map((r) => r.path), fields, actionsFor('task-form')], renderTaskForm);
+  section('task-form', [ui.taskForm !== null, ui.state.repos.map((r) => r.path), fields, actionsFor('task-form')], renderTaskForm);
   // The details first: a drag held on the board does not hold them back.
   section('task-detail', ui.taskDetail ? taskDetailData() : null, renderTaskDetail);
   // A tile held by a drag stays as it is until it lands: the board is drawn again then, with what came meanwhile.
@@ -956,11 +953,12 @@ function drawDecisionsSection() {
 
 function drawInboxSection() {
   const s = ui.state;
-  section('ledes', [s.needsYou, sectionCounts()], renderLedes);
+  section('ledes', [s.needsYou, sectionCounts(), inboxEmpty()], renderLedes);
   section('needs', [needsBand(), noticeNeeds(), unconfirmedDecisions(), s.orchestrator.session?.id, s.updates?.loginItem, actionsFor('need:'), ui.confirmTrust], renderNeeds);
   section(
     SECTION.inbox,
     [
+      inboxEmpty(),
       waitingForYou(),
       ui.inboxSel,
       [...ui.screens],
@@ -1032,7 +1030,7 @@ window.addEventListener('pointercancel', releaseInboxPointer, true);
 
 function drawActivitySection() {
   const s = ui.state;
-  section('activity-lede', [withoutContext(liveWorkers()), s.fleet], renderActivityLede);
+  section('activity-lede', [withoutContext(liveWorkers()), s.fleet, s.tokens], renderActivityLede);
   section('usage-detail', [s.limits, s.setup?.statusLine, actionsFor('usage-')], renderUsageDetail);
   section('tokens', [s.tokens], renderTokens);
   section('tokens-repo', [s.tokens, s.tokensByRepo], renderTokensByRepo);
@@ -1986,9 +1984,9 @@ function taskSummary() {
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
-/** What Tasks' repo filter is drawn from: its tasks and the unplanned sessions. */
+/** What Tasks' repo filter is drawn from: its tasks (a session no task has is not on the board). */
 function taskFilterItems() {
-  return [...(ui.state.tasks?.items ?? []), ...(ui.state.tasks?.unplanned ?? [])];
+  return ui.state.tasks?.items ?? [];
 }
 
 /** The repo Tasks shows: the one chosen while it still has tasks, else all of them. */
@@ -1996,7 +1994,7 @@ function shownTaskRepo() {
   return shownRepo(taskFilterItems(), ui.taskRepo);
 }
 
-/** Whether a task or an unplanned session shows under the chosen repo. */
+/** Whether a task shows under the chosen repo. */
 function inShownRepo(item) {
   return inRepo(item, shownTaskRepo());
 }
@@ -2045,31 +2043,22 @@ const zoneName = (zone) => TASK_COLUMNS.find(([id]) => id === zone)?.[1] ?? zone
 function renderTasks() {
   const el = $('task-board');
   const g = taskGroups();
-  const unplanned = (ui.state.tasks?.unplanned ?? []).filter(inShownRepo);
   const counts = $('task-counts');
-  counts.hidden = g.all.length + unplanned.length === 0;
+  counts.hidden = g.all.length === 0;
   counts.textContent = counts.hidden
     ? ''
     : [
         `${g.running.length} in progress`,
-        unplanned.length ? `${unplanned.length} unplanned` : null,
         `${g.next.length} to do`,
         g.proposed.length ? `${g.proposed.length} proposed` : null,
         `${g.doneToday} done today`,
       ]
         .filter(Boolean)
         .join(' · ');
-  if (g.all.length + unplanned.length === 0) {
-    const shown = shownTaskRepo();
-    const repo = repoChoices(taskFilterItems()).repos.find((r) => r.path === shown);
-    fill(
-      el,
-      h(
-        'p',
-        { class: 'quiet task-empty' },
-        shown === 'none' ? 'Nothing outside the repos.' : repo ? `Nothing in ${repo.name}.` : 'No tasks yet. Add one with New task, or the orchestrator writes its plan here as it works: what is to do, what runs and what is done.',
-      ),
-    );
+  // No task yet: the empty view in the board's place (the repo filter hides itself with no task to filter). A repo
+  // is shown only while it has a task (shownRepo), so a filter never leaves the board empty.
+  if (g.all.length === 0) {
+    fill(el, emptyView('tasks'));
     return;
   }
   /** A list tiles land on; To do and Proposed keep an order, In progress does not. */
@@ -2095,7 +2084,7 @@ function renderTasks() {
           : null,
         zone('todo', 'To do', g.next.map((t) => taskCard(t)), 'Nothing planned.', true),
       ),
-      column('in-progress', 'In progress', zone('progress', 'In progress', [g.running.map((t) => taskCard(t)), unplanned.map(unplannedCard)], 'Nothing runs.', false)),
+      column('in-progress', 'In progress', zone('progress', 'In progress', g.running.map((t) => taskCard(t)), 'Nothing runs.', false)),
       column(
         'done',
         'Done',
@@ -2187,14 +2176,7 @@ function renderRoadmap() {
         .filter(Boolean)
         .join(' · ');
   if (g.all.length === 0) {
-    fill(
-      el,
-      h(
-        'p',
-        { class: 'quiet task-empty' },
-        'No ideas yet. Add one with New idea, or the orchestrator writes down a feature or business idea you voice for later (pricing, Team, marketing, partnerships, platforms). Bugs, tech debt, missing tests and what a session notices are not ideas: they go to the Inbox and to Tasks.',
-      ),
-    );
+    fill(el, emptyView('roadmap'));
     return;
   }
   const column = ([id, name]) =>
@@ -2397,7 +2379,7 @@ function decisionsCount() {
 /**
  * Your standing orders and decisions, written by the orchestrator (bulbboard decision) the moment you
  * give them, with your own words or your reply. The view's own text says what they are. Every part has a
- * one-sentence caption and its count. Groups: Open questions (the fixed block on top, always shown: the questions
+ * one-sentence caption and its count; with none yet, the empty view instead. Groups: Open questions (the fixed block on top: the questions
  * that wait for you, not confirmed yet, with Confirm: what the count and Calls for you count), Pinned (confirmed
  * and kept for good: they never age out; the group is there once one is pinned), In force (confirmed, not pinned:
  * the newest ones, Edit, Pin and Retire, and Retire all unpinned for all at once; one confirmed from the chat says
@@ -2413,6 +2395,11 @@ function renderDecisions() {
   const pinned = active.filter((d) => d.confirmedAt && d.pinned);
   const inForce = active.filter((d) => d.confirmedAt && !d.pinned);
   const retired = all.filter((d) => d.retiredAt !== null).sort((a, b) => b.retiredAt - a.retiredAt);
+  // None yet, not even a retired one: the empty view, and none of the parts (each would say it has none).
+  if (all.length === 0) {
+    fill(el, emptyView('decisions'));
+    return;
+  }
   // A part: its title with its count, one sentence saying what it is, then its decisions (or what it says when it has none).
   // `empty` is the part's own content for no decisions: a line, or a designed empty state.
   const group = (id, title, caption, list, empty, extra = null) =>
@@ -2426,7 +2413,7 @@ function renderDecisions() {
     );
   fill(
     el,
-    // Open questions is the fixed block on top: always there, with its count, and a lamp and a line when nothing waits.
+    // Open questions is the fixed block on top: there whenever a decision is, with its count, and a lamp and a line when nothing waits.
     // Confirm all from two up: one is confirmed by its own button.
     group(
       'decisions-todo',
@@ -2437,11 +2424,10 @@ function renderDecisions() {
       h('p', { class: 'task-none decisions-empty', role: 'status' }, lamp('ok'), h('span', {}, 'Nothing waits for you.')),
       confirmAllDecisionsControls(todo.length > 1 ? todo.map((d) => d.id) : []),
     ),
-    all.length === 0 ? h('p', { class: 'quiet' }, 'No decisions yet. The orchestrator writes one down when you give it a standing order in the chat, and it is in force at once.') : null,
     pinned.length
       ? group('decisions-pinned', 'Pinned', DECISIONS_CAPTIONS.pinned, pinned, null, pinsFull() ? h('p', { class: 'decision-note', id: 'decisions-pins-full' }, `${pinnedCount()} decisions are pinned, the most this page keeps: unpin one to pin another.`) : null)
       : null,
-    all.length === 0 ? null : group('decisions-in-force', 'In force', DECISIONS_CAPTIONS.inForce, inForce, h('p', { class: 'quiet' }, 'Nothing confirmed is in force.'), clearDecisionsControls(inForce.map((d) => d.id))),
+    group('decisions-in-force', 'In force', DECISIONS_CAPTIONS.inForce, inForce, h('p', { class: 'quiet' }, 'Nothing confirmed is in force.'), clearDecisionsControls(inForce.map((d) => d.id))),
     // Retired is Done's pattern (public/board.js): the newest few, the rest behind Show all (N). Each says why it left.
     retired.length
       ? h(
@@ -2829,21 +2815,19 @@ async function moveTask(id, zone, place = { before: null, after: null }) {
   sayTask(result.ok ? `${task.title}: ${result.message}` : (result.message ?? 'That did not work.'), result.ok);
 }
 
-/** The key a tile and its actions go by: a task's `task:<id>`; an unplanned session's and an idea's are their own id in the details. */
-const boardKey = (id) => (id.startsWith('unplanned:') || id.startsWith('idea:') ? id : `task:${id}`);
+/** The key a tile and its actions go by: a task's `task:<id>`; an idea's is its own id in the details. */
+const boardKey = (id) => (id.startsWith('idea:') ? id : `task:${id}`);
 
-/** What the details are drawn from while they are open: the task, idea or session they show, and what is asked in them. */
+/** What the details are drawn from while they are open: the task or idea they show, and what is asked in them. */
 function taskDetailData() {
   const d = ui.taskDetail;
   if (d.id.startsWith('idea:')) return [d.id, ideaById(d.id.slice(5)) ?? null, actionsFor(d.id)];
-  const unplanned = d.id.startsWith('unplanned:') ? (ui.state.tasks?.unplanned ?? []).find((u) => `unplanned:${u.sessionId}` === d.id) ?? null : null;
-  const task = unplanned ? null : (taskById(d.id) ?? null);
+  const task = taskById(d.id) ?? null;
   return [
     d.id,
     d.ask,
     task,
-    unplanned,
-    task ? withoutContext(sessionsOfTask(task)) : unplanned ? withoutContext(allSessions().filter((s) => s.sessionId === unplanned.sessionId)) : null,
+    task ? withoutContext(sessionsOfTask(task)) : null,
     task?.state === 'next' ? (ui.state.tasks?.items ?? []).filter((t) => t.state === 'next').map((t) => t.id) : null,
     d.ask === 'start' ? (ui.state.tasks?.unplanned ?? []).map((u) => u.name) : null,
     ui.taskEdit?.id === d.id ? 'edit' : null,
@@ -2855,7 +2839,7 @@ function taskDetailData() {
 
 /**
  * Opens a task's details over the page (a modal, as the orchestrator's board): focus goes to Close, or to the release
- * when it opens to ask it (a drop on Done). `id`: a task's id, or `unplanned:<session id>`.
+ * when it opens to ask it (a drop on Done). `id`: a task's id, or `idea:<id>`.
  */
 function openTaskDetail(id, { ask = null } = {}) {
   const dialog = $('task-detail');
@@ -2867,7 +2851,7 @@ function openTaskDetail(id, { ask = null } = {}) {
   focusByKey(ask === 'done' ? 'task-detail:release' : 'task-detail:close');
 }
 
-/** Closes the details; focus goes back to the tile unless what closed them moves it on (Add to plan's form). */
+/** Closes the details; focus goes back to the tile unless what closed them moves it on (a review it links to). */
 function closeTaskDetail(refocus = true) {
   const dialog = $('task-detail');
   if (ui.taskDetail) ui.taskDetail.refocus = refocus;
@@ -2974,7 +2958,6 @@ function renderTaskDetail() {
   const d = ui.taskDetail;
   if (!d) return;
   delete dialog.dataset.idea;
-  if (d.id.startsWith('unplanned:')) return renderUnplannedDetail(dialog, d);
   if (d.id.startsWith('idea:')) return renderIdeaDetail(dialog, d);
   const task = taskById(d.id);
   const close = button('Close', closeTaskDetail, { key: 'task-detail:close' });
@@ -3171,58 +3154,6 @@ function renderIdeaDetail(dialog, d) {
               ),
             ),
           ),
-    ),
-  );
-}
-
-/** The details of a session no task has: what it does, its repo and steps, and Add to plan. */
-function renderUnplannedDetail(dialog, d) {
-  const u = (ui.state.tasks?.unplanned ?? []).find((x) => `unplanned:${x.sessionId}` === d.id);
-  const close = button('Close', closeTaskDetail, { key: 'task-detail:close' });
-  delete dialog.dataset.task;
-  if (!u) {
-    fill(
-      dialog,
-      h('header', { class: 'orch-board-head board-detail-head' }, h('h2', { id: 'task-detail-title' }, 'Unplanned'), close),
-      h('div', { class: 'orch-board-body' }, h('p', { class: 'quiet' }, 'That session has ended or became a task.')),
-    );
-    return;
-  }
-  const session = allSessions().find((s) => s.sessionId === u.sessionId);
-  const key = d.id;
-  fill(
-    dialog,
-    h(
-      'header',
-      { class: 'orch-board-head board-detail-head' },
-      h('h2', { id: 'task-detail-title' }, h('span', { class: 'task-id' }, 'Unplanned'), ' ', u.name),
-      close,
-      h('p', { class: 'orch-board-state board-detail-state', dataset: { tone: u.lamp } }, lamp(u.lamp, 'small'), h('span', {}, session ? activityText(session) : stateLabel(u.lamp))),
-      h('p', { class: 'orch-board-facts' }, repoLabel(u.repo) ?? h('span', { class: 'task-repo', title: tilde(u.cwd) }, 'Outside the repos')),
-    ),
-    h(
-      'div',
-      { class: 'orch-board-body board-detail-body' },
-      detailPart('Worker', 'worker', session ? h('p', { class: 'task-worker' }, agentsLine([session])) : null, stepsLine(u.steps) ?? h('p', { class: 'quiet' }, 'It keeps no list of steps.')),
-      h('p', { class: 'quiet' }, 'A session that runs with no task. Add to plan makes it a task in progress, joined to it.'),
-    ),
-    h(
-      'footer',
-      { class: 'orch-board-actions board-detail-actions' },
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'action-button',
-          'aria-label': `Add to plan: ${u.name}`,
-          dataset: { key: `${key}:plan` },
-          onclick: () => {
-            closeTaskDetail(false);
-            openTaskForm({ sessionId: u.sessionId, name: u.name, title: u.title ?? '', repo: u.repo?.path ?? '', opener: `${key}:open` });
-          },
-        },
-        'Add to plan',
-      ),
     ),
   );
 }
@@ -3427,69 +3358,49 @@ function stepsLine(steps) {
   );
 }
 
-/**
- * A live session no task is joined to, grey in In progress: a tile with its name, what it does now and its repo,
- * which opens its details (Add to plan is there). It is not dragged, and leaves by itself when the session ends.
- */
-function unplannedCard(u) {
-  const session = allSessions().find((s) => s.sessionId === u.sessionId);
-  return boardTile({
-    key: `unplanned:${u.sessionId}`,
-    id: 'Unplanned',
-    title: u.name,
-    status: [lamp(u.lamp, 'small'), h('span', { class: 'board-tile-state', dataset: { tone: u.lamp } }, session ? activityText(session) : stateLabel(u.lamp))],
-    aside: repoLabel(u.repo) ?? h('span', { class: 'task-repo', title: tilde(u.cwd) }, 'Outside the repos'),
-    onOpen: () => openTaskDetail(`unplanned:${u.sessionId}`),
-    attrs: { class: 'task task-unplanned', dataset: { unplanned: u.sessionId, state: 'unplanned' } },
-  });
-}
-
-/** Opens the task form: New task, or Add to plan for a session; focus goes to its title. */
-function openTaskForm({ sessionId = null, name = null, title = '', repo = null, opener = 'task-new' } = {}) {
+/** Opens the New task form, in the repo Tasks shows; focus goes to its title. */
+function openTaskForm() {
   const shown = shownTaskRepo();
-  ui.taskForm = { sessionId, name, title, note: '', repo: repo ?? (shown === 'all' ? '' : shown), next: false, opener, modules: {} };
+  ui.taskForm = { title: '', note: '', repo: shown === 'all' ? '' : shown, next: false, modules: {} };
   ui.flash.delete('task-form');
   render();
   $('task-form-input')?.focus();
 }
 
-/** Puts the form away; focus goes back to the button that opened it, or to New task once that button is gone. */
-function closeTaskForm(focusOn = ui.taskForm?.opener ?? 'task-new') {
+/** Puts the form away; focus goes back to New task. */
+function closeTaskForm() {
   ui.taskForm = null;
   render();
-  focusByKey(focusOn);
+  focusByKey('task-new');
 }
 
 /**
- * The small form for New task and Add to plan: a title, a note, the repo (from Bulbboard's repos) and,
- * for a new task, whether it goes first in To do. It sends tasks.new; the orchestrator's CLI is untouched.
+ * The small form for New task: a title, a note, the repo (from Bulbboard's repos) and whether it goes first
+ * in To do. It sends tasks.new; the orchestrator's CLI is untouched.
  */
 function renderTaskForm() {
   const form = $('task-form');
   const f = ui.taskForm;
   form.hidden = f === null;
-  $('task-new').setAttribute('aria-expanded', String(f !== null && f.sessionId === null));
+  $('task-new').setAttribute('aria-expanded', String(f !== null));
   if (f === null) {
     fill(form);
     return;
   }
   const key = 'task-form';
-  const adding = f.sessionId !== null;
   // The repos the page shows: a hidden one only when it is the one picked already.
   const repos = ui.state.repos.filter((r) => !r.hidden || r.path === f.repo).sort((a, b) => a.name.localeCompare(b.name));
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const body = { title: f.title, note: f.note, repo: f.repo || null, ...(adding ? { sessionId: f.sessionId } : { next: f.next }), ...moduleValues(f.modules) };
+    const body = { title: f.title, note: f.note, repo: f.repo || null, next: f.next, ...moduleValues(f.modules) };
     const result = await act('tasks.new', body, key);
     if (!result.ok) return;
     sayTask(result.message ?? '');
-    // An unplanned session added to the plan leaves Unplanned with its button: focus stays on New task.
-    closeTaskForm('task-new');
+    closeTaskForm();
   };
   fill(
     form,
-    h('h3', { id: 'task-form-title' }, adding ? `Add ${f.name} to the plan` : 'New task'),
-    adding ? h('p', { class: 'quiet' }, 'It becomes a task in progress, joined to this session.') : null,
+    h('h3', { id: 'task-form-title' }, 'New task'),
     h(
       'div',
       { class: 'form-row' },
@@ -3506,7 +3417,7 @@ function renderTaskForm() {
         h(
           'select',
           { name: 'repo', onchange: (e) => (f.repo = e.target.value) },
-          h('option', { value: '', selected: f.repo === '' }, adding ? 'Its own' : 'No repo'),
+          h('option', { value: '', selected: f.repo === '' }, 'No repo'),
           repos.map((r) => h('option', { value: r.path, selected: r.path === f.repo }, r.name)),
         ),
       ),
@@ -3534,11 +3445,11 @@ function renderTaskForm() {
         }),
       ),
     ),
-    adding ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'next', checked: f.next, onchange: (e) => (f.next = e.target.checked) }), ' First in To do'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'next', checked: f.next, onchange: (e) => (f.next = e.target.checked) }), ' First in To do'),
     h(
       'div',
       { class: 'button-row' },
-      h('button', { type: 'submit', class: 'action-button', disabled: ui.pending.has(key), dataset: { key: 'task-form-send' } }, adding ? 'Add to plan' : 'Add task'),
+      h('button', { type: 'submit', class: 'action-button', disabled: ui.pending.has(key), dataset: { key: 'task-form-send' } }, 'Add task'),
       button('Cancel', () => closeTaskForm(), { key: 'task-form-cancel' }),
     ),
     failLine(key),
@@ -3769,6 +3680,8 @@ function renderLedes() {
   ].filter(([n]) => n > 0);
   $('inbox-lede').textContent = parts.length ? `Needs you: ${parts.map(([n, one, many]) => plural(n, one, many)).join(', ')}.` : 'Nothing needs you right now.';
   $('health-lede').textContent = counts.health.n ? `${plural(counts.health.n, 'thing')} to look at.` : 'Everything Bulbboard depends on works.';
+  // An empty Inbox's own line says it: no lede that says the same above it.
+  $('inbox-lede').hidden = inboxEmpty();
 }
 
 /** What counts in the Inbox and on its badge: the needs the state weighs as blocking (needWeight, src/state.ts). */
@@ -5254,6 +5167,8 @@ const phone = () => matchMedia(PHONE).matches;
  * that opens it where you are (and folds it again), so the view's own content keeps the first screen, a phone's above all.
  */
 function syncOverview() {
+  // No repo found: no board of lamps and no row for it, in any view (Repos' empty view is the board, empty).
+  $('overview').hidden = Boolean(ui.state) && noRepos();
   const toggle = $('overview-toggle');
   const onRepos = ui.view === 'repos' || ui.view === 'terminal';
   const open = onRepos || ui.overviewOpen;
@@ -5704,21 +5619,19 @@ function matchesFilter(repo) {
   return [repo.name, repo.path, repo.git?.branch ?? ''].some((v) => v.toLowerCase().includes(needle));
 }
 
+/** Whether the scan is done and found no repo: Repos is its empty view, with nothing to filter and no board. */
+function noRepos() {
+  return ui.state.repos.length === 0 && ui.state.sources.repos.updatedAt !== null;
+}
+
 function renderRepos() {
   const { state } = ui;
   const list = $('repo-list');
   $('repo-head').hidden = true;
+  $('repo-filters').hidden = noRepos();
   if (state.repos.length === 0) {
-    const roots = state.roots.map(tilde).join(', ');
-    fill(list, 
-      h(
-        'li',
-        { class: 'empty' },
-        state.sources.repos.updatedAt === null
-          ? 'Scanning for repos…'
-          : `No git repos found under ${roots}. Add the folders you clone into under Settings, Repo folders.`,
-      ),
-    );
+    const add = h('button', { type: 'button', class: 'quiet-button', dataset: { key: 'repos-empty:folders' }, onclick: () => openSettingsAt('repos') }, 'Add repo folders…');
+    fill(list, h('li', { class: 'empty' }, noRepos() ? emptyView('repos', { action: add }) : 'Scanning for repos…'));
     return;
   }
 
@@ -6849,7 +6762,18 @@ function queueRow(it, prefix, selected, onSelect) {
   );
 }
 
+/** Whether the Inbox has nothing at all: no call, nothing blocking, no notice, no decision waiting for a Confirm. */
+function inboxEmpty() {
+  return ui.state.needsYou.length === 0 && unconfirmedDecisions() === 0;
+}
+
 function renderInbox() {
+  // Nothing at all: the empty view says it, with no list and no panel (Needs you and the notices are hidden too).
+  const bareInbox = inboxEmpty();
+  const slot = $('inbox-empty');
+  slot.hidden = !bareInbox;
+  fill(slot, bareInbox ? emptyView('inbox') : null);
+  $('inbox-list').hidden = bareInbox;
   const groups = inboxGroups().filter((g) => g.items.length > 0 || g.line);
   const items = groups.flatMap((g) => g.items);
   if (!items.some((i) => i.key === ui.inboxSel)) ui.inboxSel = items[0]?.key ?? null;
@@ -6866,9 +6790,17 @@ function renderInbox() {
   fill($('inbox-detail'), bare ? null : inboxDetail(items.find((i) => i.key === ui.inboxSel)));
 }
 
-/** Agent notes' lede: what the agents keep, in numbers; one thing may ask for a tap. */
+/** Whether the agents keep no note at all yet: no finding (open, kept back or closed), guardrail or review. */
+function notesEmpty() {
+  const s = ui.state;
+  const f = s.findings;
+  return (f?.items.length ?? 0) === 0 && (f?.kept ?? []).length === 0 && (f?.closed ?? 0) === 0 && s.guardrails.items.length === 0 && (s.reviews?.items ?? []).length === 0;
+}
+
+/** Agent notes' lede: what the agents keep, in numbers; one thing may ask for a tap. None with no note: three zeros are no lede. */
 function renderNotesLede() {
   const s = ui.state;
+  $('notes-lede').hidden = notesEmpty();
   // The ones the state carries, and the security ones it only counts.
   const open = (s.findings?.items ?? []).filter(openFinding).length + (s.findings?.kept ?? []).reduce((sum, k) => sum + k.count, 0);
   const tap = s.guardrails.items.filter(proposedGuardrail).length;
@@ -6879,7 +6811,12 @@ function renderNotesLede() {
 
 /** Agent notes: findings, guardrails and reviews of the agents, one line each, read-only. */
 function renderNotes() {
-  const groups = notesGroups().filter((g) => g.items.length > 0 || g.caption || (g.load && g.count !== 0));
+  // No note yet: the empty view leads, then only the two ways to add one (a caption with nothing under it is left out).
+  const bare = notesEmpty();
+  const slot = $('notes-empty');
+  slot.hidden = !bare;
+  fill(slot, bare ? emptyView('notes') : null);
+  const groups = notesGroups().filter((g) => g.items.length > 0 || (!bare && (g.caption || (g.load && g.count !== 0))));
   const items = groups.flatMap((g) => g.items);
   if (ui.closedFindingsOpen) loadClosedFindings();
   loadLocalFindings();
@@ -6902,6 +6839,8 @@ function renderNotes() {
       return h('section', { class: 'queue-group' }, g.label ? h('h4', {}, g.label) : null, g.caption ? h('p', { class: 'quiet notes-caption' }, g.caption) : null, g.items.length ? list : null);
     }),
   );
+  // With no note, the panel beside the list stands only while one of the two forms is open in it.
+  $('notes-detail').hidden = bare && !ui.notesSel;
   fill($('notes-detail'), notesDetail(items.find((i) => i.key === ui.notesSel)));
 }
 
@@ -7444,6 +7383,8 @@ function renderActivityLede() {
   const { fleet } = ui.state;
   const room = fleet.free === null || fleet.free === undefined ? '' : fleet.free > 0 ? ` Room for ${fleet.free} more now.` : ' No room for more now.';
   const mac = fleet.machine ? ` The Mac: ${fleet.machine.summary}.` : '';
+  // Nothing has run yet (no session, no token): the empty view says it, and a lede of zeros would only count nothing.
+  $('activity-lede').hidden = workers.length === 0 && !fleet.liveBackground && noTokensYet(ui.state.tokens);
   $('activity-lede').textContent =
     `${plural(workers.length, 'live session')}: ${working} working${others ? `, ${others} waiting on others` : ''}. ` +
     `${fleet.liveBackground} of ${fleet.maxBackground} background sessions in use.${room}${mac}`;
@@ -7722,6 +7663,15 @@ const familyOf = (model) => MODEL_FAMILIES.find((f) => f !== 'other' && model.in
 /** Up to this many days the axis names every day; past it, the first day, Mondays and today. */
 const LABEL_EVERY_DAY = 16;
 
+/** New tokens of a day of the token chart. */
+const dayTotal = (d) => d.input + d.output;
+
+/**
+ * Whether no token is counted yet: the server sends every day of its window, each with nothing in it, or none when
+ * it read none. Then Tokens per day is the empty view and Tokens per repo is left out (renderTokensByRepo).
+ */
+const noTokensYet = (days) => days !== null && days !== undefined && days.every((d) => dayTotal(d) === 0);
+
 function renderTokens() {
   const days = ui.state.tokens;
   const el = $('tokens');
@@ -7729,12 +7679,11 @@ function renderTokens() {
     fill(el, h('p', { class: 'quiet' }, 'Reading transcripts…'));
     return;
   }
-  // The server sends every day of its window, so none means it read none (test/visual: empty-frame).
-  if (days.length === 0) {
-    fill(el, h('p', { class: 'quiet' }, 'No days read yet.'));
+  if (noTokensYet(days)) {
+    fill(el, emptyView('activity'));
     return;
   }
-  const total = (d) => d.input + d.output;
+  const total = dayTotal;
   const byFamily = (d) => {
     const out = Object.fromEntries(MODEL_FAMILIES.map((f) => [f, 0]));
     for (const [model, n] of Object.entries(d.byModel)) out[familyOf(model)] += n;
@@ -7834,6 +7783,8 @@ const OUTSIDE_ROWS = {
 function renderTokensByRepo() {
   const el = $('tokens-repo');
   const { tokens: days, tokensByRepo: by } = ui.state;
+  // Two empty charts are one empty panel: Tokens per day says it, and this one waits for the first token.
+  /** @type {HTMLElement} */ (el.closest('section')).hidden = noTokensYet(days);
   if (!days || !by) {
     fill(el, h('p', { class: 'quiet' }, 'Reading transcripts…'));
     return;
@@ -8449,7 +8400,7 @@ $('palette').addEventListener('click', (event) => {
   if (event.target === $('palette')) closePalette();
 });
 // New task opens the form, and closes it again while it is open for a new task.
-$('task-new').addEventListener('click', () => (ui.taskForm?.sessionId === null ? closeTaskForm() : openTaskForm()));
+$('task-new').addEventListener('click', () => (ui.taskForm ? closeTaskForm() : openTaskForm()));
 $('idea-new').addEventListener('click', () => (ui.ideaForm === null ? openIdeaForm() : closeIdeaForm()));
 // Escape in the form puts it away, as Cancel does.
 $('task-form').addEventListener('keydown', (event) => {

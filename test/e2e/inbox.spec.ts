@@ -6,25 +6,30 @@ import { inboxActions } from './actions/inbox.ts';
 import { boardActions } from './actions/tasks.ts';
 import { notesActions } from './actions/notes.ts';
 import { demoTest, expect } from './fixtures.ts';
-import { assertNowLamps, goTo, pollNow, sentActions } from './global.ts';
+import { assertEmptyView, assertNoEmptyView, assertNowLamps, goTo, pollNow, sentActions } from './global.ts';
 import { HOUR, machine, onlyTheOrchestrator, quietInbox, session, weigh } from './states.ts';
 import type { Need, SessionView } from '../../src/state.ts';
 
 demoTest.describe('the Inbox', () => {
-  demoTest('lists a module’s call in Needs you with its title, the module name and its link, and counts it once', async ({ app }) => {
+  demoTest('is its empty view with nothing at all, and lists a module’s call in Needs you with its title, the module name and its link, and counts it once', async ({ app }) => {
     const inbox = inboxActions(app);
     app.demo.useState(quietInbox());
     await inbox.open();
-    await inbox.assertCounts('Inbox', 'Nothing needs you right now.');
     await inbox.assertNoCalls();
-    // No session waits: To decide says so, and does not point at a call above.
-    await expect(app.page.locator('#inbox-list')).toHaveText('Nothing to decide right now.');
+    // Nothing at all: the empty view's line says it, with no lede saying the same, no list and no panel.
+    await assertEmptyView(app.page.locator('#view-inbox .inbox'), 'inbox');
+    await expect(app.page.locator('#inbox-lede')).toBeHidden();
+    await expect(app.page.locator('#inbox-list')).toBeHidden();
     await expect(app.page.locator('#inbox-detail')).toBeHidden();
 
     const call = { kind: 'module' as const, module: 'notes', moduleName: 'Notes', key: 'full', title: '3 items counted', detail: 'Time to sort them', link: { label: 'Open Notes', url: 'https://example.com/notes' } };
     app.demo.useState(quietInbox([call]));
     await inbox.reopen();
     await inbox.assertModuleCall({ title: '3 items counted', module: 'Notes', detail: 'Time to sort them', link: call.link });
+    // Something came: the empty view goes; no session waits, so To decide says so and does not point at a call above.
+    await assertNoEmptyView(app.page.locator('#view-inbox'));
+    await expect(app.page.locator('#inbox-list')).toHaveText('Nothing to decide right now.');
+    await expect(app.page.locator('#inbox-detail')).toBeHidden();
     // Counted once in the Inbox count, and once in the lede, not also as something that blocks work.
     await inbox.assertCounts('Inbox, 1 needs you', 'Needs you: 1 item from a module.');
     // A blocker is not drawn again under For your information.

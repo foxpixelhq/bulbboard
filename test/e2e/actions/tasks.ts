@@ -261,7 +261,7 @@ export const tasksActions = (app: App) => {
 
 /**
  * The task board of the Tasks section (public/app.js renderTasks, taskCard, the task form; was tasks-page): its
- * three lists, each card's buttons, New task and Add to plan, the edit form, Clear finished, a worker's report and a
+ * three lists, each card's buttons, New task, the edit form, Clear finished, a worker's report and a
  * spec on a card. Actions first, then this page's assertions.
  */
 export const boardActions = (app: App) => {
@@ -429,7 +429,7 @@ export const boardActions = (app: App) => {
       if (fields.repo !== undefined) await form.getByRole('combobox', { name: /^Repo/ }).selectOption({ label: fields.repo });
       if (fields.first) await form.getByRole('checkbox', { name: 'First in To do' }).check();
     },
-    /** Presses `name` (Add task, Add to plan, Cancel) in the task form. */
+    /** Presses `name` (Add task, Cancel) in the task form. */
     pressInForm: (name: string) => form.getByRole('button', { name, exact: true }).click(),
     pressInFormAnswered: (name: string, action: string) => answered(action, () => form.getByRole('button', { name, exact: true }).click()),
 
@@ -509,11 +509,8 @@ export const boardActions = (app: App) => {
     assertForm: (heading: string | null) => (heading === null ? expect(form).toBeHidden() : expect(form.locator('#task-form-title')).toHaveText(heading)),
     /** The labels of the form's Repo choice, in order. */
     assertRepoChoices: (labels: string[]) => expect(form.getByRole('combobox', { name: /^Repo/ }).locator('option')).toHaveText(labels),
-    /** A field of the open task form: its value. */
-    assertFormTitle: (value: string) => expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(value),
+    /** The open task form's title has the focus. */
     assertFormTitleFocused: () => expect(form.getByRole('textbox', { name: 'Title' })).toBeFocused(),
-    assertFormRepo: (value: string) => expect(form.getByRole('combobox', { name: /^Repo/ })).toHaveValue(value),
-    assertFormHasFirst: (yes: boolean) => expect(form.getByRole('checkbox', { name: 'First in To do' })).toHaveCount(yes ? 1 : 0),
     /** The form refuses an empty title: the browser's own check, and nothing is sent. */
     assertTitleMissing: async () => expect(await form.getByRole('textbox', { name: 'Title' }).evaluate((i) => (i as HTMLInputElement).validity.valueMissing)).toBe(true),
 

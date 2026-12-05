@@ -6,10 +6,10 @@
 import { inboxActions } from './actions/inbox.ts';
 import { notesActions } from './actions/notes.ts';
 import { demoTest, expect, ownServerTest } from './fixtures.ts';
-import { answeredWith, sentActions } from './global.ts';
+import { answeredWith, assertEmptyView, assertNoEmptyView, sentActions } from './global.ts';
 import { checkedUp, stateOf, storeOf, textOf } from './server.ts';
 import type { RealServer } from './fixtures.ts';
-import { HOUR, finishedGuide, machine } from './states.ts';
+import { HOUR, finishedGuide, machine, quietInbox } from './states.ts';
 import type { Guardrail } from '../../src/guardrails.ts';
 import { demoState } from '../../src/demo.ts';
 
@@ -473,13 +473,29 @@ ownServerTest.describe('Findings, on the real server', () => {
 demoTest.describe('Agent notes: a quiet, read-only home', () => {
   demoTest.use({ viewport: { width: 1440, height: 900 } });
 
-  demoTest('is reached from the rail with no count, lists what the agents keep one line each, and has no button that accepts, clears or marks done for you', async ({ app }) => {
+  demoTest('is its empty view with no note yet, is reached from the rail with no count, lists what the agents keep one line each, and has no button that accepts, clears or marks done for you', async ({ app }) => {
     const notes = notesActions(app);
+    // No finding, guardrail or review yet: the empty view leads, with no lede of zeros; under it only the two ways to
+    // add one, and no panel until one of them is opened.
+    app.demo.useState(quietInbox());
+    await notes.open();
+    await assertEmptyView(app.page.locator('#view-notes .notes'), 'notes');
+    await expect(app.page.locator('#notes-lede')).toBeHidden();
+    await expect(app.page.locator('#notes-list .queue-item strong')).toHaveText(['Add a guardrail yourself', 'Start a review']);
+    await expect(app.page.locator('#notes-list h4, #notes-list .notes-caption'), 'no heading or caption with nothing under it').toHaveCount(0);
+    await expect(app.page.locator('#notes-detail')).toBeHidden();
+    // The hidden panel takes its column with it: the list has the width, and no row's subtitle is cut.
+    const cut = await app.page.locator('#notes-list .queue-text small').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    expect(cut, 'every subtitle whole').toEqual([]);
+    await notes.openReviewForm();
+    await expect(app.page.locator('#notes-detail')).toBeVisible();
+
     const state = finishedGuide();
     // A proposal the person withdrew asks for nothing: it is not counted as waiting for a tap.
     state.guardrails.items.push({ ...state.guardrails.items[3]!, id: 'e5f6a7b8', rule: 'A withdrawn proposal', approved: false, retiredAt: Date.now() });
     app.demo.useState(state);
-    await notes.open();
+    await notes.reopen();
+    await assertNoEmptyView(app.page.locator('#view-notes'));
     await expect(app.page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Agent notes', exact: true })).toBeVisible();
     // The counts are of everything, the security finding too: a count is all a global view says of it.
     await notes.assertLede('3 open findings, 3 guardrails in force, 3 reviews. 1 guardrail asks for your tap.');

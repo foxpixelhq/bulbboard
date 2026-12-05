@@ -27,6 +27,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - A failure has a lamp of its own: a still rose disc cut by a bar, apart from a call; "What the lamps mean" lists it.
 - Background sessions, with Reload plugins and Stop all, moved from Health to the top of Repos, beside the sessions
   they act on, and show only while one runs or waits.
+- Tasks shows only tasks and starts empty: a session no task has is no longer an Unplanned card, a count or a
+  repo chip (Start still offers it), and Add to plan is gone.
+- Every empty view (Tasks, Inbox, Agent notes, Roadmap, Decisions, Activity, Repos, Agents, Team) shows a small
+  drawing and one line instead of texts such as "Nothing planned.", without a lede of zeros, empty filters or empty
+  charts. Repos with no repo has Add repo folders…, and Team shows its drawing instead of the blurred preview.
 
 ### Fixed
 

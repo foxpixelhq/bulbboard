@@ -8,7 +8,7 @@ import { roadmapActions } from './actions/roadmap.ts';
 import { boardActions } from './actions/tasks.ts';
 import { MAC_USER_AGENT, demoTest, expect, ownServerTest } from './fixtures.ts';
 import type { RealServer } from './fixtures.ts';
-import { assertCurrentInRail, assertShownViews, openPage, pressInPalette, pressPaletteKey, reloadPage, searchPalette } from './global.ts';
+import { assertCurrentInRail, assertEmptyView, assertShownViews, openPage, pressInPalette, pressPaletteKey, reloadPage, searchPalette } from './global.ts';
 import { stateOf, storeOf } from './server.ts';
 import { type DemoState, demoState } from '../../src/demo.ts';
 import type { Idea } from '../../src/ideas.ts';
@@ -109,14 +109,12 @@ demoTest.describe('the Roadmap on the demo', () => {
     await expect(app.page.locator('#task-detail'), 'a task no idea made has no link').not.toContainText('From idea');
     await board.closeDetail();
 
-    // Nothing yet: words, no columns, no counts, and the lede says what does not belong here.
+    // Nothing yet: the empty view, no columns, no counts, and the lede says what does not belong here.
     const empty = roadmapState();
     empty.ideas = { items: [] };
     app.demo.useState(empty);
     await roadmap.open('roadmap', { load: 'empty' });
-    await expect(app.page.locator('#idea-board')).toHaveText(
-      'No ideas yet. Add one with New idea, or the orchestrator writes down a feature or business idea you voice for later (pricing, Team, marketing, partnerships, platforms). Bugs, tech debt, missing tests and what a session notices are not ideas: they go to the Inbox and to Tasks.',
-    );
+    await assertEmptyView(app.page.locator('#idea-board'), 'roadmap');
     await expect(app.page.locator('#idea-board').getByRole('list')).toHaveCount(0);
     await roadmap.assertCounts(null);
     await expect(app.page.locator('#view-roadmap .idea-lede')).toHaveText(/Bugs, tech debt and what a session notices go to the Inbox and to Tasks, not here\./);

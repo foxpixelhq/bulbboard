@@ -116,7 +116,6 @@ export const E2E_BATCH_1: Mutation[] = [
   ...forModule('public/app.js', REPOS, [
     ['repo-row-work', 'the repo row says nothing of what its workers run', 'sessionChips(repo.sessions), workLines(repo.sessions, repo.path)),', 'sessionChips(repo.sessions), null),'],
     ['task-tile-work', 'a task’s details say nothing of what its worker runs', '        agentsLine(sessionsOfTask(task)),', '        null,'],
-    ['unplanned-work', 'an unplanned session’s details say nothing of what it runs', "session ? h('p', { class: 'task-worker' }, agentsLine([session])) : null,", 'null,'],
     ['now-work', 'the Now strip leaves out the agents and shells', "look === 'busy' && running ? h('span', { class: 'now-work' }", "look === 'busy' && false ? h('span', { class: 'now-work' }"],
     ['run-lines', 'a session’s row does not list what it runs', '    s.live ? runLines(s) : null,\n    detail,', '    null,\n    detail,'],
     ['run-detail', 'a session’s detail does not list what it runs', '    s.live ? runDetail(s) : null,\n  ];', '    null,\n  ];'],

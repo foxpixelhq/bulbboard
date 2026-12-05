@@ -11,6 +11,7 @@
 // the server. What the tiles say comes from files in repos, so it all goes in as text.
 
 import { clock, fill, fullTime, h, plural } from './dom.js';
+import { emptyView } from './empty.js';
 
 /** @import { AgentMatrixResult, Cell, Matrix, MatrixRow } from '../src/agentMatrix.ts' */
 /** @import { OriginGroup, Source } from '../src/agentOrigin.ts' */
@@ -370,8 +371,18 @@ export function agentsSection(options = {}) {
     parts.refresh.textContent = model.loading ? 'Refreshing…' : 'Refresh';
     parts.status.textContent = model.error ? `${model.error} ${model.result ? 'What is shown is from the last time it was read.' : ''}`.trim() : '';
     parts.status.dataset.tone = model.error ? 'bad' : '';
+    // A tab with nothing in it yet has nothing to count or filter: its tabs stay, the counts and the filters go.
+    const bare = bareTab();
+    parts.scope.hidden = bare;
+    parts.query.hidden = bare;
+    parts.origins.hidden = bare;
     paintScope();
     paintOrigins();
+  }
+
+  /** Whether the tab shown was read and has no agent or skill at all: its empty view (public/empty.js). */
+  function bareTab() {
+    return Boolean(model.result?.[model.tab]) && rowsOf(model.tab).length === 0;
   }
 
   /** @param {boolean} usedOnly */
@@ -465,6 +476,10 @@ export function agentsSection(options = {}) {
     const hiddenList = model.origin === 'all' || model.origin === 'unknown' ? hiddenRows(rows, model.hidden[model.tab]) : [];
     const groups = all.filter((g) => g.key !== 'unknown');
     const showNames = names.length > 0 || hiddenList.length > 0;
+    if (bareTab()) {
+      fill(parts.panel, emptyView(model.tab));
+      return;
+    }
     if (groups.length === 0 && !showNames) {
       const noun = model.tab;
       const origin = ORIGINS.find((o) => o.id === model.origin);
@@ -473,9 +488,7 @@ export function agentsSection(options = {}) {
         h(
           'p',
           { class: 'quiet matrix-empty' },
-          rows.length === 0
-            ? `No ${noun} are defined or used.`
-            : model.query.trim()
+          model.query.trim()
               ? `No ${noun} match “${model.query.trim()}”${model.usedOnly ? ' among those used in the last 30 days' : ''}${origin ? ` from ${origin.label}` : ''}.`
               : origin
                 ? `No ${noun} from ${origin.label}${model.usedOnly ? ' were used in the last 30 days' : ''}.`

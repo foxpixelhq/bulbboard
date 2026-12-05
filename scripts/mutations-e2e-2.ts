@@ -148,6 +148,7 @@ export const E2E_BATCH_2: Mutation[] = [
     ['usage-paused-line', 'while new work is paused the usage card says nothing', "pause.paused ? h('small', {}, 'New work is paused: sessions cannot start or message sessions.') : null,", 'null,'],
     ['usage-resume', 'while new work is paused there is no Resume anyway', "pause.paused ? button('Resume anyway', () => act('limits.resume', {}, 'usage-resume'), { key: 'usage-resume', quiet: false }) : null,", 'null,'],
     ['queue-heading', 'the start queue does not count what waits', "queue.length ? h('h4', {}, `Waiting to start (${queue.length})`) : null,", "queue.length ? h('h4', {}, 'Waiting to start') : null,"],
+    ['lede-of-zeros', 'Activity counts nothing over its empty view', "$('activity-lede').hidden = workers.length === 0 && !fleet.liveBackground && noTokensYet(ui.state.tokens);", "$('activity-lede').hidden = false;"],
     ['tokens-families', 'Fable falls into other in the tokens chart', "const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable', 'other'];", "const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'other'];"],
   ]),
 

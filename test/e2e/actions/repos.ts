@@ -79,8 +79,7 @@ export const reposActions = (app: App) => {
     assertWorking: (text: RegExp) => expect(page.locator('#now-lamps [data-tone="busy"]')).toHaveText(text),
 
     /**
-     * The work lines in the details of a task's tile (`[data-task=t6]`) or an unplanned session's (`[data-unplanned]`),
-     * read with them open and closed again after.
+     * The work lines in the details of a task's tile (`[data-task=t6]`), read with them open and closed again after.
      */
     async assertTileWork(selector: string, lines: string[]) {
       const detail = page.locator('#task-detail');

@@ -814,6 +814,11 @@ dialog[data-opened='pointer'] :focus-visible {
   gap: 8px 18px;
 }
 
+/* With no repo there is nothing to filter (renderRepos). */
+.filters[hidden] {
+  display: none;
+}
+
 input[type='search'] {
   width: min(260px, 100%);
   padding: 7px 10px;
@@ -5101,7 +5106,7 @@ small.block {
   }
 }
 
-/* ---------- Tasks: the repo chips, New task and its form, unplanned sessions, a session's steps ---------- */
+/* ---------- Tasks: the repo chips, New task and its form, a session's steps ---------- */
 
 .task-bar {
   display: flex;
@@ -5221,24 +5226,10 @@ small.block {
   color: var(--ink);
 }
 
-/* In progress (a running task, an Unplanned session): the left edge is the palette gold, the New task button's colour, in
+/* In progress (a running task): the left edge is the palette gold, the New task button's colour, in
    both themes. A task waiting for you keeps its red edge: that is the Needs-you signal and outranks this one. */
 .task-column[data-column='in-progress'] .task:not([data-state='waiting-for-you']) {
   border-left-color: var(--gold);
-}
-
-/* A session no task has: grey, with a dashed edge, until someone adds it to the plan. */
-.task-unplanned {
-  border-style: dashed;
-  border-left-style: solid;
-  border-left-color: var(--ink-faint);
-  background: none;
-}
-
-.task-unplanned .task-id {
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 11px;
 }
 
 /* ---------- Roadmap: the Tasks look for ideas (tiles, columns, move buttons); only what an idea adds is here ---------- */
@@ -6246,6 +6237,12 @@ small.block {
 /* Agent notes: a wider list than the Inbox's, so a row (a title and one line of the rest) reads on one line; it stacks as the Inbox does. */
 .notes {
   grid-template-columns: minmax(300px, 3fr) minmax(0, 2fr);
+}
+
+/* With no note the panel is hidden, and its track goes with it: the list (Add a guardrail yourself, Start a review)
+   takes the whole width, so no subtitle is cut beside an empty column. */
+.notes:has(> #notes-detail[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* A dense row: the title and the rest on one line, the title shortened where they do not fit. */
@@ -8162,6 +8159,13 @@ html.status-open body > :not(.status-screen) *::after {
   padding: 18px 2px;
 }
 
+/* A tab with no agent or skill yet has nothing to count or filter (agents.js, paintBar). */
+.matrix-scope[hidden],
+.matrix-bar input[hidden],
+.origin-filter[hidden] {
+  display: none;
+}
+
 .origin-filter {
   display: flex;
   flex-wrap: wrap;
@@ -9588,86 +9592,7 @@ a.doc-link:hover {
   gap: 8px;
 }
 
-/* The Team slot (public/team.js): a blurred preview of a team board, and over it one line and one link.
-   The preview is decoration (aria-hidden, inert); nothing on it can be clicked or focused. */
-.team-placeholder {
-  position: relative;
-  display: grid;
-  min-height: 300px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--night);
-}
-
-.team-preview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
-  padding: 16px;
-  filter: blur(7px);
-  pointer-events: none;
-  user-select: none;
-}
-
-.team-person {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-}
-
-.team-name {
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.team-session,
-.team-task {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 8px;
-  background: var(--board-lo);
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-
-.team-offer {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 0;
-  padding: 16px;
-  text-align: center;
-}
-
-.team-card {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  max-width: 34ch;
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-  text-align: center;
-}
-
-.team-line {
-  margin: 0;
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 650;
-}
-
+/* The Team slot (public/team.js): its empty view's one link, to bulbboard.com. */
 .team-link {
   color: var(--accent-ink);
   font-weight: 600;
@@ -9730,4 +9655,166 @@ a.doc-link:hover {
 
 .claude-details [data-check='bad'] strong {
   color: var(--bad-ink);
+}
+
+/* ---------- Empty view (public/empty.js, docs/design-system.md): a drawing and one line, for nothing yet ---------- */
+
+/* Left aligned, no fill and no border (never an empty frame). The one spacing rule: every canvas is its ink plus 14 px
+   of air above and below (empty.js, AIR), and the ink stands 28 under the last thing above it (a title, a lede, a
+   button) in every view: 14 of air and 14 of space, less what the blocks above already leave (--empty-above), so a
+   header's foot, a body's top or a panel's gap never adds to it. With the 12 gap the line stands 26 under the ink;
+   64 at a view's foot. test/visual/check.ts measures the 28 in every view, width and theme. */
+.empty-view {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 68ch;
+  margin: calc(14px - var(--empty-above, 0px)) 0 64px;
+}
+
+/* What the blocks above already leave under their last line: the view header's foot (14) over the Inbox's, Agent
+   notes' and Decisions' grids; that and a board's or a section's top (4) under Tasks', the Roadmap's and a section's
+   bar or header; a panel's gap under its title (10); nothing in the Agents panel, whose bar's foot margin (10) folds
+   into this one. */
+.empty-slot,
+.decisions {
+  --empty-above: 14px;
+}
+
+.task-board,
+.section-body {
+  --empty-above: 18px;
+}
+
+.panel {
+  --empty-above: 10px;
+}
+
+.agent-panel {
+  --empty-above: 0px;
+}
+
+/* A bar with nothing shown in it (Agent notes' repo filter with no repo to choose) takes no room. */
+.task-bar:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* Inside a block that pads its own foot (a panel, a list row, the Inbox's and Agent notes' grids): no foot of its own. */
+.panel .empty-view,
+.empty .empty-view,
+.empty-slot > .empty-view {
+  margin-bottom: 0;
+}
+
+/* The Inbox's and Agent notes' grids: the empty view runs across both columns. */
+.empty-slot {
+  grid-column: 1 / -1;
+}
+
+/* A list that holds an empty view (Repos with no repo): no rule above it and no padding of its own (never an empty
+   frame), the view's gutter is enough. */
+.repo-list:has(> li > .empty-view) {
+  border-top: none;
+}
+
+.repo-list > li.empty:has(> .empty-view) {
+  padding: 0;
+}
+
+/* Every drawing starts with its lamp's ring (or its first station) 19 px into the canvas, so its ink lines up
+   with the text's left edge and the lamp's glow may spill into the gutter. Its height is its own (ink + 28). */
+.empty-art {
+  position: relative;
+  flex: none;
+  width: 264px;
+  margin-left: -19px;
+}
+
+.empty-art svg {
+  display: block;
+}
+
+/* The page's own lamps, laid over the drawing at whole pixels (empty.js sets where each stands). */
+.empty-art .lamp {
+  position: absolute;
+}
+
+/* Body (15 / 400) in --ink-soft: one sentence, what is not there yet and how it comes. */
+.empty-line {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* The one action an empty view may have, under its line (Repos: Add repo folders…; Team: the site). */
+.empty-line + * {
+  margin-top: -4px;
+}
+
+/* A view whose content is a full-width board (Tasks, its columns) centres its empty view on the board: the drawing's
+   ink, not its canvas (empty.js sets --ink-shift, whole pixels), and the line under it. Every other view keeps it
+   left aligned, in line with the text. */
+#task-board > .empty-view {
+  align-items: center;
+  max-width: none;
+  text-align: center;
+}
+
+#task-board > .empty-view .empty-art {
+  margin-left: 0;
+  translate: var(--ink-shift, 0) 0;
+}
+
+#task-board > .empty-view .empty-line {
+  max-width: 68ch;
+}
+
+/* The drawing's parts: one quiet tone for every line and ring, the page's ground inside a ring. */
+.empty-art .art-line {
+  fill: none;
+  stroke: var(--ink-faint);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+}
+
+/* Where things will come: round dots 2 px across, 6 apart. */
+.empty-art .art-dots {
+  stroke-width: 2;
+  stroke-dasharray: 0 6;
+  opacity: 0.9;
+}
+
+.empty-art .art-stop {
+  fill: var(--night);
+  stroke: var(--ink-faint);
+  stroke-width: 1.5;
+}
+
+.empty-art .art-board {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* A socket: the board's own hole, rimmed in the drawing's one tone, so it reads on the cream board of the light
+   theme too (--socket alone is about 1.2:1 on --board-hi there). */
+.empty-art .art-socket {
+  fill: var(--socket);
+  stroke: var(--ink-faint);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+}
+
+/* A trunk is a double line: a wide stroke in the line's tone with the ground drawn down its middle. */
+.empty-art .art-trunk .art-line {
+  stroke-width: 6;
+}
+
+.empty-art .art-trunk-core .art-line {
+  stroke: var(--night);
+  stroke-width: 3;
+  opacity: 1;
 }

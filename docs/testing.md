@@ -237,9 +237,11 @@ Agents keeps no screenshot here (test/visual/agents.spec.ts has them). In each:
   - `outside`: no button, link, field, label, tab or pill sticks out of the box it belongs to, or off
     the screen;
   - `empty-frame`: a list, table or section with nothing in it says so in words, not an empty box.
-- **Row counts** against the fixture: lamps on the board, the task line on the orchestrator's line in the Now strip, the task board in Tasks (a row in each of In progress, To do and Done (the newest five), a lamp for each running task and Unplanned session, a grip for each task in To do, the counts under its heading, and no lists when it is empty), rows in Calls for you, Repos, the Inbox queue and
+- **Row counts** against the fixture: lamps on the board, the task line on the orchestrator's line in the Now strip, the task board in Tasks (a row in each of In progress, To do and Done (the newest five), a lamp for each running task and none for a session no task has, a grip for each task in To do, the counts under its heading, and no lists when it is empty), rows in Calls for you, Repos, the Inbox queue and
   its tab counts, Needs you, For your information, days in Tokens per day, bars in Tokens per repo, MCP servers, the Agents matrix,
-  terminal tabs. Lists are found by role and accessible name (`getByRole('list', { name: 'Repos' })`),
+  terminal tabs, and the empty view of each view (`public/empty.js`) exactly where the fixture leaves the view empty, its
+  drawing hidden from assistive technology with its one lit lamp, its ink in line with its line; the empty state walks
+  every view that has one (Roadmap, Agent notes and Team too). Lists are found by role and accessible name (`getByRole('list', { name: 'Repos' })`),
   never by class. A list the fixture has empty is still asked: no list, or its one row that says so,
   so a row the page should not have fails the count.
 - **axe** (`@axe-core/playwright`, WCAG 2.0 to 2.2 A and AA): serious and critical violations fail.

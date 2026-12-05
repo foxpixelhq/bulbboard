@@ -16,7 +16,7 @@ fail when a token of the palette or a look of the lamp is not named on this page
 - [Rules](#rules)
 - [Tokens](#tokens): colour, type, spacing, radii, elevation, motion
 - [Lamps](#lamps)
-- [Components](#components): tile, group head, buttons, switch, the Calls for you card, step rails
+- [Components](#components): tile, group head, buttons, switch, the Calls for you card, step rails, empty view
 - [Words](#words)
 - [Layout](#layout) at 320, 390 and 1440 px
 - [Changing the system](#changing-the-system)
@@ -427,6 +427,61 @@ A list of steps beside the step that is open, as in the setup guide (`.guide-ste
 
 The compact form, for progress inside a line (`.update-steps`): steps in a row that wraps, 13 px, `○` to come
 (`--ink-faint`), `●` now (`--busy-ink`, 600), `✓` done (`--accent-ink` mark, `--ink-soft` text).
+
+### Empty view
+
+A view, or the part of one that holds its items, with nothing in it yet (`.empty-view`, `emptyView()` in
+`public/empty.js`): a drawing and one line, left aligned (centred in a full-width board, see Alignment), with no
+fill and no border (never an empty frame). It
+replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak 3 tak".
+
+- **Drawing** (`.empty-art`, `aria-hidden`): a small piece of the exchange map at rest, the quiet exchange. One
+  lit lamp, Working, normal size: Bulbboard itself, running ([gold for what works](#gold-for-what-works)); Team
+  adds Quiet lamps, the team's exchanges. No Calling lamp: nothing in an empty view needs you. Lines in one tone
+  (`--ink-faint`, 1.5 px, at 0.75), level, upright or at 45°, bends rounded as the map's (`BEND`); **solid is what
+  is there, dotted (2 px dots, 6 apart) is where things will come**; stations are open rings (4 and 5.5) on
+  `--night`. No text in the picture and no motion. Every colour is a token, so both themes follow.
+- **Size**: 264 px wide, the same at every width (it fits 320 px); as tall as its ink plus 14 px of air above and
+  below, measured from the drawing (`AIR`). Its lamps are the [lamp](#lamps) component laid over the drawing at
+  whole pixels; the ink starts 19 px into the canvas (`margin-left: -19px`), so it lines up with the line's text
+  and a lamp's glow may spill into the gutter.
+- **Line** (`.empty-line`): Body (15 / 400), `--ink-soft`, one or two short sentences, about 12 words: what is not
+  there yet, and how it comes.
+- **Alignment**: left, in line with the view's text, in every view but one whose content is a full-width board:
+  Tasks, its columns. That one centres its empty view on the board: the drawing's ink (not its canvas: `inkCols()`
+  gives `--ink-shift`, in whole pixels so the lamps stay sharp) and the line, centred text under 68ch. The e2e test
+  of Tasks measures both on the board's middle at 1440 and 390 px.
+- **Spacing**, one rule in every view: the ink stands **28** under the last thing above it (a title, a lede, a
+  button), measured from that box to the ink: 14 of the canvas's air and 14 of space, less what the blocks above
+  already leave (`--empty-above`: a header's foot, a body's top, a panel's gap), so none of them adds to it; the line
+  12 under the canvas, so 26 under the ink; 64 at the view's foot (none inside a block that pads its own). The
+  visual tests measure the 28 in every view, width and theme. A bar with nothing shown in it takes no room.
+- **At most one action** under the line, only where the next step is outside the view: Repos, **Add repo
+  folders…** (Settings at Repo folders); Team, the link to bulbboard.com. The one exception is Agent notes, whose
+  list keeps its two ways to add a note (Add a guardrail yourself, Start a review), across the whole width. A view's own primary button (New task,
+  New idea) stays where it is and is not repeated.
+- **What leaves with it**: what would only count or filter nothing. A lede of zeros, counts, a repo filter, a
+  search, a heading or caption with nothing under it; Repos with no repo has no board of lamps in any view.
+
+| View | Drawing | When |
+| --- | --- | --- |
+| Tasks | The plan line, To do, In progress and Done as stations, each column dotted below | No task (a session no task has is not on the board) |
+| Inbox | Four sessions' dotted lines meet at a junction and run in to the exchange | No call, nothing blocking, no notice, no decision to confirm |
+| Agent notes | A page written line by line: the first line there, the rest dotted | No finding, guardrail or review; the two ways to add one stay under it |
+| Roadmap | A line built to its first station, planned on to the later ones | No idea |
+| Decisions | A circle line the orchestrator comes back round | No decision, retired ones included |
+| Activity | A week's time line, a dotted column over each day, all one height | No token counted; no lede of zeros while no session runs; Tokens per repo waits for the first |
+| Repos | The board with its sockets and no lamp, wired to the exchange | The scan found no repo |
+| Agents, Skills | The exchange's hub, dotted lines out to the agents it can call | The tab has no agent or skill; the tabs stay |
+| Team | Trunks between your lit exchange and your team's unlit ones | Always, while no Team module fills the slot |
+
+| State | Look |
+| --- | --- |
+| Empty | The drawing and the line, and the one action where there is one |
+| One item arrives | The empty view goes and the view's own convention takes over |
+| Filtered to nothing | No drawing: the view's sentence ("No agents match …"); the drawing is for nothing yet, not for nothing found |
+| Hover, pressed, focus | None of its own; its one action has the [button's](#buttons) |
+| Phone | The same drawing at the same size, under the view's title |
 
 ## Words
 

@@ -2,7 +2,7 @@
 // and Retired, each decision with its buttons, Confirm all and Retire all unpinned with their Undo, and the form
 // that corrects a text. Actions first, then this page's assertions.
 import { type App, expect } from '../fixtures.ts';
-import { openPage } from '../global.ts';
+import { assertEmptyView, assertNoEmptyView, openPage } from '../global.ts';
 
 /** The groups of the register, by heading: each is a region named by its heading, with a list of the same name. */
 export type DecisionGroup = 'Open questions' | 'Pinned' | 'In force' | 'Retired';
@@ -207,15 +207,16 @@ export const decisionsActions = (app: App) => {
       await expect(view.getByRole('heading', { level: 2 })).toHaveText('Decisions');
     },
 
-    /** The register says nothing is written down yet, with no list. */
+    /** The register is its empty view: nothing written down yet, no part and no list. */
     async assertEmpty() {
-      await expect(view.locator('#decisions')).toContainText('No decisions yet');
+      await assertEmptyView(view.locator('#decisions'), 'decisions');
+      await expect(view.locator('#decisions .decisions-group')).toHaveCount(0);
       await expect(view.locator('#decisions .decision-list')).toHaveCount(0);
     },
 
     /** Every decision in force is a card that takes room, at this width. */
     async assertAllDrawn(inForce: number, retired: number) {
-      await expect(view.locator('#decisions')).not.toContainText('No decisions yet');
+      await assertNoEmptyView(view.locator('#decisions'));
       await expect(page.locator('#decisions-todo .decision, #decisions-pinned .decision, #decisions-in-force .decision')).toHaveCount(inForce);
       await expect(retiredCount).toHaveText(String(retired));
       const box = await page.locator('#decisions .decision').first().boundingBox();

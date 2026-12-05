@@ -470,12 +470,6 @@ orchestrator) accept or drop it.
 
 - **Where:** `#/tasks` (Proposed); `bulbboard tasks accept`.
 
-### Unplanned sessions
-
-Every live session no task is joined to shows in In progress as a grey card. Add to plan makes it a task.
-
-- **Where:** `#/tasks` (In progress).
-
 ### Roadmap
 
 Feature and business ideas for later, kept apart from Tasks so the board stays a short plan of action. An

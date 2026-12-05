@@ -4,6 +4,8 @@
 // take it, a spec says what must be true after.
 import type { Locator } from '@playwright/test';
 import { type App, expect } from './fixtures.ts';
+// @ts-expect-error: plain JavaScript served to the page, without types.
+import { EMPTY } from '../../public/empty.js';
 import { type Face, type LampFacts, type Rgba, barContrast, lampFactsScript, outlineOf, parseColor, parseLayers, parseShadows, ratio, shapeOf } from '../lamp-contrast.ts';
 
 /** One request the page sent: what, where, and the headers the server judges it by. */
@@ -156,6 +158,45 @@ export async function assertNoRailEntry(app: App, view: string): Promise<void> {
 export async function assertSetting(app: App, section: string, label: string, value: string): Promise<void> {
   await openSettingsSection(app, section);
   await expect(app.page.locator('#settings-dialog').getByLabel(label, { exact: true })).toHaveValue(value);
+}
+
+/**
+ * `scope` shows the empty view `name` (public/empty.js) and nothing in its place: its drawing (an SVG, the one lit
+ * lamp over it, hidden from assistive technology) and its line, the one empty.js gives that view.
+ */
+export async function assertEmptyView(scope: Locator, name: string): Promise<void> {
+  const empty = scope.locator('.empty-view');
+  await expect(empty, `one empty view, ${name}'s`).toHaveCount(1);
+  await expect(empty).toHaveAttribute('data-empty', name);
+  await expect(empty).toBeVisible();
+  const art = empty.locator('.empty-art');
+  await expect(art).toHaveAttribute('aria-hidden', 'true');
+  await expect(art.locator('svg')).toHaveCount(1);
+  await expect(art.locator('.lamp[data-state="busy"]'), 'Bulbboard, running').toHaveCount(1);
+  await expect(empty.locator('.empty-line')).toHaveText(EMPTY[name].line);
+}
+
+/**
+ * How far, in px, an empty view's drawing and its line stand off the middle of the block it is in (its content box):
+ * the ink as drawn (every ring, line and lamp, a lamp by its face) and the line's text as set.
+ */
+export function emptyOffCentre(empty: Locator): Promise<{ ink: number; line: number }> {
+  return empty.evaluate((ev) => {
+    const box = ev.parentElement!.getBoundingClientRect();
+    const pad = getComputedStyle(ev.parentElement!);
+    const middle = (box.left + parseFloat(pad.paddingLeft) + box.right - parseFloat(pad.paddingRight)) / 2;
+    const midOf = (rects: DOMRect[]) => (Math.min(...rects.map((r) => r.left)) + Math.max(...rects.map((r) => r.right))) / 2;
+    const ink = [...ev.querySelectorAll('.empty-art svg :is(path, circle, rect), .empty-art .lamp')].map((e) => e.getBoundingClientRect());
+    const text = document.createRange();
+    text.selectNodeContents(ev.querySelector('.empty-line')!);
+    const off = (rects: DOMRect[]) => Math.round(Math.abs(midOf(rects) - middle) * 10) / 10;
+    return { ink: off(ink), line: off([...text.getClientRects()]) };
+  });
+}
+
+/** `scope` shows no empty view: it has something in it. */
+export async function assertNoEmptyView(scope: Locator): Promise<void> {
+  await expect(scope.locator('.empty-view')).toHaveCount(0);
 }
 
 /** The page shows `view` at #/<view>. */

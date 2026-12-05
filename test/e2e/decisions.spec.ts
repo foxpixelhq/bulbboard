@@ -83,9 +83,8 @@ demoTest.describe('Decisions on the demo', () => {
 
     app.demo.useState(withDecisions([]));
     await decisions.open('decisions', { load: 'empty' });
+    // No decision at all: the empty view, with none of the parts (Open questions is there whenever a decision is).
     await decisions.assertEmpty();
-    // Open questions is the fixed block on top even with no decision at all: its lamp and its line, and no list.
-    await decisions.assertEmptyOpenQuestions();
   });
 
   demoTest('draws every decision of a full register, all confirmed or most waiting for Confirm, at desktop and phone width: 50 in force, 69 retired, nothing empty', async ({ app }) => {
