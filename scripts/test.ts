@@ -80,7 +80,7 @@ export function quietReport(log: string): string {
 export const testEnv = (base: NodeJS.ProcessEnv, scratch: string): NodeJS.ProcessEnv => isolatedEnv(base, scratch);
 
 /** Runs node with `args`; the output goes to the log, and to `write` as it comes (verbose) or not at all. Resolves with the exit code and the output. */
-export function run(args: string[], logFile: string, live: ((chunk: string) => void) | null, gate: boolean, tmp?: string): Promise<{ code: number; output: string }> {
+export function run(args: string[], logFile: string, live: ((chunk: string) => void) | null, gate: boolean, tmp?: string): Promise<{ code: number; signal: NodeJS.Signals | null; output: string }> {
   return new Promise((resolve) => {
     // Not inside another test run's context: started by a test, node --test would take this one for a child of it.
     const { NODE_TEST_CONTEXT: _context, ...rest } = process.env;
@@ -99,7 +99,7 @@ export function run(args: string[], logFile: string, live: ((chunk: string) => v
     child.stdout.on('data', take);
     child.stderr.on('data', take);
     // 'close', not 'exit': at 'exit' the pipes may still hold the end of the output, the totals and the failures.
-    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 1 : 0), output }));
+    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 1 : 0), signal, output }));
   });
 }
 
@@ -150,15 +150,21 @@ export function skippedTests(output: string): { name: string; reason: string }[]
 /**
  * Why a run fails the gate although its tests passed: tests that were skipped (and not on `allowed`, the
  * names allowed on this OS) or left todo, or no test at all. Null when every test ran, bar the allowed skips.
- * Reads the totals node --test prints last.
+ * Reads the totals node --test prints last. `end`, how node --test ended, goes into the reason when there are no
+ * totals, with the last line it printed: in CI the full log is gone with the runner, so this is all there is to go on.
  */
-export function gateProblem(output: string, allowed: readonly string[] = []): string | null {
+export function gateProblem(output: string, allowed: readonly string[] = [], end?: { code: number; signal: NodeJS.Signals | null }): string | null {
   const total = (name: string): number | null => {
     const found = [...output.matchAll(new RegExp(`^ℹ ${name} (\\d+)$`, 'gm'))].at(-1);
     return found ? Number(found[1]) : null;
   };
   const tests = total('tests');
-  if (tests === null) return 'no totals in the output: the run did not finish';
+  if (tests === null) {
+    if (!end) return 'no totals in the output: the run did not finish';
+    const how = end.signal ? `ended by ${end.signal}` : `exited with code ${end.code}`;
+    const last = output.split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
+    return `no totals in the output: the run did not finish (node --test ${how}; its last line: ${last ? JSON.stringify(last.slice(0, 200)) : 'none'})`;
+  }
   if (tests === 0) return 'no tests ran';
   const skipped = total('skipped') ?? 0;
   const todo = total('todo') ?? 0;
@@ -250,7 +256,7 @@ export async function main(argv: string[], options: MainOptions = {}): Promise<n
     // Both runs go ahead when the first fails, so one CI run tells about both.
     // A temp folder of the run's own: what a test leaves behind in it shows (and fails a gate run).
     const tmp = mkdtempSync(path.join(tmpdir(), 'bulbboard-test-run-'));
-    const { code, output } = await run(nodeArgs(group, files[group], extra), logFile, verbose ? write : null, gate, tmp);
+    const { code, signal, output } = await run(nodeArgs(group, files[group], extra), logFile, verbose ? write : null, gate, tmp);
     // Processes first: one still running can write into the folder as it is listed.
     const { ended: running, unlisted } = endLeftRunning(tmp);
     const left = leftBehind(tmp);
@@ -267,7 +273,7 @@ export async function main(argv: string[], options: MainOptions = {}): Promise<n
       running.length ? `# Left running by the ${name} tests, now ended: ${running.length} (${running.slice(0, 3).join('; ')}${running.length > 3 ? '; …' : ''})` : null,
       gate && running.length ? `# Gate: the ${name} tests fail it: a test left a process running` : null,
       unlisted ? `# Could not list the processes the ${name} tests may have left running: ${unlisted}` : null,
-      gate ? ((problem) => (problem ? `# Gate: the ${name} tests fail it: ${problem}` : null))(gateProblem(output, allowedHere)) : null,
+      gate ? ((problem) => (problem ? `# Gate: the ${name} tests fail it: ${problem}` : null))(gateProblem(output, allowedHere, { code, signal })) : null,
       ...(gate ? allowedSkipLines(output, allowedSkips, os) : []),
     ].filter((line): line is string => line !== null);
     if (lines.length) {
