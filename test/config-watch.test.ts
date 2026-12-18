@@ -200,6 +200,13 @@ describe("the comparison of Claude Code's configuration", () => {
     const retried = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 60_000 } }, { hold: () => true });
     await retried.load();
     assert.deepEqual(await retried.check('w1', [two.repo]), [], 'the retry answered: no change, no hold');
+    // A watch that has git's answer for the config as it is: its limits are wide while the real git answers, and 1 ms
+    // once the git below that never answers is first on PATH, so a check that asks git again is held at once.
+    const limits = { first: 60_000, retry: 60_000 };
+    const cached = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: limits }, { hold: () => true });
+    await cached.load();
+    assert.deepEqual(await cached.check('w1', [two.repo]), []);
+    Object.assign(limits, { first: 1, retry: 1 });
     two.problems.splice(0);
     const silent = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 1 } }, { hold: () => true });
     await silent.load();
@@ -219,11 +226,11 @@ describe("the comparison of Claude Code's configuration", () => {
       assert.deepEqual(await silent.check('w2', [two.repo]), [cause], 'still held once acknowledged');
       // A config whose bytes are as git last answered for them is not given to git again (one git per changed file, so a
       // busy Mac is not asked for the same answer at every check); a changed one is.
-      assert.deepEqual(await retried.check('w3', [two.repo]), [], 'an unchanged git config is not asked again');
+      assert.deepEqual(await cached.check('w3', [two.repo]), [], 'an unchanged git config is not asked again');
       const configFile = path.join(two.repo, '.git', 'config');
       const was = readFileSync(configFile, 'utf8');
       appendFileSync(configFile, '[alias]\n\tst = status\n');
-      assert.deepEqual(await retried.check('w3', [two.repo]), [cause], 'a changed one is');
+      assert.deepEqual(await cached.check('w3', [two.repo]), [cause], 'a changed one is');
       writeFileSync(configFile, was);
     } finally {
       process.env.PATH = path0;
