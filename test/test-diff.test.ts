@@ -3,7 +3,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { addedFiles, affectedTests, changedFiles, main, namedAfter, tiersOf } from '../scripts/test-diff.ts';
@@ -213,6 +213,25 @@ describe('test:diff runs what it chose 3 times in a row and 3 times in parallel'
       if (before === undefined) delete process.env.CI;
       else process.env.CI = before;
     }
+  });
+
+  it('fails a run that lost, cancelled or left todo tests, and names them', async () => {
+    const head = `import { it } from 'node:test';\n`;
+    const rows: Array<[string, string, number, RegExp[]]> = [
+      // Exits 0 in one run only and reports nothing for the tests after it: node counts no failure and no cancelled test, only fewer tests than the other runs.
+      ['lost', `${head}it('first', () => {});\nit('exits quietly', () => { if (process.env.BULBBOARD_DIFF_RUN === 'serial-2') { setTimeout(() => process.exit(0), 20); return new Promise(() => {}); } });\nit('last one', () => {});\n`, 1, [/^FAIL serial-2: 1 passed/m, /serial-2 lost 2 tests[^\n]*exits quietly; last one/, /Full output: .+serial-2-\d+\.log/]],
+      ['cancelled', `${head}it('fine', () => {});\nit('never settles', { timeout: 200 }, () => new Promise(() => {}));\n`, 6, [/^FAIL serial-1: 1 passed, 0 failed, 1 cancelled/m, /1 cancelled and 0 todo/, /✖ never settles/]],
+      ['todo', `${head}it('fine', () => {});\nit.todo('later');\n`, 6, [/^FAIL serial-1: 1 passed, 0 failed, 0 cancelled/m, /0 cancelled and 1 todo/]],
+    ];
+    for (const [name, source, failed, expected] of rows) {
+      write(root, `test/${name}.test.ts`, source);
+      let out = '';
+      assert.equal(await main([`test/${name}.test.ts`], { root, logDir, write: (t) => (out += t) }), 1, `${name}: ${out}`);
+      for (const re of expected) assert.match(out, re, name);
+      assert.match(out, new RegExp(`${failed} of 6 runs failed`), name);
+    }
+    // The logs of such runs are kept in the folder the test gave.
+    assert.ok(readdirSync(logDir).some((f) => /serial-2-\d+\.log$/.test(f)));
   });
 
   it('fails a run in which no test ran', async () => {

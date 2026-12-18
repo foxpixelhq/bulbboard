@@ -236,6 +236,14 @@ export interface RunResult {
   pass: number;
   fail: number;
   skipped: number;
+  /** Tests node:test cancelled (a timeout, a parent that ended first): they neither passed nor failed, so they were not checked. */
+  cancelled: number;
+  /** Tests left todo: not checked either. */
+  todo: number;
+  /** The names of the tests the reporter showed (✔, ✖ or ﹣), one entry per showing: what the other runs of the same files are compared with. */
+  seen: string[];
+  /** The whole output of the run, kept so a run that turns out not ok later (it lost tests) can still be written to a file. */
+  output: string;
   ms: number;
   ok: boolean;
   /** The failures of the run, short. */
@@ -245,6 +253,22 @@ export interface RunResult {
 }
 
 const total = (output: string, name: string): number => Number([...output.matchAll(new RegExp(`^ℹ ${name} (\\d+)$`, 'gm'))].at(-1)?.[1] ?? 0);
+
+/** The tests the spec reporter showed in `output`: `✔ name (1.2ms)`, `✖ …` or `﹣ …`. */
+export const seenTests = (output: string): string[] => [...output.split('✖ failing tests:')[0]!.matchAll(/^\s*[✔✖﹣] (.+?) \(\d+(?:\.\d+)?ms\)/gm)].map((m) => m[1]!);
+
+/** The names `other` shows more often than `run` does, i.e. the tests `run` lost. */
+export function missingTests(run: readonly string[], other: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const n of run) left.set(n, (left.get(n) ?? 0) + 1);
+  const lost: string[] = [];
+  for (const n of other) {
+    const have = left.get(n) ?? 0;
+    if (have > 0) left.set(n, have - 1);
+    else lost.push(n);
+  }
+  return lost;
+}
 
 /** One run of `files`: the unit files, the page files one at a time, then the Playwright specs, in a temp folder and HOME of their own, niced. */
 async function oneRun(name: string, files: Record<Group, string[]>, logDir: string, allowedHere: readonly string[] = []): Promise<RunResult> {
@@ -256,6 +280,9 @@ async function oneRun(name: string, files: Record<Group, string[]>, logDir: stri
   let pass = 0;
   let fail = 0;
   let skipped = 0;
+  let cancelled = 0;
+  let todo = 0;
+  const seen: string[] = [];
   let detail = '';
   let whole = '';
   let crashed = false;
@@ -280,25 +307,50 @@ async function oneRun(name: string, files: Record<Group, string[]>, logDir: stri
     pass += total(output, 'pass');
     fail += total(output, 'fail');
     skipped += total(output, 'skipped');
+    cancelled += total(output, 'cancelled');
+    todo += total(output, 'todo');
+    seen.push(...seenTests(output));
     for (const line of output.split('\n')) if (/^\s*✖ /.test(line) && !/failing tests/.test(line)) detail += `${line.trim()}\n`;
   }
-  const ok = !crashed && fail === 0 && pass > 0;
-  if (!ok) {
-    // The whole output of a failed run, for what the short list leaves out (a crash, a timeout, a full disk).
-    mkdirSync(logDir, { recursive: true });
-    const log = path.join(logDir, `bulbboard-diff-${name}-${Date.now()}.log`);
-    writeFileSync(log, whole);
-    detail = `${detail}Full output: ${log}\n`;
-  }
+  const ok = !crashed && fail === 0 && cancelled === 0 && todo === 0 && pass > 0;
+  if (cancelled || todo) detail += `${cancelled} cancelled and ${todo} todo: those tests did not run to the end, so nothing was checked for them\n`;
+  if (!ok) detail = `${detail}${keepOutput(name, whole, logDir)}\n`;
   rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
   // A skip the reporter named and test/allowed-skips.json allows on this OS is fine in a gate run; one it did not name cannot be on the list.
   const named = skippedTests(whole);
   const refusedSkips = named.filter((s) => !allowedHere.includes(s.name)).length + Math.max(0, skipped - named.length);
-  return { name, pass, fail, skipped, ms: Date.now() - started, ok, detail: detail.trim(), refusedSkips };
+  return { name, pass, fail, skipped, cancelled, todo, seen, output: whole, ms: Date.now() - started, ok, detail: detail.trim(), refusedSkips };
 }
 
-export const summaryLine = (r: RunResult): string => `${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.pass} passed, ${r.fail} failed, ${r.skipped} skipped in ${(r.ms / 1000).toFixed(1)}s`;
+/** The whole output of a run that is not ok, for what the short list leaves out (a crash, a timeout, a full disk, the cancelled or lost tests); returns the line that names the file. */
+function keepOutput(name: string, output: string, logDir: string): string {
+  mkdirSync(logDir, { recursive: true });
+  const log = path.join(logDir, `bulbboard-diff-${name}-${Date.now()}.log`);
+  writeFileSync(log, output);
+  return `Full output: ${log}`;
+}
+
+export const summaryLine = (r: RunResult): string => `${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.pass} passed, ${r.fail} failed, ${r.cancelled} cancelled, ${r.skipped} skipped in ${(r.ms / 1000).toFixed(1)}s`;
+
+/**
+ * Runs of the same files must show the same tests. One that shows fewer than another lost some (a test file that
+ * died before it reported, a test that never started): it fails, with the names it lacks. Returns the runs as they are, or failed.
+ */
+export function compareRuns(runs: RunResult[], logDir: string): RunResult[] {
+  return runs.map((r) => {
+    const lost = new Map<string, number>();
+    for (const other of runs) {
+      const counts = new Map<string, number>();
+      for (const n of missingTests(r.seen, other.seen)) counts.set(n, (counts.get(n) ?? 0) + 1);
+      for (const [n, c] of counts) lost.set(n, Math.max(lost.get(n) ?? 0, c));
+    }
+    if (!lost.size) return r;
+    const names = [...lost].map(([n, c]) => (c > 1 ? `${n} (x${c})` : n));
+    const kept = r.ok ? `\n${keepOutput(r.name, r.output, logDir)}` : '';
+    return { ...r, ok: false, detail: `${r.detail}\n${r.name} lost ${names.length} tests that other runs of the same files showed: ${names.join('; ')}${kept}`.trim() };
+  });
+}
 
 export interface DiffOptions {
   root?: string;
@@ -398,7 +450,13 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
     }
     const parallel = await Promise.all(Array.from({ length: nParallel }, (_, i) => run(`parallel-${i + 1}`, files)));
     for (const r of parallel) write(`${summaryLine(r)}\n`);
+    // The same files must show the same tests in every run: a run with fewer lost some, even when node counted none cancelled.
     results.push(...parallel);
+    const before = [...results];
+    const compared = compareRuns(results, logDir);
+    results.length = 0;
+    results.push(...compared);
+    for (const r of results) if (!r.ok && before.find((o) => o.name === r.name)?.ok) write(`${summaryLine(r)}\n`);
     write(`# Tier 1 took ${seconds(started)}.\n`);
   }
   if (tiers.tier2.length) {
@@ -410,7 +468,7 @@ export async function main(argv: string[], options: DiffOptions = {}): Promise<n
   }
   if (dry) {
     write(`${dry.ok ? 'ok  ' : 'FAIL'} mutation-check --dry: ${dry.line}\n`);
-    results.push({ name: 'mutation-check --dry', pass: dry.ok ? 1 : 0, fail: dry.ok ? 0 : 1, skipped: 0, ms: 0, ok: dry.ok, detail: dry.ok ? '' : dry.output.trim(), refusedSkips: 0 });
+    results.push({ name: 'mutation-check --dry', pass: dry.ok ? 1 : 0, fail: dry.ok ? 0 : 1, skipped: 0, cancelled: 0, todo: 0, seen: [], output: '', ms: 0, ok: dry.ok, detail: dry.ok ? '' : dry.output.trim(), refusedSkips: 0 });
   }
   for (const r of results) if (!r.ok && r.detail) write(`# ${r.name} failures:\n${r.detail.split('\n').map((l) => `#   ${l}`).join('\n')}\n`);
   const bad = results.filter((r) => !r.ok).length;
