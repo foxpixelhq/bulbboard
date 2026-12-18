@@ -9986,21 +9986,24 @@ a.doc-link:hover {
    middle to stand in and the page does not scroll for it: the rail's header takes up to 360 px; from 761 to 1199 px the Now strip
    and the views bar stand above the view, up to 600 px. On a phone they take most of the screen, so the block keeps 260 px and no
    share of the window: a block that grew with the window would also grow under a full-page screenshot, which widens the window
-   to the page, and push its line under the bottom bar. */
-:has(> .empty-view) {
+   to the page, and push its line under the bottom bar. The blocks that hold one are named before :has() (Repos' list row, the
+   Tasks and Roadmap boards, Decisions, the Inbox's and Agent notes' slots, Agent notes' list, Team's section, the Agents panel,
+   Activity's tokens): a bare :has() makes every element of the page a subject, re-checked on each change anywhere, each line a
+   terminal prints (performance.spec.ts). :where() keeps the weight of the rule as it was. */
+:where(.empty, .task-board, .decisions, .empty-slot, .inbox-list, .section-body, .agent-panel, #tokens):has(> .empty-view) {
   display: flex;
   flex-direction: column;
   min-height: max(260px, calc(100dvh - 360px));
 }
 
 @media (max-width: 1199px) {
-  :has(> .empty-view) {
+  :where(.empty, .task-board, .decisions, .empty-slot, .inbox-list, .section-body, .agent-panel, #tokens):has(> .empty-view) {
     min-height: max(260px, calc(100dvh - 600px));
   }
 }
 
 @media (max-width: 760px) {
-  :has(> .empty-view) {
+  :where(.empty, .task-board, .decisions, .empty-slot, .inbox-list, .section-body, .agent-panel, #tokens):has(> .empty-view) {
     min-height: 260px;
   }
 }
@@ -10014,7 +10017,7 @@ a.doc-link:hover {
 
 /* An empty view in one panel among others (Activity's tokens, under its plan usage) is centred in that panel, which keeps its
    own height: it is not the view, and the window's height is not its to take. */
-.panel :has(> .empty-view) {
+.panel :where(.empty, .task-board, .decisions, .empty-slot, .inbox-list, .section-body, .agent-panel, #tokens):has(> .empty-view) {
   min-height: auto;
 }
 

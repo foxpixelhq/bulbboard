@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SessionControl } from '../src/control.ts';
 import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
@@ -217,6 +217,14 @@ describe("the comparison of Claude Code's configuration", () => {
       assert.match(two.problems[0]!, /\.git\/config \(timeout\)/);
       await silent.acknowledge();
       assert.deepEqual(await silent.check('w2', [two.repo]), [cause], 'still held once acknowledged');
+      // A config whose bytes are as git last answered for them is not given to git again (one git per changed file, so a
+      // busy Mac is not asked for the same answer at every check); a changed one is.
+      assert.deepEqual(await retried.check('w3', [two.repo]), [], 'an unchanged git config is not asked again');
+      const configFile = path.join(two.repo, '.git', 'config');
+      const was = readFileSync(configFile, 'utf8');
+      appendFileSync(configFile, '[alias]\n\tst = status\n');
+      assert.deepEqual(await retried.check('w3', [two.repo]), [cause], 'a changed one is');
+      writeFileSync(configFile, was);
     } finally {
       process.env.PATH = path0;
     }
@@ -317,7 +325,7 @@ describe("the comparison of Claude Code's configuration", () => {
   // Apart from the test above: writing and hashing 20,000 files is most of its time, and a busy Mac (three suites at
   // once) took the two together past the test time limit.
   it('shows a folder too big to compare at every check, and only to the workers it is theirs', async (t) => {
-    const { root, claude, repo, wt, home, watch } = setup(t);
+    const { root, claude, repo, wt, home, watch, problems } = setup(t);
     await watch.load();
     assert.deepEqual(await watch.check('w1', [wt]), []);
     // A folder too big to compare always shows, even once acknowledged: it is never taken as seen.
@@ -325,7 +333,12 @@ describe("the comparison of Claude Code's configuration", () => {
     mkdirSync(many);
     for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(many, `c${i}.md`), '');
     const tooMany = `${many}/ holds more than ${MAX_FILES} files, too many to compare`;
+    // It is counted, not read: a file in it nobody may read is never looked into (ten thousand reads at every check
+    // took a busy Mac past two minutes).
+    chmodSync(path.join(many, 'c0.md'), 0);
     assert.ok((await watch.check('w1', [wt])).includes(tooMany));
+    assert.deepEqual(problems, [], 'no file of it was read');
+    chmodSync(path.join(many, 'c0.md'), 0o644);
     await watch.acknowledge();
     assert.ok((await watch.check('w1', [wt])).includes(tooMany), 'still shows once acknowledged');
     rmSync(many, { recursive: true });

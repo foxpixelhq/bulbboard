@@ -23,8 +23,8 @@
 // server.log. A change with no copy to compare (one kept before copies were) holds as any other.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
-import { lstat, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises';
+import { type Dirent, createReadStream, existsSync } from 'node:fs';
+import { readFile, readdir, readlink, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { CLI } from './brand.ts';
@@ -35,6 +35,7 @@ import { gitTreeAt } from './gitTree.ts';
 import { GIT_COMMAND_KEYS, GIT_UNSURE_KEYS } from './outwardCommand.ts';
 import type { HealthTile } from './healthTile.ts';
 import { type ModsInputs, readMods } from './mods.ts';
+import { mapLimit } from './run.ts';
 import { type Write, writeAtomically } from './store.ts';
 
 /** What Claude Code would load: each file's hash ('-' when it is not there), and each mod as `name, where`. */
@@ -208,7 +209,8 @@ export const TOO_MANY = 'too-many';
  * account's skill sync from any other change (src/configCopy.ts); none when the hash is '-' or TOO_MANY.
  */
 async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills = false): Promise<{ hash: string; entries?: Entries } | null> {
-  const parts: string[] = [];
+  /** The parts in the order the walk met them; a file's is filled once it is read (null until then, or when it went). */
+  const parts: Array<string | null> = [];
   const entries: Entries = {};
   /** One part of the hash, kept by its path too. */
   const part = (r: string, what: string) => {
@@ -232,43 +234,71 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
       return true;
     }
     walked.add(real);
-    let names: string[];
+    let names: Dirent[];
     try {
-      names = (await readdir(at)).sort();
+      // In the order of the names, as the hash has always taken them.
+      names = (await readdir(at, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     } catch (err) {
       if (nothingThere(err)) return true;
       if (rel === '') return 'unreadable';
       mark(at, rel, err);
       return true;
     }
-    for (const name of names) {
+    for (const entry of names) {
+      const { name } = entry;
       const full = path.join(at, name);
       const r = rel ? `${rel}/${name}` : name;
       if (claudeSkills && name === '.last-complete-round') continue;
-      const link = await lstat(full).then((s) => s.isSymbolicLink(), () => false);
+      const link = entry.isSymbolicLink();
       if (link) part(r, `-> ${await readlink(full).catch(() => '?')}`);
-      let info;
-      try {
-        info = await stat(full);
-      } catch (err) {
-        // Gone, a link to nothing, or a link that loops (the link itself is recorded above): nothing more to say.
-        if (nothingThere(err) || (link && codeOf(err) === 'ELOOP')) continue;
-        mark(full, r, err);
-        continue;
+      // What readdir says of a plain file or folder is enough; a link is followed, and an entry of another kind is looked at.
+      let kind: 'folder' | 'file' | null = !link && entry.isDirectory() ? 'folder' : !link && entry.isFile() ? 'file' : null;
+      if (link || kind === null) {
+        try {
+          const info = await stat(full);
+          kind = info.isDirectory() ? 'folder' : info.isFile() ? 'file' : null;
+        } catch (err) {
+          // Gone, a link to nothing, or a link that loops (the link itself is recorded above): nothing more to say.
+          if (nothingThere(err) || (link && codeOf(err) === 'ELOOP')) continue;
+          mark(full, r, err);
+          continue;
+        }
       }
-      if (info.isDirectory()) {
+      if (kind === 'folder') {
         const inner = await walk(full, r);
         if (inner === false) return false;
         if (inner === 'unreadable') return 'unreadable';
-      } else if (info.isFile()) {
+      } else if (kind === 'file') {
         files += 1;
         if (files > MAX_FILES) return false;
-        const read = claudeSkills && /^synced\/[^/]+\/manifest\.json$/.test(r) ? await manifestHash(full) : await readHash(full);
-        if ('hash' in read) part(r, read.hash);
-        else mark(full, r, read.err);
+        // Read once the whole folder is known to be small enough: a folder too big to compare reads no file at all.
+        parts.push(null);
+        toRead.push({ full, r, slot: parts.length - 1 });
       }
     }
     return true;
+  };
+  /** The files of the folder, each with its place among the parts of the hash. */
+  const toRead: Array<{ full: string; r: string; slot: number }> = [];
+  const readFiles = async () => {
+    const reads = await mapLimit(toRead, 8, ({ full, r }) => (claudeSkills && /^synced\/[^/]+\/manifest\.json$/.test(r) ? manifestHash(full) : readHash(full)));
+    toRead.forEach(({ full, r, slot }, i) => {
+      const read = reads[i]!;
+      if ('hash' in read) {
+        parts[slot] = `${r} ${read.hash}`;
+        (entries[r] ??= []).push(read.hash);
+        return;
+      }
+      // Gone since the folder was listed: nothing to say, as a file gone before it was looked at.
+      if (nothingThere(read.err)) return;
+      const code = codeOf(read.err);
+      if (TRANSIENT.has(code)) transient = true;
+      else {
+        parts[slot] = `${r} unreadable ${code}`;
+        (entries[r] ??= []).push(`unreadable ${code}`);
+      }
+      (TRANSIENT.has(code) ? notes.left : notes.marked).push(`${full} (${code})`);
+    });
   };
   let failure: unknown = null;
   const here = await stat(dir).then(
@@ -285,7 +315,8 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
     return null;
   }
   if (walked1 === false) return { hash: TOO_MANY };
-  return transient ? null : { hash: hashOf(parts.join('\n')), entries };
+  await readFiles();
+  return transient ? null : { hash: hashOf(parts.filter((p) => p !== null).join('\n')), entries };
 }
 
 /**
@@ -321,10 +352,30 @@ const runFile = promisify(execFile);
  * when it is not there; null when the file could not be read. When git does not answer in time (a busy Mac) it is asked
  * once more with a longer limit; when it still does not, the start is held (`notes.held`, which Health shows with its
  * cause) instead of going on with no reading of the file: a `core.hooksPath` or an alias written meanwhile would not show.
+ * A file whose bytes are as at its last answered reading in `known` is not given to git again: `git config --file` reads
+ * that one file and no include, so the same bytes give the same keys, and a check runs one git per changed file only.
  */
-async function gitConfigHash(file: string, limits: GitLimits, notes: Notes): Promise<Reading | null> {
+async function gitConfigHash(file: string, limits: GitLimits, notes: Notes, known: GitReadings = new Map()): Promise<Reading | null> {
   const whole = await fileHash(file, notes);
   if (whole === '-' || whole === null) return whole === null ? null : { hash: whole };
+  const before = known.get(file);
+  if (before?.whole === whole) return before.reading;
+  const reading = await gitConfigReading(file, whole, limits, notes);
+  // Only what git answered: a reading of the whole file stands for an error of git's own, which may not last (git not found).
+  if (reading && !reading.hash.startsWith('whole-')) {
+    known.delete(file);
+    known.set(file, { whole, reading });
+    // The repos of the last checks: one entry each, the oldest dropped past the cap.
+    if (known.size > MAX_GIT_READINGS) known.delete(known.keys().next().value!);
+  }
+  return reading;
+}
+
+/** The readings of git configs a ConfigWatch keeps, by file: the file's whole hash and what git answered for it. */
+type GitReadings = Map<string, { whole: string; reading: Reading }>;
+const MAX_GIT_READINGS = 500;
+
+async function gitConfigReading(file: string, whole: string, limits: GitLimits, notes: Notes): Promise<Reading | null> {
   const list = (timeout: number) => runFile('git', ['config', '--file', file, '--null', '--list'], { timeout, maxBuffer: 4 * 1024 * 1024 });
   const timedOut = (err: unknown) => (err as { killed?: unknown }).killed === true;
   let stdout: string;
@@ -397,7 +448,7 @@ export interface WatchInputs extends Omit<ModsInputs, 'repos'> {
  * too, so a key is only ever read from one place (a gitignored settings.local.json that the main checkout has and its
  * worktree has not must not read as both). A mod only a worktree holds is written as its main checkout's.
  */
-export async function configPrint(inputs: WatchInputs, trees: readonly string[] = []): Promise<ConfigPrint> {
+export async function configPrint(inputs: WatchInputs, trees: readonly string[] = [], gitReadings?: GitReadings): Promise<ConfigPrint> {
   const config = claudeConfigDir(inputs.env, inputs.home);
   const files: Record<string, string> = {};
   const copies: Record<string, Copy> = {};
@@ -428,7 +479,7 @@ export async function configPrint(inputs: WatchInputs, trees: readonly string[] 
     const common = gitTreeAt(top)?.common;
     if (common) {
       keep(`${path.join(common, 'hooks')}/`, await folderHash(path.join(common, 'hooks'), notes));
-      keep(path.join(common, 'config'), await gitConfigHash(path.join(common, 'config'), inputs.gitConfigMs ?? { first: 2_000, retry: 10_000 }, notes));
+      keep(path.join(common, 'config'), await gitConfigHash(path.join(common, 'config'), inputs.gitConfigMs ?? { first: 2_000, retry: 10_000 }, notes, gitReadings));
     }
   }
   const note = await readMods({ ...inputs, repos: [...places.keys()] });
@@ -528,6 +579,8 @@ function take(into: ConfigPrint, from: ConfigPrint, key: string, fromKey = key):
 export class ConfigWatch {
   #file: string;
   #inputs: WatchInputs;
+  /** What git answered for each repo's config, by the file's bytes (gitConfigHash): an unchanged one is not asked again. */
+  #gitReadings: GitReadings = new Map();
   #write: Write;
   #now: () => number;
   #seen: ConfigPrint | null = null;
@@ -625,7 +678,7 @@ export class ConfigWatch {
    * is off they become what the person saw at once (one line in server.log, and Health lists them): they hold nothing.
    */
   async check(who: string, trees: readonly string[]): Promise<string[]> {
-    const now = await configPrint(this.#inputs, trees);
+    const now = await configPrint(this.#inputs, trees, this.#gitReadings);
     // One line per check for all that was left out or recorded as unreadable, so the cause is on record (server.log).
     if (this.#inputs.problem && (now.left?.length || now.marked?.length)) {
       const parts = [
@@ -640,7 +693,7 @@ export class ConfigWatch {
     // only when a tree is a worktree: else the reading above is the main checkouts' already.
     const before = this.#seen;
     const unseen = before === null || now.repos.some((r) => !before.repos.includes(r)) || Object.keys(now.files).some((f) => before.files[f] === undefined);
-    const base = !unseen ? null : mains.every((m, i) => m === path.resolve(trees[i]!)) ? now : await configPrint(this.#inputs, mains);
+    const base = !unseen ? null : mains.every((m, i) => m === path.resolve(trees[i]!)) ? now : await configPrint(this.#inputs, mains, this.#gitReadings);
     const first = this.#seen === null;
     const seen = (this.#seen ??= { files: {}, mods: [...(base?.mods ?? [])], repos: [], worktreeMods: {}, copies: {}, entries: {} });
     const fresh = (base?.repos ?? []).filter((r) => !seen.repos.includes(r));
