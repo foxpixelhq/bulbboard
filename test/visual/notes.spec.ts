@@ -57,7 +57,9 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await shot('guardrails-approved');
 
       // Reviews: Mark N as read leaves the one with an open MUST.
+      // The open review reads its report after it is drawn: shot before the text came, the page grows under the capture.
       await tab('Reviews').click();
+      if (width === 'desktop') await expect(page.getByRole('region', { name: 'Report' })).toBeVisible();
       await shot('reviews');
       await page.getByRole('button', { name: /^Mark \d+ as read$/ }).click();
       await expect(page.locator('#notes-list [data-group="reviews:unread"] .group-summary')).toContainText('marked as read.');

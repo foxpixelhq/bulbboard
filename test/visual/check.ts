@@ -300,6 +300,10 @@ async function checkEmptyView(page: Page, state: DashboardState, view: View, age
   const off = await emptyOffMiddle(empty);
   expect.soft(off.across, `${view}: the drawing's ink and its line are centred across (off by ${off.across} px)`).toBeLessThanOrEqual(1.5);
   expect.soft(off.down, `${view}: the drawing and its line stand in the middle of the free height (off by ${off.down} px)`).toBeLessThanOrEqual(2);
+  // The block grows only as far as the window leaves under what stands above it: the page never scrolls for an empty view. A phone,
+  // whose header takes most of the screen, keeps a fixed block (styles.css, Empty view).
+  const past = await empty.evaluate((ev) => (innerWidth <= 760 ? 0 : Math.round(ev.parentElement!.getBoundingClientRect().bottom + scrollY - innerHeight)));
+  expect.soft(past, `${view}: the empty view's block ends inside the window (past it by ${past} px)`).toBeLessThanOrEqual(0);
 }
 
 /**
