@@ -16,7 +16,7 @@ fail when a token of the palette or a look of the lamp is not named on this page
 - [Rules](#rules)
 - [Tokens](#tokens): colour, type, spacing, radii, elevation, motion
 - [Lamps](#lamps)
-- [Components](#components): tile, group head, buttons, switch, the Calls for you card, step rails, empty view
+- [Components](#components): tile, group head, tabs, queue row, chosen rows, bulk result, buttons, switch, the Calls for you card, step rails, empty view
 - [Words](#words)
 - [Layout](#layout) at 320, 390 and 1440 px
 - [Changing the system](#changing-the-system)
@@ -338,6 +338,8 @@ Groups the tiles of a section by state ("Not connected 14", "Connected 22"). A h
 - The summary (13, `--ink-soft`, a small lamp in the group's worst look) says in one sentence what is in the
   group and what to do, so a closed group still tells the person what they need.
 - Open by default when the group holds something that needs the person; closed when it is all calm.
+- An archive group (Agent notes: rows, not tiles) says the same in its summary, a quiet lamp and one sentence, and over twelve
+  rows shows its newest eight and **Show all N** (the board's `showAllButton`); the row that is open or chosen is never hidden.
 
 | State | What it does |
 | --- | --- |
@@ -348,6 +350,46 @@ Groups the tiles of a section by state ("Not connected 14", "Connected 22"). A h
 | Pressed | The hover fill, at once |
 | Focus | The page's ring |
 | Disabled | Never: a group that cannot open is not a group |
+
+### Tabs
+
+A tablist in a `--panel` box (`.matrix-tabs`: Agents, and Agent notes with a count), radius 9 (off the radius scale, see
+the known gaps), each tab 13.5 / 600 at 105 %, `--ink-soft`; the current one `--ink` on `--night` with a 2 px `--gold-mark`
+underline (gold itself is 1.2:1 on paper). After the name a count: 500 `--ink-faint` tabular, and `--bad-ink` 700 for the tab
+that holds what waits for the person, shown only while something does (no 0: a count of zeros leaves with the empty view).
+
+| State | Look |
+| --- | --- |
+| Hover | `--ink` |
+| Pressed | The hover look |
+| Focus | The page's ring (2 px `--accent-ink`, offset 2) |
+| Keys | Arrow keys, Home and End move between tabs; only the current tab is in the tab order |
+| Phone | 40 px tall; the bar scrolls on its own, the current tab is scrolled into view, and each edge fades 28 px only while there is more beyond it. The page never scrolls sideways |
+
+### Queue row
+
+A row of a list with a note panel beside it (`.queue-item`: the Inbox and Agent notes): a lamp, a title 14 / 600 and one
+line in 13 `--ink-faint`. A Calling row says its mark word after the title ("needs you"), kept whole: a lamp never stands
+alone. Hover `--hover`; the current row `--panel` with a 3 px `--gold-mark` bar inside its left edge; focus the page's ring.
+Phone: 44 px tall, the title on two lines before it is cut, the lamp on its first line.
+
+### Chosen rows
+
+Rows a bulk action acts on: a 32 px column (44 on a phone) before the row with the page's checkbox: 16 px, radius 3, a
+1.5 px `--ink-faint` edge on `--night` (a control's boundary needs 3:1), filled `--gold-mark` when chosen or mixed with its
+mark in `--night`; hover and pressed `--accent-ink` edge, focus the ring. **Select all** stands in the same column over the
+rows, in three states: none, some (mixed; a click on mixed chooses all) and all. Beside it "2 of 3 chosen" and, at the end,
+the group's one action, which says the number it acts on (**Approve 2**, **Mark 92 as read**): disabled as "Approve chosen"
+while none is chosen. A chosen row shows its whole title at every width. While rows are chosen, the panel's own button for the
+same action is outlined, so one filled button is in sight.
+
+### Bulk result
+
+What a bulk action did takes the action's place in the group's summary: what was done, in the action's verb, and **Undo**,
+which puts every item back (the server hands the inverse back with the answer, so Undo works after a reload too). It stays until
+the next action in the view or the tab is left. The page's toast is not used for it: it is fixed under the toolbar and would lie
+over the Calls for you card for as long as Undo is offered. A failed action says what failed in the summary, in `--bad-ink`,
+and leaves the items as they were.
 
 ### Buttons
 
@@ -431,7 +473,7 @@ The compact form, for progress inside a line (`.update-steps`): steps in a row t
 ### Empty view
 
 A view, or the part of one that holds its items, with nothing in it yet (`.empty-view`, `emptyView()` in
-`public/empty.js`): a drawing and one line, left aligned (centred in a full-width board, see Alignment), with no
+`public/empty.js`): a drawing and one line, centred in the view (see Alignment), with no
 fill and no border (never an empty frame). It
 replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak 3 tak".
 
@@ -447,15 +489,12 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
   and a lamp's glow may spill into the gutter.
 - **Line** (`.empty-line`): Body (15 / 400), `--ink-soft`, one or two short sentences, about 12 words: what is not
   there yet, and how it comes.
-- **Alignment**: left, in line with the view's text, in every view but one whose content is a full-width board:
-  Tasks, its columns. That one centres its empty view on the board: the drawing's ink (not its canvas: `inkCols()`
-  gives `--ink-shift`, in whole pixels so the lamps stay sharp) and the line, centred text under 68ch. The e2e test
-  of Tasks measures both on the board's middle at 1440 and 390 px.
-- **Spacing**, one rule in every view: the ink stands **28** under the last thing above it (a title, a lede, a
-  button), measured from that box to the ink: 14 of the canvas's air and 14 of space, less what the blocks above
-  already leave (`--empty-above`: a header's foot, a body's top, a panel's gap), so none of them adds to it; the line
-  12 under the canvas, so 26 under the ink; 64 at the view's foot (none inside a block that pads its own). The
-  visual tests measure the 28 in every view, width and theme. A bar with nothing shown in it takes no room.
+- **Alignment**: centred in the middle of the view, in every view: the drawing's ink (not its canvas: `inkCols()` gives
+  `--ink-shift`, in whole pixels so the lamps stay sharp) and the line, centred text under 68ch, on the middle of the block
+  that holds them across; down, the block grows to the window's height and the view stands in the middle of its free
+  height (what the boxes before it leave). The visual tests measure both in every view, width and theme.
+- **Spacing**: every canvas is its ink plus 14 px of air above and below (`AIR`); the line 12 under the canvas. There is no
+  fixed distance to the title above it: the centre decides.
 - **At most one action** under the line, only where the next step is outside the view: Repos, **Add repo
   folders…** (Settings at Repo folders); Team, the link to bulbboard.com. The one exception is Agent notes, whose
   list keeps its two ways to add a note (Add a guardrail yourself, Start a review), across the whole width. A view's own primary button (New task,
@@ -468,6 +507,7 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
 | Tasks | The plan line, To do, In progress and Done as stations, each column dotted below | No task (a session no task has is not on the board) |
 | Inbox | Four sessions' dotted lines meet at a junction and run in to the exchange | No call, nothing blocking, no notice, no decision to confirm |
 | Agent notes | A page written line by line: the first line there, the rest dotted | No finding, guardrail or review; the two ways to add one stay under it |
+| Agent notes, Waiting for you | The notes' page written to its end: every line solid, every station passed, Bulbboard's lamp lit at its end | Nothing waits for the person while other tabs have notes (filtered to nothing: the sentence, no drawing) |
 | Roadmap | A line built to its first station, planned on to the later ones | No idea |
 | Decisions | A circle line the orchestrator comes back round | No decision, retired ones included |
 | Activity | A week's time line, a dotted column over each day, all one height | No token counted; no lede of zeros while no session runs; Tokens per repo waits for the first |

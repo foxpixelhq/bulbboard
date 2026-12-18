@@ -299,6 +299,18 @@ export class GuardrailStore {
   }
 
   /**
+   * Puts guardrails the person approved back to waiting for approval: the page's Undo of Approve on a list. Only a
+   * guardrail that is approved and not retired goes back, and one approved by the person's own words in the chat
+   * (`quote`) stays: that approval is theirs, not a tap this Undo made.
+   */
+  async unapprove(ids: string[]): Promise<string[]> {
+    const back = this.#guardrails.filter((l) => ids.includes(l.id) && l.approved && l.retiredAt === null && !l.quote);
+    for (const l of back) l.approved = false;
+    if (back.length > 0) await this.#save();
+    return back.map((l) => l.id);
+  }
+
+  /**
    * Undo of a guardrail the orchestrator made active: it leaves its repo's workers and is dropped. Null when `id` is no such guardrail now:
    * approved, undone or retired since, or never active on the orchestrator's word.
    */

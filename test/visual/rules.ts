@@ -140,6 +140,11 @@ export function layoutCheck(): Problem[] {
     const cs = getComputedStyle(el);
     return cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
   };
+  // A bar that scrolls sideways on its own (the tabs of Agent notes on a phone) holds controls past the screen's edge by design.
+  const inSideScroller = (el: Element) => {
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) if (['auto', 'scroll'].includes(getComputedStyle(up).overflowX)) return true;
+    return false;
+  };
   for (const el of all) {
     if (!el.matches(CONTROLS) && !isLabel(el)) continue;
     const rect = el.getBoundingClientRect();
@@ -163,7 +168,7 @@ export function layoutCheck(): Problem[] {
       rect.bottom > bottom + TOLERANCE && `${Math.round(rect.bottom - bottom)} px past the bottom`,
     ].filter(Boolean);
     if (out.length) problems.push({ rule: 'outside', element: describe(el), detail: `${out.join(', ')} of ${box && box !== document.body ? describe(box) : 'the screen'}` });
-    else if (!scrollsX && rect.right > doc.clientWidth + TOLERANCE && !el.closest('[style*="overflow"], table')) {
+    else if (!scrollsX && rect.right > doc.clientWidth + TOLERANCE && !el.closest('[style*="overflow"], table') && !inSideScroller(el)) {
       problems.push({ rule: 'outside', element: describe(el), detail: `${Math.round(rect.right - doc.clientWidth)} px off the right of the screen` });
     }
   }

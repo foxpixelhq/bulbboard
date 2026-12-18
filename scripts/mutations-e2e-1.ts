@@ -67,10 +67,9 @@ export const E2E_BATCH_1: Mutation[] = [
   ]),
   // ---- notes.spec.ts: the guardrails of Agent notes by tier, what a person does with one ----
   ...forModule('public/app.js', NOTES, [
-    ['notes-lede-tap', 'the lede of Agent notes counts every guardrail as asking for a tap', 'const tap = s.guardrails.items.filter(proposedGuardrail).length;', 'const tap = s.guardrails.items.length;'],
-    ['group-approve', 'the guardrails that wait are not under Needs your tap', "{ label: 'Needs your tap', caption:", "{ label: 'Waiting', caption:"],
+    ['group-approve', 'the guardrails that wait are not under To approve', "title: 'To approve',", "title: 'Waiting',"],
     ['group-global', 'a proposal is listed among the guardrails every session starts with', 'const active = (own) => (own ? guardrails.own : guardrails.global).filter(activeGuardrail);', 'const active = (own) => (own ? guardrails.own : guardrails.global).filter((l) => l.retiredAt === null);'],
-    ['group-repo', 'a retired guardrail is listed among the guardrails of one repo', 'items: active(true).map(item.guardrail) },', 'items: guardrails.own.map(item.guardrail) },'],
+    ['group-repo', 'a retired guardrail is listed among the guardrails of one repo', 'rows: active(true).map(noteRow.guardrail),', 'rows: guardrails.own.map(noteRow.guardrail),'],
     ['tier-promoted', 'a repo guardrail made global stays in its repo’s group', 'const globalGuardrail = (l) => !l.repo || l.promoted;', 'const globalGuardrail = (l) => !l.repo;'],
     ['tier-retired', 'a retired guardrail counts as in force', 'const activeGuardrail = (l) => (l.approved || Boolean(l.autoActive)) && l.retiredAt === null;', 'const activeGuardrail = (l) => l.approved || Boolean(l.autoActive);'],
     ['meta-every', 'a guardrail for every session says something else', "if (!l.repo) return 'Guardrail for every session';", "if (!l.repo) return 'Guardrail for all sessions';"],
@@ -90,7 +89,12 @@ export const E2E_BATCH_1: Mutation[] = [
     ['tier-promote-label', 'Make global says something else', "button('Make global', () => act('guardrails.promote'", "button('Promote', () => act('guardrails.promote'"],
     ['tier-demote-label', 'the way back to the repo is not named after it', 'button(`Back to ${l.repo} only`', 'button(`Back`'],
     ['tier-promote-action', 'Make global sends the way back', "act('guardrails.promote', { id: l.id }, key)", "act('guardrails.demote', { id: l.id }, key)"],
-    ['approve-action', 'Approve retires the guardrail', "button('Approve', () => act('guardrails.approve', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: false })", "button('Approve', () => act('guardrails.retire', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: false })"],
+    ['approve-action', 'Approve retires the guardrail', "button('Approve', () => act('guardrails.approve', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: ui.notesChosen.size > 0 })", "button('Approve', () => act('guardrails.retire', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: ui.notesChosen.size > 0 })"],
+  ]),
+  // ---- notes.spec.ts: what waits for the person, and what Mark N as read leaves ----
+  ...forModule('public/notes.js', NOTES, [
+    ['notes-lede-tap', 'the lede of Agent notes counts every guardrail as waiting for an approval', 'const g = guardrails.filter((l) => !l.approved && !l.autoActive && l.retiredAt === null);', 'const g = guardrails;'],
+    ['notes-mark-must', 'Mark N as read marks the reviews with an open MUST too', 'list.filter((r) => reviewToRead(r) && !openMust(r));', 'list.filter((r) => reviewToRead(r));'],
   ]),
   // ---- repos.spec.ts: what the workers run, each session's lamp and words, the start form's name -------------
   ...forModule('public/work.js', REPOS, [

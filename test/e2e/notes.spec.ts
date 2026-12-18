@@ -9,7 +9,7 @@ import { demoTest, expect, ownServerTest } from './fixtures.ts';
 import { answeredWith, assertEmptyView, assertNoEmptyView, sentActions } from './global.ts';
 import { checkedUp, stateOf, storeOf, textOf } from './server.ts';
 import type { RealServer } from './fixtures.ts';
-import { HOUR, finishedGuide, machine, quietInbox } from './states.ts';
+import { HOUR, finishedGuide, machine, quietInbox, withGuardrails } from './states.ts';
 import type { Guardrail } from '../../src/guardrails.ts';
 import { demoState } from '../../src/demo.ts';
 
@@ -39,9 +39,10 @@ demoTest.describe('Agent notes', () => {
     );
     await inbox.open();
     await inbox.assertGuardrailGroups([
-      ['Needs your tap', ['Rule a0000004', 'Rule a0000009']],
-      ['Every new session starts with these', ['Rule a0000001', 'Rule a0000003']],
-      ['Only in one repo: its workers start with these', ['Rule a0000002']],
+      ['To approve', ['Rule a0000004', 'Rule a0000009']],
+      ['Every session starts with these', ['Rule a0000001', 'Rule a0000003']],
+      ['Only in one repo', ['Rule a0000002']],
+      ['Retired', ['Rule a0000005']],
     ]);
     await inbox.assertRetiredCount(1); // approved once, then retired: in the folded Retired group, in none of those in force
     // Each line says where the guardrail applies and who wrote it, then when.
@@ -69,15 +70,15 @@ ownServerTest.describe('guardrails on the real server: approve', () => {
     ]),
   });
 
-  ownServerTest('lists the proposed guardrails under Needs your tap and counts none in the Inbox, and approving each is saved by the server, lowers that list and keeps the approved ones listed in their group', async ({ app, server }) => {
+  ownServerTest('lists the proposed guardrails under To approve and counts none in the Inbox, and approving each is saved by the server, lowers that list and keeps the approved ones listed in their group', async ({ app, server }) => {
     const inbox = notesActions(app);
     await checkedUp(server); // its result is a need of the Inbox too: count after it
     await inbox.open();
     await inbox.assertGuardrailsWaiting(2);
     const before = await inboxActions(app).inboxCount(); // what the server's own checkup found: a guardrail adds nothing to it
     await inbox.assertGuardrailGroups([
-      ['Needs your tap', ['Never edit the lockfile by hand', 'Ask before deleting a branch']],
-      ['Every new session starts with these', ['Always run the typecheck first']],
+      ['To approve', ['Never edit the lockfile by hand', 'Ask before deleting a branch']],
+      ['Every session starts with these', ['Always run the typecheck first']],
     ]);
     expect(textOf(server, 'guardrails.md'), 'the file every session imports holds the approved rule only').not.toContain('Never edit the lockfile by hand');
 
@@ -90,8 +91,8 @@ ownServerTest.describe('guardrails on the real server: approve', () => {
     await inbox.assertGuardrailsWaiting(1);
     expect(await inboxActions(app).inboxCount(),'the rail’s count did not move: a guardrail is no call').toBe(before);
     await inbox.assertGuardrailGroups([
-      ['Needs your tap', ['Ask before deleting a branch']],
-      ['Every new session starts with these', ['Always run the typecheck first', 'Never edit the lockfile by hand']],
+      ['To approve', ['Ask before deleting a branch']],
+      ['Every session starts with these', ['Always run the typecheck first', 'Never edit the lockfile by hand']],
     ]);
 
     await inbox.openGuardrail('Ask before deleting a branch');
@@ -99,7 +100,7 @@ ownServerTest.describe('guardrails on the real server: approve', () => {
     expect(Object.values(saved(server)).every((g) => g.approved), 'all approved in the file').toBe(true);
     await inbox.assertGuardrailsWaiting(0);
     expect(await inboxActions(app).inboxCount(),'the rail’s count still did not move').toBe(before);
-    await inbox.assertGuardrailGroups([['Every new session starts with these', ['Always run the typecheck first', 'Never edit the lockfile by hand', 'Ask before deleting a branch']]]);
+    await inbox.assertGuardrailGroups([['Every session starts with these', ['Always run the typecheck first', 'Never edit the lockfile by hand', 'Ask before deleting a branch']]]);
     // After a reload the server's own record is what the page draws.
     await inbox.reopen();
     await inbox.assertGuardrailsWaiting(0);
@@ -125,13 +126,13 @@ ownServerTest.describe('guardrails on the real server: tier', () => {
     await inbox.assertDetailKicker(/^Active in every session/);
     await inbox.assertDetailButtons(['Back to payments-api only', 'Retire']);
     await inbox.assertDetailSays(/Came from payments-api/);
-    await inbox.assertGuardrailGroups([['Every new session starts with these', ['Rule a0000002']]]);
+    await inbox.assertGuardrailGroups([['Every session starts with these', ['Rule a0000002']]]);
 
     expect(await inbox.pressAnswered('Back to payments-api only', 'guardrails.demote'), 'the server took it back').toBe(200);
     expect(saved(server).a0000002, 'in the guardrails file: only in its repo again').toMatchObject({ promoted: false, promotedBy: null });
     expect((await served(server)).a0000002!.promoted).toBe(false);
     await inbox.assertDetailKicker(/^Active in payments-api only/);
-    await inbox.assertGuardrailGroups([['Only in one repo: its workers start with these', ['Rule a0000002']]]);
+    await inbox.assertGuardrailGroups([['Only in one repo', ['Rule a0000002']]]);
   });
 });
 
@@ -144,7 +145,7 @@ ownServerTest.describe('guardrails on the real server: one the orchestrator made
     const inbox = notesActions(app);
     await inbox.open();
     await inbox.assertGuardrailsWaiting(0);
-    await inbox.assertGuardrailGroups([['Only in one repo: its workers start with these', ['Rule a0000002']]]);
+    await inbox.assertGuardrailGroups([['Only in one repo', ['Rule a0000002']]]);
     await inbox.openGuardrail('Rule a0000002');
     await inbox.assertDetailKicker(/^Active in payments-api only/);
     await inbox.assertDetailSays(/Written by the orchestrator, 5 h ago/);
@@ -320,7 +321,8 @@ demoTest.describe('Reviews read', () => {
   demoTest('shows an analysis with its recommendation and dissent, a council with its challenge round and verified report, and marks a review as read', async ({ app }) => {
     const inbox = notesActions(app);
     await inbox.open();
-    await app.page.evaluate(() => document.querySelectorAll('#notes-list details').forEach((d) => ((d as HTMLDetailsElement).open = true)));
+    // The analysis is in Analyses, the reviews in Reviews; a closed group (Read) opens when its row is wanted.
+    await inbox.openTab('Analyses');
     await expect(inbox.reviewItem('webhook-retries.md')).toContainText(/Analysis of webhook-retries\.md/);
     await inbox.reviewItem('webhook-retries.md').click();
     await expect(app.page.locator('#notes-detail pre')).not.toBeEmpty();
@@ -328,6 +330,7 @@ demoTest.describe('Reviews read', () => {
     for (const says of [/Proceed with changes \(1 must, 1 should\)/, /Recommendation: Retry failed webhooks from a queue with backoff/, /Dissent: The Infra and CI engineer would wait/, /Challenge round: 1 challenged, 1 revised\./]) await inbox.assertDetailText(says);
 
     // No count anywhere: a finished review is no call. The one that rejects something is unread, with its button.
+    await inbox.openTab('Reviews');
     await inbox.reviewItem('fix/idempotency-keys').click();
     await expect(app.page.locator('#notes-detail pre')).toContainText('Verdict: CHANGES');
     await inbox.assertDetailText(/Challenge round: 2 challenged, 1 upheld, 1 dropped\./);
@@ -371,6 +374,7 @@ ownServerTest.describe('Reviews marked as read, on the real server', () => {
     const unread = async () => (await stateOf(server)).reviews.items.filter((r: any) => r.seenAt === null).map((r: any) => r.id).sort();
     expect(await unread()).toEqual([REVIEWS.one, REVIEWS.two, REVIEWS.three]);
     await inbox.open();
+    await inbox.openTab('Reviews');
     // Read or not, each is in the archive, none has a count of its own: a review is no call.
     await expect(app.page.locator('#notes-list .queue-item[data-kind="review"]')).toHaveCount(4);
 
@@ -457,16 +461,17 @@ ownServerTest.describe('Findings, on the real server', () => {
     // The only open finding is shown as the Inbox opens, and its whole evidence is read then.
     const read = app.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/actions/findings.read');
     await inbox.open();
+    await inbox.openTab('Findings');
     expect((await read).status(), 'the server read the file').toBe(200);
     await inbox.assertEvidence(LONG);
 
-    await expect(inbox.doneGroup()).toHaveText('Done and dropped (1)');
+    await expect(inbox.doneGroup()).toHaveText('Done and dropped 1');
     const closed = app.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/actions/findings.closed');
     await inbox.doneGroup().click();
     expect((await closed).status(), 'read only when the group opens').toBe(200);
     await inbox.findingItem('Old cache key never expires').click();
     await inbox.assertKicker(/· done/);
-    await expect(inbox.doneGroup().locator('xpath=..')).toHaveJSProperty('open', true); // the group stays open after a redraw
+    await expect(inbox.doneGroup()).toHaveAttribute('aria-expanded', 'true'); // the group stays open after a redraw
   });
 });
 
@@ -497,8 +502,8 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     await notes.reopen();
     await assertNoEmptyView(app.page.locator('#view-notes'));
     await expect(app.page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Agent notes', exact: true })).toBeVisible();
-    // The counts are of everything, the security finding too: a count is all a global view says of it.
-    await notes.assertLede('3 open findings, 3 guardrails in force, 3 reviews. 1 guardrail asks for your tap.');
+    // The lede says what waits for you, in every repo; the tabs count the rest, the security finding too.
+    await notes.assertLede('2 wait for you: 1 guardrail to approve, 1 review with an open MUST.');
     await notes.assertNoDecisionButtons();
     // One line a finding (title and rest side by side), and its panel has the one button that asks the orchestrator to look at it.
     await notes.assertRows('finding', ['Cart badge keeps the old count after the last item is removed', 'Settings form clears every field after one validation error']);
@@ -507,6 +512,7 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     await notes.assertDetailButtons(['Hand to orchestrator']);
     await notes.assertNoDecisionButtons();
     // The one tap that stays: Approve, on a guardrail that is not in force yet.
+    await notes.openTab('Guardrails');
     await notes.openNote('Check the feature flag default');
     await notes.assertDetailButtons(['Approve', 'Drop']); // it is global already: nothing to make global
   });
@@ -531,9 +537,9 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     // Every repo: no security title, a global guardrail and the repos' own ones.
     await notes.assertRepoFilter(['All', 'design-system', 'payments-api', 'storefront', 'No repo'], 'All');
     await notes.assertPageText('Webhook signature is compared with', false);
-    await notes.assertListItem('Run the tests and read the output before saying they pass');
-    await notes.assertListItem('Add money with the Money helpers');
-    await notes.assertListItem('Check the feature flag default');
+    await notes.assertListItem('Guardrails', 'Run the tests and read the output before saying they pass');
+    await notes.assertListItem('Guardrails', 'Add money with the Money helpers');
+    await notes.assertListItem('Guardrails', 'Check the feature flag default');
     await notes.assertReviewCount(3);
 
     // payments-api: its security finding is listed, with no word about a count kept back; its own guardrail, and the global ones.
@@ -541,17 +547,17 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     await notes.assertRepoFilter(['All', 'design-system', 'payments-api', 'storefront', 'No repo'], 'payments-api');
     await notes.assertRows('finding', ['Webhook signature is compared with ===, not in constant time']);
     await expect(app.page.locator('#notes-list .notes-caption', { hasText: 'security finding' })).toHaveCount(0);
-    await notes.assertListItem('Add money with the Money helpers');
-    await notes.assertListItem('Run the tests and read the output before saying they pass');
-    await notes.assertListItem('Check the feature flag default'); // global (it waits for a tap): in every view
+    await notes.assertListItem('Guardrails', 'Add money with the Money helpers');
+    await notes.assertListItem('Guardrails', 'Run the tests and read the output before saying they pass');
+    await notes.assertListItem('Guardrails', 'Check the feature flag default'); // global (it waits for a tap): in every view
     await notes.assertReviewCount(2); // the two reviews of its branch and its subject; the one of a folder is in no repo
 
     // storefront: the security title is gone again; its own finding and guardrail show. The choice outlives a reload.
     await notes.pickRepo('storefront');
     await notes.assertRows('finding', ['Cart badge keeps the old count after the last item is removed']);
     await notes.assertPageText('Webhook signature is compared with', false);
-    await notes.assertListItem('Check the feature flag default');
-    await notes.assertListItem('Add money with the Money helpers', false);
+    await notes.assertListItem('Guardrails', 'Check the feature flag default');
+    await notes.assertListItem('Guardrails', 'Add money with the Money helpers', false);
     await notes.assertReviewCount(0);
     await notes.reopen();
     await notes.assertRepoFilter(['All', 'design-system', 'payments-api', 'storefront', 'No repo'], 'storefront');
@@ -560,7 +566,7 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     // No repo: what is in none (a global guardrail still shows); All brings the first view back.
     await notes.pickRepo('No repo');
     await notes.assertRows('finding', []);
-    await notes.assertListItem('Run the tests and read the output before saying they pass');
+    await notes.assertListItem('Guardrails', 'Run the tests and read the output before saying they pass');
     await notes.assertReviewCount(1);
     await notes.pickRepo('All');
     await notes.assertPageText('Webhook signature is compared with', false);
@@ -574,6 +580,7 @@ demoTest.describe('Agent notes: a quiet, read-only home', () => {
     state.guardrails.items = [{ ...first!, recurred: 0 }, { ...second!, recurred: 2, repo: 'payments-api', by: 'payments-idempotency' }, ...rest];
     app.demo.useState(state);
     await notes.open();
+    await notes.openTab('Guardrails');
     // The line of a row: where it applies, who wrote it, how often it came back.
     await expect(app.page.locator('#notes-list .queue-item', { hasText: second!.rule })).toContainText(/payments-api · payments-idempotency · .+ · back 2×/);
     await notes.openNote(second!.rule);
@@ -610,13 +617,189 @@ ownServerTest.describe('the guardrail form, on the real server', () => {
     const one = Object.values(saved(server)).find((g) => g.rule === 'Run the tests before saying done');
     expect(one, 'in the store: for that repo, approved, by the person').toMatchObject({ repo: 'payments-api', approved: true, by: 'Ada' });
     expect((await served(server))[one!.id], 'in the state').toMatchObject({ repo: 'payments-api', approved: true });
-    await notes.assertGroupItems('Only in one repo: its workers start with these', ['Run the tests before saying done']);
+    await notes.assertGroupItems('Only in one repo', ['Run the tests before saying done']);
 
     const forAll = await notes.addGuardrail('Another rule for everyone', 'Something went wrong everywhere', 'All repos');
     expect(forAll.status).toBe(200);
     expect(forAll.sent, 'All repos sends no repo').not.toHaveProperty('repo');
     expect(Object.values(saved(server)).find((g) => g.rule === 'Another rule for everyone'), 'in the store: for every repo').toMatchObject({ repo: null, approved: true });
     expect(textOf(server, 'guardrails.md'), 'in the file every new session imports').toContain('Another rule for everyone');
-    await notes.assertGroupItems('Every new session starts with these', ['Rule of 0000000a', 'Another rule for everyone']);
+    await notes.assertGroupItems('Every session starts with these', ['Rule of 0000000a', 'Another rule for everyone']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// The view as tabs: it opens on what waits for you, the rest is in tabs with counts, bulk actions have Undo.
+// ---------------------------------------------------------------------------------------------------------
+
+/** The demo's reviews, with `n` more that finished with no MUST open: the one of the demo that has one stays. */
+const withFinishedReviews = (n: number) => {
+  const state = finishedGuide();
+  const items = state.reviews!.items;
+  const council = items.find((r) => (r.result?.must ?? 0) > 0)!;
+  const more = Array.from({ length: n }, (_, i) => ({ ...council, id: `2026-12-0${i + 1}-extra-${i}`, title: `branch extra-${i} of payments-api`, createdAt: Date.now() - (i + 2) * HOUR, seenAt: null, result: { ...council.result!, must: 0, should: 1, verdict: 'accept-with-changes' as const } }));
+  state.reviews!.items = [council, ...more, ...items.filter((r) => r !== council && !('kind' in r && r.kind === 'analysis'))];
+  return { state, ids: more.map((r) => r.id), council };
+};
+
+demoTest.describe('Agent notes: Waiting for you', () => {
+  demoTest('opens on what waits for you, each item a tile with one named action, and keeps the rest in tabs with counts that follow the repo filter', async ({ app }) => {
+    const notes = notesActions(app);
+    app.demo.useState(finishedGuide());
+    await notes.open();
+    await expect(notes.tabButton('Waiting for you')).toHaveAttribute('aria-selected', 'true');
+    await notes.assertLede('2 wait for you: 1 guardrail to approve, 1 review with an open MUST.');
+    // Only the two kinds of item that wait, no finding and no archive row; each tile has the one button it is named for.
+    await expect(app.page.locator('#notes-list .queue-item')).toHaveCount(0);
+    const tiles = app.page.locator('#notes-list .tile');
+    await expect(tiles).toHaveCount(2);
+    await expect(tiles.nth(0).getByRole('button')).toHaveText(['Approve']);
+    await expect(tiles.nth(1).getByRole('button')).toHaveText(['Open review']);
+    await expect(app.page.locator('#notes-detail')).toBeHidden();
+    // The tabs count what the view holds, and only Waiting for you's count calls (the ink of what needs you).
+    for (const [tab, count] of [['Waiting for you', '2'], ['Findings', '3'], ['Guardrails', '3'], ['Reviews', '2'], ['Analyses', '1']] as const) await expect(notes.tabButton(tab).locator('.tab-count')).toHaveText(count);
+    await expect(notes.tabButton('Waiting for you').locator('.tab-count')).toHaveAttribute('data-tone', 'call');
+    await expect(notes.tabButton('Findings').locator('.tab-count')).not.toHaveAttribute('data-tone', 'call');
+    // The filter is in every tab: a repo with no review leaves Reviews at 0, and the lede still counts every repo.
+    await notes.pickRepo('storefront');
+    await expect(notes.tabButton('Reviews').locator('.tab-count')).toHaveText('0');
+    await notes.assertLede('2 wait for you: 1 guardrail to approve, 1 review with an open MUST.');
+    // Open review leads to Reviews with that review chosen, its panel beside the list.
+    await notes.pickRepo('All');
+    await tiles.nth(1).getByRole('button', { name: 'Open review' }).click();
+    await expect(notes.tabButton('Reviews')).toHaveAttribute('aria-selected', 'true');
+    await expect(app.page.locator('#notes-list .queue-item[aria-current="true"]')).toContainText('fix/idempotency-keys');
+    await expect(app.page.locator('#notes-detail h3')).toContainText('fix/idempotency-keys');
+  });
+
+  demoTest('has an empty view with its drawing and one line when nothing waits, and no lede and no count of zeros', async ({ app }) => {
+    const notes = notesActions(app);
+    const state = finishedGuide();
+    state.guardrails.items = state.guardrails.items.map((l) => ({ ...l, approved: true }));
+    state.reviews!.items = state.reviews!.items.map((r) => ({ ...r, seenAt: Date.now() }));
+    app.demo.useState(state);
+    await notes.open();
+    await assertEmptyView(app.page.locator('#notes-list'), 'waiting');
+    await expect(app.page.locator('#notes-lede')).toBeHidden();
+    await expect(notes.tabButton('Waiting for you').locator('.tab-count')).toHaveCount(0);
+    // The other tabs keep their counts.
+    await expect(notes.tabButton('Guardrails').locator('.tab-count')).toHaveText('4'); // the three in force and the one approved
+  });
+
+  demoTest('approves a guardrail on its tile, which says so with Undo in its place, and Undo puts it back to wait', async ({ app }) => {
+    const notes = notesActions(app);
+    app.demo.useState(finishedGuide());
+    await notes.open();
+    const tile = app.page.locator('#notes-list .tile').first();
+    await expect(tile).toContainText('Check the feature flag default');
+    await tile.getByRole('button', { name: 'Approve' }).click();
+    const approved = app.page.locator('#notes-list .tile[data-tone="ok"]');
+    await expect(approved).toContainText('approved');
+    await expect(approved).toContainText('Every new session reads it from now on.');
+    await expect(approved.getByRole('button')).toHaveText(['Undo']);
+    await notes.assertLede('1 waits for you: 1 review with an open MUST.');
+    const [sent] = await sentActions(app);
+    expect(sent!.action).toBe('guardrails.approve');
+    expect(sent!.body.ids, 'the tile approves through the list, which hands back Undo').toHaveLength(1);
+    await approved.getByRole('button', { name: 'Undo' }).click();
+    await expect(app.page.locator('#notes-list .tile[data-tone="warn"]')).toHaveCount(2);
+    await notes.assertLede('2 wait for you: 1 guardrail to approve, 1 review with an open MUST.');
+    expect((await sentActions(app)).at(-1)).toEqual({ action: 'guardrails.approve', body: { ids: sent!.body.ids, approved: false } });
+  });
+});
+
+demoTest.describe('Agent notes: bulk actions', () => {
+  demoTest('approves the chosen guardrails in one action: Select all is empty, mixed or checked, Approve N says how many, the result takes its place with Undo, and the panel keeps one filled button', async ({ app }) => {
+    const notes = notesActions(app);
+    const state = withGuardrails(false);
+    app.demo.useState(state);
+    await notes.open();
+    await notes.openTab('Guardrails');
+    const all = app.page.getByRole('checkbox', { name: 'Select all guardrails to approve' });
+    const approve = app.page.locator('#notes-list').getByRole('button', { name: /^Approve/ });
+    await expect(approve).toHaveText('Approve chosen');
+    await expect(approve).toBeDisabled();
+    // One chosen: mixed, and Approve 1; the panel's own Approve is outlined, so one filled button is in sight.
+    await app.page.getByRole('checkbox', { name: 'Choose: Never edit the lockfile by hand' }).check();
+    await expect(all).toHaveJSProperty('indeterminate', true);
+    await expect(approve).toHaveText('Approve 1');
+    await expect(app.page.locator('#notes-detail').getByRole('button', { name: 'Approve', exact: true })).toHaveClass(/quiet-button/);
+    await expect(app.page.locator('#notes-list .select-count')).toHaveText('1 of 2 chosen');
+    // A click on a mixed box chooses all.
+    await all.click();
+    await expect(all).toBeChecked();
+    await expect(approve).toHaveText('Approve 2');
+    await approve.click();
+    const result = app.page.locator('#notes-list [data-group="guardrails:approve"] .group-summary');
+    await expect(result).toContainText('2 approved: every new session reads them.');
+    // Every place it shows: the rows leave To approve and join the guardrails in force, the lede and the tab follow.
+    await notes.assertGuardrailsWaiting(0);
+    await expect(app.page.locator('#notes-list [data-group="guardrails:global"] .queue-item')).toHaveCount(3);
+    await expect(notes.tabButton('Waiting for you').locator('.tab-count')).toHaveCount(0);
+    await expect(app.page.locator('#notes-lede')).toBeHidden();
+    const [sent] = await sentActions(app);
+    expect(sent!.action).toBe('guardrails.approve');
+    expect([...(sent!.body.ids as string[])].sort()).toEqual(['g-wait-1', 'g-wait-2']);
+    // Undo puts the same two back to waiting.
+    await result.getByRole('button', { name: 'Undo' }).click();
+    await notes.assertGuardrailsWaiting(2);
+    await expect(app.page.locator('#notes-list [data-group="guardrails:global"] .queue-item')).toHaveCount(1);
+    expect((await sentActions(app)).at(-1)!.body).toMatchObject({ approved: false });
+  });
+
+  demoTest('marks the finished reviews without an open MUST as read in one click, leaves the one with a MUST, and Undo marks the same ones unread', async ({ app }) => {
+    const notes = notesActions(app);
+    const { state, ids, council } = withFinishedReviews(3);
+    app.demo.useState(state);
+    await notes.open();
+    await notes.openTab('Reviews');
+    const unread = app.page.locator('#notes-list [data-group="reviews:unread"]');
+    await expect(unread.locator('.group-summary')).toContainText('1 has an open MUST: it stays until you hand it on or mark it read.');
+    await expect(unread.locator('.queue-item')).toHaveCount(4);
+    await unread.getByRole('button', { name: 'Mark 3 as read' }).click();
+    await expect(unread.locator('.group-summary')).toContainText('3 marked as read. 1 with an open MUST stay.');
+    const [sent] = await sentActions(app);
+    expect(sent!.action).toBe('reviews.seen');
+    expect([...(sent!.body.ids as string[])].sort(), 'every finished review but the one with an open MUST').toEqual([...ids].sort());
+    // Every place: the rows left To read (the one with a MUST is the only one there) and are in Read; the tab count is still all of them.
+    await expect(unread.locator('.queue-item')).toHaveCount(1);
+    await expect(unread.locator('.queue-item')).toContainText(council.title);
+    for (let i = 0; i < ids.length; i++) await expect(app.page.locator('#notes-list [data-group="reviews:read"] .queue-item', { hasText: `branch extra-${i} of payments-api` })).toHaveCount(1);
+    await expect(notes.tabButton('Waiting for you').locator('.tab-count')).toHaveText('2');
+    // Undo: the same three, unread again.
+    await unread.getByRole('button', { name: 'Undo' }).click();
+    await expect(unread.locator('.queue-item')).toHaveCount(4);
+    expect((await sentActions(app)).at(-1)).toEqual({ action: 'reviews.seen', body: { ids: sent!.body.ids, seen: false } });
+  });
+
+  demoTest('leaves a result where it stood only until the next action or the tab is left', async ({ app }) => {
+    const notes = notesActions(app);
+    app.demo.useState(withFinishedReviews(2).state);
+    await notes.open();
+    await notes.openTab('Reviews');
+    await app.page.getByRole('button', { name: 'Mark 2 as read' }).click();
+    await expect(app.page.locator('#notes-list .group-summary', { hasText: '2 marked as read.' })).toBeVisible();
+    await notes.openTab('Guardrails');
+    await notes.openTab('Reviews');
+    await expect(app.page.locator('#notes-list .group-summary', { hasText: 'marked as read.' })).toHaveCount(0);
+  });
+});
+
+demoTest.describe('Agent notes: a phone', () => {
+  demoTest('opens a note in place of its list, with the way back above it, and the tab bar never scrolls the page sideways', async ({ app }) => {
+    const notes = notesActions(app);
+    await app.page.setViewportSize({ width: 390, height: 844 });
+    app.demo.useState(finishedGuide());
+    await notes.open();
+    await notes.openTab('Reviews');
+    await expect(app.page.locator('#notes-detail')).toBeHidden();
+    await app.page.locator('#notes-list .queue-item[data-kind="review"]').first().click();
+    await expect(app.page.locator('#notes-list')).toBeHidden();
+    await expect(app.page.locator('#notes-detail')).toBeVisible();
+    await expect(app.page.locator('#notes-detail .notes-back')).toHaveText('‹ Reviews');
+    expect(await app.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll').toBe(true);
+    await app.page.locator('#notes-detail .notes-back').click();
+    await expect(app.page.locator('#notes-list')).toBeVisible();
+    await expect(app.page.locator('#notes-detail')).toBeHidden();
   });
 });

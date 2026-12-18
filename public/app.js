@@ -28,9 +28,9 @@ import { tokenSection } from './rotate.js';
 import { FEATURES_URL, initTour, startTour } from './tour.js';
 import { formCostNote } from './review-cost.js';
 import { agentsLine, folderBranch, folderOf, groupByFolder, runDetail, runLines, workLines, workTotals, workWords } from './work.js';
-import { REPO_ALL, boardDrag, boardTile, fillRepoFilter, inRepo, newestList, repoChoices, shownRepo, showAllButton } from './board.js';
+import { REPO_ALL, REPO_NONE, boardDrag, boardTile, fillRepoFilter, inRepo, newestList, repoChoices, shownRepo, showAllButton } from './board.js';
 import { IDEA_ZONES, moveBody as ideaMoveBody, moveOf as ideaMoveOf, zoneOf as ideaZoneOf } from './idea-moves.js';
-import { filterItems, findingsIn, guardrailProvenance, guardrailsIn, recurrenceNote, reviewRepo } from './notes.js';
+import { GROUP_NEWEST, GROUP_OVER, NOTES_TABS, filterItems, findingsIn, groupRows, guardrailProvenance, guardrailsIn, isAnalysis, markableReviews, openMust, recurrenceNote, reviewRepo, reviewToRead, selectState, tabOfKey, waitingFor, waitingLede } from './notes.js';
 import { TASK_COLUMNS, columnOf, moveBody, moveOf, progressOrder } from './task-moves.js';
 import { emptyView } from './empty.js';
 
@@ -190,6 +190,15 @@ const ui = {
   /** Agent notes: the selected note's key, and the repo whose notes show (the filter's value: 'all', 'none' or a path; public/notes.js). */
   notesSel: null,
   notesRepo: readRepoChoice(NOTES_REPO_KEY),
+  /** Agent notes: the tab shown (public/notes.js NOTES_TABS; it opens on Waiting for you), and on a phone whether a note is open in place of its list. */
+  notesTab: 'waiting',
+  notesOpen: false,
+  /** Agent notes: the guardrails chosen to approve (ids), the groups the person opened or closed (by id), and the groups showing all their rows. */
+  notesChosen: new Set(),
+  notesGroups: {},
+  notesAll: new Set(),
+  /** Agent notes: what the last action did, until the next action in the view or the tab is left: `{ where: 'tile' | <group id>, text, undo, ... }`. */
+  notesResult: null,
   /** Screens of waiting sessions read for the Inbox, by session id. */
   screens: new Map(),
   guardrailDraft: { rule: '', mistake: '', repo: '' },
@@ -972,8 +981,9 @@ function drawInboxSection() {
 
 function drawNotesSection() {
   const s = ui.state;
-  section('notes-lede', [s.findings, s.guardrails, s.reviews], renderNotesLede);
-  section('notes-repos', [repoChoices(notesFilterItems()), shownNotesRepo()], renderNotesRepos);
+  section('notes-lede', [s.findings, s.guardrails, s.reviews, shownNotesRepo()], renderNotesLede);
+  section('notes-tabs', [s.findings, s.guardrails, s.reviews, shownNotesRepo(), ui.notesTab, s.repos.map((r) => [r.path, r.name])], renderNotesTabs);
+  section('notes-repos', [repoChoices(notesFilterItems()), shownNotesRepo(), ui.notesTab, ui.notesOpen, ui.notesResult], renderNotesRepos);
   section(
     SECTION.notes,
     [
@@ -981,6 +991,13 @@ function drawNotesSection() {
       s.guardrails,
       s.reviews,
       ui.notesSel,
+      ui.notesTab,
+      ui.notesOpen,
+      phone(),
+      [...ui.notesChosen],
+      ui.notesGroups,
+      [...ui.notesAll],
+      ui.notesResult,
       shownNotesRepo(),
       s.repos.map((r) => [r.path, r.name, r.hidden]),
       [...ui.reviewReports],
@@ -5204,6 +5221,12 @@ function applyView() {
   ui.view = routeView();
   // A section opened by its address (a link in a dialog, the palette, the back button) shows in the middle panel: bring it back.
   if (ui.view !== before && ui.view !== 'terminal') showMiddle();
+  // Agent notes opens on Waiting for you, unless it was opened on a note; what an action did stays until the view is left.
+  if (before === 'notes' && ui.view !== 'notes') ui.notesResult = null;
+  if (ui.view === 'notes' && before !== 'notes') {
+    if (!ui.notesKeepTab) Object.assign(ui, { notesTab: 'waiting', notesOpen: false, notesSel: null });
+    ui.notesKeepTab = false;
+  }
   const shown = ui.view === 'terminal' ? 'repos' : ui.view;
   for (const el of document.querySelectorAll('.views-area > .view')) el.hidden = el.id !== `view-${shown}`;
   document.body.dataset.view = ui.view;
@@ -6628,8 +6651,6 @@ const proposedGuardrail = (l) => !l.approved && !l.autoActive && l.retiredAt ===
 const globalGuardrail = (l) => !l.repo || l.promoted;
 /** In force: approved by the person, or a repo guardrail the orchestrator made active (src/guardrails.ts isActive). */
 const activeGuardrail = (l) => (l.approved || Boolean(l.autoActive)) && l.retiredAt === null;
-/** A finished review not yet marked as read (the server's toDecide). */
-const reviewToRead = (r) => r.seenAt === null && (r.status === 'done' || r.status === 'failed' || r.status === 'stopped');
 
 /**
  * The Inbox's queue: only the questions that wait for you, every one a row (who waits, since when, and its Answer in the
@@ -6694,75 +6715,80 @@ function notesNow() {
   return { repos, shown, findings: found, guardrails: guarded, reviews };
 }
 
-/** The notes in rows, in groups; a group can start folded. One line each, opening in the panel beside the list. */
-function notesGroups() {
-  const s = ui.state;
-  const { repos, findings, guardrails, reviews, shown } = notesNow();
-  const item = {
-    finding: (f) => ({
-      key: `finding:${f.file}`,
-      kind: 'finding',
-      lamp: f.status === 'new' ? 'warn' : openFinding(f) ? 'idle' : 'off',
-      title: f.title,
-      meta: [FINDING_TYPE[f.type] ?? f.type, f.repo, f.status].filter(Boolean).join(' · '),
-      finding: f,
-    }),
-    guardrail: (l) => ({
-      key: `guardrail:${l.id}`,
-      kind: 'guardrail',
-      lamp: proposedGuardrail(l) ? 'warn' : l.retiredAt ? 'off' : 'idle',
-      title: l.rule,
-      meta: guardrailRowMeta(l),
-      guardrail: l,
-    }),
-    review: (r) => ({
-      key: `review:${r.id}`,
-      kind: 'review',
-      lamp: reviewLamp(r),
-      title: reviewTitle(r),
-      meta: [reviewState(r), reviewSeats(r)].join(' · '),
-      review: r,
-    }),
-  };
-  const open = findings.listed.filter(openFinding);
-  const closed = ui.closedFindings;
-  const closedHere = findingsIn((closed?.items ?? []).filter((f) => !openFinding(f)), [], repos, shown);
-  closedHere.listed = [...closedHere.listed, ...findings.closed];
-  const localReady = shown === REPO_ALL || ui.localFindings?.shown === shown;
-  const repoName = repos.find((r) => r.path === shown)?.name;
-  // The ones of the view, in the order the store keeps them.
-  const shownIds = new Set([...guardrails.global, ...guardrails.own].map((l) => l.id));
-  const here = s.guardrails.items.filter((l) => shownIds.has(l.id));
-  const tap = here.filter(proposedGuardrail);
-  const active = (own) => (own ? guardrails.own : guardrails.global).filter(activeGuardrail);
-  const retired = here.filter((l) => l.retiredAt !== null);
-  const finished = reviews.filter((r) => !(r.status === 'running' || r.status === 'starting' || r.status === 'queued')).sort((a, b) => b.createdAt - a.createdAt);
-  return [
-    {
-      label: 'Findings',
-      // The orchestrator triages them; the person sees them and a count of what a global view keeps back.
-      caption: findings.kept > 0 ? `${plural(findings.kept, 'security finding')} ${findings.kept === 1 ? 'is' : 'are'} kept in ${findings.kept === 1 ? 'its repo' : 'their repos'}: choose a repo to read ${findings.kept === 1 ? 'it' : 'them'}.` : null,
-      items: open.map(item.finding),
-    },
-    {
-      label: 'Done and dropped',
-      folded: true,
-      // Only the number of the whole count is known before they are read; under one repo it waits for the read.
-      count: shown === REPO_ALL ? (s.findings?.closed ?? 0) : closed && localReady ? closedHere.listed.length : null,
-      items: closedHere.listed.map(item.finding),
-      load: loadClosedFindings,
-      note: closed?.error ?? 'Reading…',
-    },
-    { label: 'Needs your tap', caption: 'Every new session reads a global guardrail, so you approve it before it counts.', items: tap.map(item.guardrail) },
-    { label: 'Every new session starts with these', items: active(false).map(item.guardrail) },
-    { label: shown === REPO_ALL ? 'Only in one repo: its workers start with these' : `Only in ${repoName ?? 'this repo'}: its workers start with these`, items: active(true).map(item.guardrail) },
-    { label: 'Retired guardrails', folded: true, items: retired.map(item.guardrail) },
-    { label: '', items: [{ key: 'guardrail:new', kind: 'new-guardrail', lamp: 'off', title: 'Add a guardrail yourself', meta: 'Active at once' }] },
-    { label: 'Reviews running', items: reviews.filter((r) => r.status === 'running' || r.status === 'starting' || r.status === 'queued').map(item.review) },
-    { label: 'Review archive', items: finished.map(item.review) },
-    { label: '', items: [{ key: 'review:new', kind: 'new-review', lamp: 'off', title: 'Start a review', meta: 'A reviewer from outside, or a council' }] },
-  ];
+/** The row of a note of each kind: its lamp, its title and one line of the rest. Opens in the panel beside the list. */
+const noteRow = {
+  finding: (f) => ({
+    key: `finding:${f.file}`,
+    kind: 'finding',
+    // The orchestrator triages every finding, so none waits for the person: all of them are Quiet.
+    lamp: openFinding(f) ? 'quiet' : 'off',
+    title: f.title,
+    meta: [f.repo, f.status === 'new' ? null : f.status, f.createdAt ? ago(Date.parse(f.createdAt)) : null].filter(Boolean).join(' · '),
+    finding: f,
+  }),
+  guardrail: (l) => ({
+    key: `guardrail:${l.id}`,
+    kind: 'guardrail',
+    lamp: proposedGuardrail(l) ? 'warn' : l.retiredAt ? 'off' : 'quiet',
+    title: l.rule,
+    meta: guardrailRowMeta(l),
+    guardrail: l,
+  }),
+  review: (r) => ({
+    key: `review:${r.id}`,
+    kind: 'review',
+    lamp: reviewRowLamp(r),
+    title: reviewTitle(r),
+    meta: [reviewState(r), reviewSeats(r)].join(' · '),
+    review: r,
+  }),
+};
+
+/** What a review's row says with its lamp: Working while it runs, Calling only for an open MUST, else how the verdict reads. */
+function reviewRowLamp(r) {
+  if (r.status === 'running' || r.status === 'starting') return 'busy';
+  if (r.status === 'queued') return 'idle';
+  if (r.seenAt !== null) return 'off';
+  if (r.status === 'failed') return 'bad';
+  if (r.status !== 'done') return 'idle';
+  if (openMust(r)) return 'warn';
+  const v = r.result?.verdict;
+  return v === 'accept' || v === 'proceed' ? 'ok' : 'idle';
 }
+
+/** The reviews and the analyses, under the repo shown. */
+function notesReviews() {
+  const { reviews } = notesNow();
+  return { reviews: reviews.filter((r) => !isAnalysis(r)), analyses: reviews.filter(isAnalysis) };
+}
+
+/** What waits for the person in the repo shown, and in every repo (the lede counts those). */
+function notesWaiting() {
+  const { guardrails, reviews } = notesNow();
+  const all = ui.state;
+  return { here: waitingFor([...guardrails.global, ...guardrails.own], reviews), everywhere: waitingFor(all.guardrails.items, all.reviews?.items ?? []) };
+}
+
+/** The tabs' counts, which follow the repo filter: what waits, the open findings, the guardrails in force, the reviews, the analyses. */
+function notesCounts() {
+  const { findings, guardrails } = notesNow();
+  const { reviews, analyses } = notesReviews();
+  return {
+    waiting: notesWaiting().here.total,
+    findings: findings.listed.filter(openFinding).length + findings.kept,
+    guardrails: [...guardrails.global, ...guardrails.own].filter(activeGuardrail).length,
+    reviews: reviews.length,
+    analyses: analyses.length,
+  };
+}
+
+/** The findings' groups, by type: what each holds, in one sentence. */
+const FINDING_GROUPS = [
+  ['bug', 'Bugs', 'Something works wrong. Newest first.'],
+  ['ux', 'UX', 'It works, but reads or feels wrong.'],
+  ['tech-debt', 'Tech debt', 'Code to tidy before it slows the work down.'],
+  ['test-gap', 'Missing tests', 'Behaviour that no test checks yet.'],
+];
 
 /** One line of a guardrail's row: where it applies, who wrote it and when, and how often it came back. */
 function guardrailRowMeta(l) {
@@ -6770,23 +6796,21 @@ function guardrailRowMeta(l) {
 }
 
 /** A row of a list: its lamp and one line (the title, then the rest), a button that opens it in the panel beside the list. */
-function queueRow(it, prefix, selected, onSelect) {
-  return h(
-    'li',
-    {},
-    h(
-      'button',
-      {
-        type: 'button',
-        class: 'queue-item',
-        'aria-current': it.key === selected ? 'true' : null,
-        dataset: { key: `${prefix}:${it.key}`, kind: it.kind },
-        onclick: () => onSelect(it.key),
-      },
-      lamp(it.lamp, 'small'),
-      h('span', { class: 'queue-text' }, h('strong', {}, it.title), h('small', {}, it.meta)),
-    ),
+function queueRow(it, prefix, selected, onSelect, { check = null } = {}) {
+  const row = h(
+    'button',
+    {
+      type: 'button',
+      class: 'queue-item',
+      'aria-current': it.key === selected ? 'true' : null,
+      dataset: { key: `${prefix}:${it.key}`, kind: it.kind },
+      onclick: () => onSelect(it.key),
+    },
+    lamp(it.lamp, 'small'),
+    // A Calling row says its word after the title, as a tile does: a lamp never stands alone.
+    h('span', { class: 'queue-text' }, h('strong', {}, it.title, prefix === 'notes' && it.lamp === 'warn' ? markWord('warn') : null), h('small', {}, it.meta)),
   );
+  return check ? h('li', { class: 'select-row' }, check, row) : h('li', {}, row);
 }
 
 /** Whether the Inbox has nothing at all: no call, nothing blocking, no notice, no decision waiting for a Confirm. */
@@ -6824,51 +6848,470 @@ function notesEmpty() {
   return (f?.items.length ?? 0) === 0 && (f?.kept ?? []).length === 0 && (f?.closed ?? 0) === 0 && s.guardrails.items.length === 0 && (s.reviews?.items ?? []).length === 0;
 }
 
-/** Agent notes' lede: what the agents keep, in numbers; one thing may ask for a tap. None with no note: three zeros are no lede. */
+/** Agent notes' lede: what waits for you, in every repo, in words. Nothing waits (or no note at all): no lede, a lede of zeros leaves. */
 function renderNotesLede() {
-  const s = ui.state;
-  $('notes-lede').hidden = notesEmpty();
-  // The ones the state carries, and the security ones it only counts.
-  const open = (s.findings?.items ?? []).filter(openFinding).length + (s.findings?.kept ?? []).reduce((sum, k) => sum + k.count, 0);
-  const tap = s.guardrails.items.filter(proposedGuardrail).length;
-  const inForce = s.guardrails.items.filter(activeGuardrail).length;
-  const parts = [plural(open, 'open finding'), plural(inForce, 'guardrail') + ' in force', plural((s.reviews?.items ?? []).length, 'review')];
-  $('notes-lede').textContent = `${parts.join(', ')}.${tap > 0 ? ` ${plural(tap, 'guardrail')} ${tap === 1 ? 'asks' : 'ask'} for your tap.` : ''}`;
+  const text = notesEmpty() ? null : waitingLede(notesWaiting().everywhere);
+  $('notes-lede').hidden = text === null;
+  $('notes-lede').textContent = text ?? '';
 }
 
-/** Agent notes: findings, guardrails and reviews of the agents, one line each, read-only. */
+/** The tabs, each with its count; Waiting for you's count is in the ink of what needs you, and there is none while nothing waits. */
+function renderNotesTabs() {
+  $('notes-tabs-bar').hidden = notesEmpty();
+  const counts = notesCounts();
+  const move = (event, at) => {
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: NOTES_TABS.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const [id] = NOTES_TABS[(to + NOTES_TABS.length) % NOTES_TABS.length];
+    openNotesTab(id);
+    $(`notes-tab-${id}`).focus();
+  };
+  fill(
+    $('notes-tabs'),
+    NOTES_TABS.map(([id, name], at) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          id: `notes-tab-${id}`,
+          class: 'matrix-tab',
+          'aria-selected': String(id === ui.notesTab),
+          'aria-controls': 'notes-panel',
+          tabindex: id === ui.notesTab ? '0' : '-1',
+          dataset: { key: `notes-tab:${id}` },
+          onclick: () => openNotesTab(id),
+          onkeydown: (event) => move(event, at),
+        },
+        name,
+        id === 'waiting' && counts.waiting === 0 ? null : [' ', h('span', { class: 'tab-count', dataset: { tone: id === 'waiting' ? 'call' : null } }, String(counts[id]))],
+      ),
+    ),
+  );
+  syncTabEdges();
+}
+
+/** On a phone the tabs scroll on their own; each edge fades only while there is more beyond it. */
+function syncTabEdges() {
+  const bar = $('notes-tabs-bar');
+  const room = bar.scrollWidth - bar.clientWidth;
+  bar.dataset.edge = room <= 1 ? '' : bar.scrollLeft <= 1 ? 'right' : bar.scrollLeft >= room - 1 ? 'left' : 'both';
+}
+$('notes-tabs-bar').addEventListener('scroll', syncTabEdges, { passive: true });
+
+/** Opens a tab: the result of the last action goes, the chosen rows and the note open on a phone with it. */
+function openNotesTab(id) {
+  if (id === ui.notesTab) return;
+  ui.notesTab = id;
+  ui.notesResult = null;
+  ui.notesOpen = false;
+  ui.notesChosen.clear();
+  ui.notesSel = null;
+  render();
+  // The tab opened is scrolled into view on a phone, where the bar scrolls on its own.
+  requestAnimationFrame(() => $(`notes-tab-${id}`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+}
+
+// ---------- what an action did ----------
+
+/** Undo of the last action: the inverse the server handed back; the result goes whether it worked or not (a failure says so). */
+async function undoNotes(result) {
+  const done = await act(result.undo.action, result.undo.body, 'notes:undo');
+  ui.notesResult = done.ok ? null : { ...result, text: `Undo did not work: ${done.message ?? 'the server did not answer.'}`, undo: null };
+  render();
+}
+
+/** Approve on a tile of Waiting for you: the tile becomes its result, with Undo, where it stood. */
+async function approveTile(l, at) {
+  ui.notesResult = null;
+  const done = await act('guardrails.approve', { ids: [l.id] }, `guardrail:${l.id}`);
+  ui.notesResult = done.ok && done.ids?.length ? { where: 'tile', id: l.id, rule: l.rule, at, undo: done.undo } : null;
+  render();
+}
+
+/** Approve N in Guardrails, To approve: the chosen ones, one action, one Undo. */
+async function approveChosen(ids) {
+  ui.notesResult = null;
+  const done = await act('guardrails.approve', { ids }, 'notes:approve-chosen');
+  ui.notesChosen.clear();
+  const n = done.ids?.length ?? 0;
+  const left = ids.length - n;
+  ui.notesResult = done.ok && n > 0 ? { where: 'approve', text: `${n} approved: every new session reads ${n === 1 ? 'it' : 'them'}.${left > 0 ? ` ${left} not approved.` : ''}`, undo: done.undo } : null;
+  render();
+}
+
+/** Mark N as read in Reviews or Analyses: every finished one without an open MUST, one action, one Undo. */
+async function markReviewsRead(list, where) {
+  ui.notesResult = null;
+  const markable = markableReviews(list);
+  const stay = list.filter(reviewToRead).length - markable.length;
+  const done = await act('reviews.seen', { ids: markable.map((r) => r.id) }, `notes:seen:${where}`);
+  const n = done.ids?.length ?? 0;
+  ui.notesResult = done.ok && n > 0 ? { where, text: `${n} marked as read.${stay > 0 ? ` ${stay} with an open MUST stay.` : ''}`, undo: done.undo } : null;
+  render();
+}
+
+// ---------- the parts of a tab ----------
+
+/** The rows of the tab drawn now (j and k walk them), and every note the tab holds (the panel finds the open one there). */
+let notesKeys = [];
+let notesItems = [];
+
+/** The summary of a group: a small lamp in the group's worst look, one sentence, its one action at the end. */
+function notesSummary(state, text, action = null) {
+  return h('div', { class: 'group-summary notes-summary', dataset: { healthText: '' } }, state ? lamp(state, 'small') : null, h('span', { class: 'summary-text' }, text), action ? h('span', { class: 'summary-action' }, action) : null);
+}
+
+/** What a group's action did, where the action stood: in the action's verb, and Undo. It stays until the next action or the tab is left. */
+function notesResultSummary(result) {
+  return notesSummary('quiet', result.text, result.undo ? button('Undo', () => undoNotes(result), { key: 'notes:undo', pending: ui.pending.has('notes:undo') }) : null);
+}
+
+/**
+ * A group of rows under the design system's collapsible group head: its title and count in the button, one sentence under it
+ * (so a closed group still says what it holds), then the rows; over twelve a group shows its newest eight and Show all.
+ * `bar` stands over the rows of a group whose rows can be chosen; `check(row)` is a row's checkbox.
+ */
+function notesGroup({ id, title, count = null, rows = [], open = false, summary, bar = null, check = null, note = null, onToggle = null }) {
+  const gid = `${ui.notesTab}:${id}`;
+  const body = `notes-group-${gid.replace(/[^a-z0-9]+/gi, '-')}`;
+  const holds = rows.some((r) => r.key === ui.notesSel);
+  const isOpen = groupOpen(ui.notesGroups[gid], open || holds);
+  const expanded = ui.notesAll.has(gid);
+  const shown = groupRows(rows, expanded, (r) => r.key === ui.notesSel);
+  notesItems.push(...rows);
+  if (isOpen) notesKeys.push(...shown.map((r) => r.key));
+  return h(
+    'section',
+    { class: 'tile-group notes-group', 'aria-labelledby': `${body}-head`, dataset: { group: gid } },
+    h(
+      'h4',
+      { class: 'group-head', id: `${body}-head` },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'group-button',
+          'aria-expanded': String(isOpen),
+          'aria-controls': body,
+          dataset: { key: `notes-group:${gid}` },
+          onclick: () => {
+            ui.notesGroups[gid] = !isOpen;
+            onToggle?.(!isOpen);
+            render();
+          },
+        },
+        title,
+        ' ',
+        h('span', { class: 'group-count' }, String(count ?? rows.length)),
+      ),
+    ),
+    summary,
+    h(
+      'div',
+      { class: 'group-body', id: body, hidden: !isOpen },
+      bar,
+      shown.length ? h('ul', { class: `queue${check ? ' queue-select' : ''}`, dataset: { dense: 'true' } }, shown.map((it) => queueRow(it, 'notes', ui.notesSel, selectNote, { check: check?.(it) }))) : null,
+      note ? h('p', { class: 'quiet notes-note' }, note) : null,
+      rows.length > GROUP_OVER
+        ? showAllButton({
+            id: body,
+            expanded,
+            onToggle: () => {
+              if (expanded) ui.notesAll.delete(gid);
+              else ui.notesAll.add(gid);
+              render();
+            },
+            key: `notes-all:${gid}`,
+            more: `Show all ${rows.length}`,
+            less: `Show the newest ${GROUP_NEWEST}`,
+          })
+        : null,
+    ),
+  );
+}
+
+/** The button that opens a form of the panel (Add a guardrail…, Start a review…). */
+const notesAdd = (label, key) => h('div', { class: 'notes-add' }, button(label, () => selectNote(key), { key: `notes:add:${key}` }));
+
+// ---------- Waiting for you ----------
+
+/** A guardrail to approve, as a needs-you tile with its one action. */
+function guardrailTile(l, at) {
+  const key = `guardrail:${l.id}`;
+  const scope = l.repo && !l.promoted ? `For ${l.repo} only` : 'For every session';
+  return tile({
+    tone: 'warn',
+    weight: 'needs',
+    lamp: 'warn',
+    name: l.rule,
+    word: lampWord('warn'),
+    text: `${scope}, proposed by ${l.by ?? 'a session'} ${ago(l.createdAt)}.`,
+    key,
+    foot: [button('Approve', () => approveTile(l, at), { key: `${key}:approve`, pending: ui.pending.has(key), quiet: true }), failLine(key)],
+  });
+}
+
+/** A review with an open MUST, as a needs-you tile: Open review shows it in Reviews, its panel beside the list. */
+function reviewTile(r) {
+  const repo = reviewRepo(r, notesRepos());
+  const must = r.result?.must ?? 0;
+  return tile({
+    tone: 'warn',
+    weight: 'needs',
+    lamp: 'warn',
+    name: reviewTitle(r),
+    word: lampWord('warn'),
+    text: `${must} MUST open${repo ? ` in ${repo.name}` : ''}.`,
+    key: `review:${r.id}`,
+    foot: button('Open review', () => showNotes(`review:${r.id}`), { key: `review:${r.id}:open` }),
+  });
+}
+
+/** What Approve on a tile left in its place: lit as what works, the word "approved", one sentence and Undo. */
+function approvedTile(result) {
+  return tile({
+    tone: 'ok',
+    weight: 'needs',
+    lamp: 'busy',
+    name: result.rule,
+    word: 'approved',
+    wordState: 'busy',
+    text: 'Every new session reads it from now on.',
+    key: `guardrail:${result.id}`,
+    foot: [button('Undo', () => undoNotes(result), { key: 'notes:undo', pending: ui.pending.has('notes:undo') }), failLine('notes:undo')],
+  });
+}
+
+function waitingBody() {
+  const { here, everywhere } = notesWaiting();
+  const done = ui.notesResult?.where === 'tile' ? ui.notesResult : null;
+  if (everywhere.total === 0 && !done) return emptyView('waiting');
+  if (here.total === 0 && !done) {
+    const shown = shownNotesRepo();
+    const name = shown === REPO_NONE ? 'no repo' : (notesRepos().find((r) => r.path === shown)?.name ?? shown);
+    return h('p', { class: 'section-lede notes-none' }, `Nothing waits for you in ${name}; ${everywhere.total} ${everywhere.total === 1 ? 'waits' : 'wait'} in other repos.`);
+  }
+  const guardrails = here.guardrails.filter((l) => l.id !== done?.id);
+  const tiles = guardrails.map((l, at) => guardrailTile(l, at));
+  if (done) tiles.splice(Math.min(done.at, tiles.length), 0, approvedTile(done));
+  const section = (label, lede, items, count, first) =>
+    h(
+      'section',
+      { class: `notes-section${first ? ' first' : ''}`, dataset: { section: label } },
+      h('h3', { class: 'section-label' }, label, ' ', h('span', { class: 'label-count' }, String(count))),
+      h('p', { class: 'section-lede' }, lede),
+      h('div', { class: 'tiles even' }, items),
+    );
+  return h(
+    'div',
+    { class: 'notes-waiting' },
+    tiles.length ? section('Guardrails to approve', 'Every new session reads a guardrail once you approve it.', tiles, guardrails.length, true) : null,
+    here.reviews.length ? section('Reviews with an open MUST', 'Hand each to the orchestrator, or mark it read once it is dealt with.', here.reviews.map(reviewTile), here.reviews.length, tiles.length === 0) : null,
+  );
+}
+
+// ---------- Findings ----------
+
+function findingsBody() {
+  const { findings, shown, repos } = notesNow();
+  const closed = ui.closedFindings;
+  const closedHere = findingsIn((closed?.items ?? []).filter((f) => !openFinding(f)), [], repos, shown);
+  closedHere.listed = [...closedHere.listed, ...findings.closed];
+  const localReady = shown === REPO_ALL || ui.localFindings?.shown === shown;
+  const open = findings.listed.filter(openFinding).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  const types = new Set(FINDING_GROUPS.map(([type]) => type));
+  const groups = FINDING_GROUPS.map(([type, title, line], i) => {
+    const rows = open.filter((f) => f.type === type).map(noteRow.finding);
+    return { type, title, line, rows, first: i === 0 };
+  });
+  const other = open.filter((f) => f.type !== 'security' && !types.has(f.type)).map(noteRow.finding);
+  const security = open.filter((f) => f.type === 'security').map(noteRow.finding);
+  const kept = findings.kept;
+  const keptLine = `${plural(kept, 'security finding')} ${kept === 1 ? 'is' : 'are'} kept in ${kept === 1 ? 'its repo' : 'their repos'}: choose a repo to read ${kept === 1 ? 'it' : 'them'}.`;
+  const closedCount = shown === REPO_ALL ? (ui.state.findings?.closed ?? 0) : closed && localReady ? closedHere.listed.length : null;
+  return [
+    h('p', { class: 'section-lede notes-lede' }, 'The orchestrator turns findings into tasks. Nothing here waits for you.'),
+    groups.filter((g) => g.rows.length > 0).map((g, i) => notesGroup({ id: g.type, title: g.title, rows: g.rows, open: i === 0, summary: notesSummary('quiet', g.line) })),
+    other.length ? notesGroup({ id: 'other', title: 'Other', rows: other, summary: notesSummary('quiet', 'Findings of a kind this page has no group for.') }) : null,
+    kept > 0 || security.length > 0 ? notesGroup({ id: 'security', title: 'Security', count: security.length + kept, rows: security, summary: notesSummary('quiet', kept > 0 ? keptLine : 'Kept in their repos, read in the repo they belong to.') }) : null,
+    notesGroup({
+      id: 'closed',
+      title: 'Done and dropped',
+      count: closedCount ?? 0,
+      rows: closedHere.listed.map(noteRow.finding),
+      open: ui.closedFindingsOpen,
+      summary: notesSummary('quiet', 'Turned into tasks, fixed or dropped by the orchestrator.'),
+      note: closedHere.listed.length ? null : (closed?.error ?? 'Reading…'),
+      onToggle: (opened) => {
+        ui.closedFindingsOpen = opened;
+        if (opened) loadClosedFindings();
+      },
+    }),
+  ];
+}
+
+// ---------- Guardrails ----------
+
+function guardrailsBody() {
+  const { shown, guardrails } = notesNow();
+  const repoName = notesRepos().find((r) => r.path === shown)?.name;
+  const here = ui.state.guardrails.items.filter((l) => new Set([...guardrails.global, ...guardrails.own].map((g) => g.id)).has(l.id));
+  const tap = here.filter(proposedGuardrail);
+  for (const id of [...ui.notesChosen]) if (!tap.some((l) => l.id === id)) ui.notesChosen.delete(id);
+  const chosen = tap.filter((l) => ui.notesChosen.has(l.id));
+  const state = selectState(chosen.length, tap.length);
+  const result = ui.notesResult?.where === 'approve' ? ui.notesResult : null;
+  // Select all's box stands in the rows' checkbox column: empty, mixed with some chosen, checked with all.
+  const all = h('input', {
+    type: 'checkbox',
+    class: 'check',
+    'aria-label': 'Select all guardrails to approve',
+    onchange: () => {
+      if (state === 'all') ui.notesChosen.clear();
+      else for (const l of tap) ui.notesChosen.add(l.id);
+      render();
+    },
+  });
+  all.checked = state === 'all';
+  all.indeterminate = state === 'some';
+  const approve = chosen.length
+    ? button(`Approve ${chosen.length}`, () => approveChosen(chosen.map((l) => l.id)), { key: 'notes:approve-chosen', quiet: false, pending: ui.pending.has('notes:approve-chosen') })
+    : button('Approve chosen', () => {}, { key: 'notes:approve-chosen', quiet: false, disabled: true });
+  const bar = h(
+    'div',
+    { class: 'select-bar' },
+    h('label', { class: 'select-all' }, h('span', { class: 'check-slot' }, all), h('span', {}, 'Select all')),
+    chosen.length ? h('span', { class: 'select-count' }, `${chosen.length} of ${tap.length} chosen`) : null,
+    h('span', { class: 'summary-action' }, approve),
+    failLine('notes:approve-chosen'),
+  );
+  const check = (row) => {
+    const box = h('input', {
+      type: 'checkbox',
+      class: 'check',
+      'aria-label': `Choose: ${row.title}`,
+      dataset: { key: `notes-check:${row.guardrail.id}` },
+      onchange: (event) => {
+        if (event.currentTarget.checked) ui.notesChosen.add(row.guardrail.id);
+        else ui.notesChosen.delete(row.guardrail.id);
+        render();
+      },
+    });
+    box.checked = ui.notesChosen.has(row.guardrail.id);
+    return h('label', { class: 'row-check' }, box);
+  };
+  const active = (own) => (own ? guardrails.own : guardrails.global).filter(activeGuardrail);
+  const retired = here.filter((l) => l.retiredAt !== null);
+  notesItems.push(noteForm('guardrail:new', 'new-guardrail'));
+  return [
+    tap.length || result
+      ? notesGroup({
+          id: 'approve',
+          title: 'To approve',
+          rows: tap.map(noteRow.guardrail),
+          open: true,
+          summary: result ? notesResultSummary(result) : notesSummary('warn', 'Every new session reads a guardrail once you approve it.'),
+          bar: result ? null : bar,
+          check,
+        })
+      : null,
+    notesGroup({ id: 'global', title: 'Every session starts with these', rows: active(false).map(noteRow.guardrail), open: true, summary: notesSummary('quiet', 'Every new session reads these at its start.') }),
+    notesGroup({ id: 'repo', title: shown === REPO_ALL ? 'Only in one repo' : `Only in ${repoName ?? 'this repo'}`, rows: active(true).map(noteRow.guardrail), summary: notesSummary('quiet', "A repo's own workers read these at their start.") }),
+    notesGroup({ id: 'retired', title: 'Retired', rows: retired.map(noteRow.guardrail), summary: notesSummary('quiet', 'No session reads these. Restore brings one back.') }),
+    notesAdd('Add a guardrail…', 'guardrail:new'),
+  ];
+}
+
+/** A form of the panel (a new guardrail, a new review), found by its key like a note. */
+const noteForm = (key, kind) => ({ key, kind });
+
+// ---------- Reviews and Analyses ----------
+
+function reviewsBody(tab) {
+  const all = notesReviews();
+  const list = tab === 'analyses' ? all.analyses : all.reviews;
+  const running = list.filter((r) => r.status === 'running' || r.status === 'starting' || r.status === 'queued');
+  const toRead = list.filter(reviewToRead).sort((a, b) => b.createdAt - a.createdAt);
+  const read = list.filter((r) => r.seenAt !== null && !running.includes(r)).sort((a, b) => b.createdAt - a.createdAt);
+  const markable = markableReviews(toRead);
+  const stay = toRead.length - markable.length;
+  const result = ui.notesResult?.where === tab ? ui.notesResult : null;
+  const one = tab === 'analyses' ? 'analysis' : 'review';
+  const mark = markable.length
+    ? button(`Mark ${markable.length} as read`, () => markReviewsRead(toRead, tab), { key: `notes:seen:${tab}`, pending: ui.pending.has(`notes:seen:${tab}`) })
+    : null;
+  const stayLine = `${stay} ${stay === 1 ? 'has' : 'have'} an open MUST: ${stay === 1 ? 'it stays' : 'they stay'} until you hand ${stay === 1 ? 'it' : 'them'} on or mark ${stay === 1 ? 'it' : 'them'} read.`;
+  notesItems.push(noteForm('review:new', 'new-review'));
+  return [
+    running.length ? notesGroup({ id: 'running', title: 'Running', rows: running.map(noteRow.review), open: true, summary: notesSummary('busy', `Under way. Each lands in To read when it ends.`) }) : null,
+    toRead.length || result
+      ? notesGroup({
+          id: 'unread',
+          title: 'To read',
+          count: toRead.length,
+          rows: toRead.map(noteRow.review),
+          open: true,
+          // The result takes the action's place, in the group's summary; the page's toast would lie over the Calls for you card.
+          summary: result ? notesResultSummary(result) : notesSummary(stay > 0 ? 'warn' : 'quiet', tab === 'analyses' ? 'Analyses advise. None of them waits for an answer.' : stay > 0 ? stayLine : 'Finished and not read yet.', mark),
+        })
+      : null,
+    notesGroup({ id: 'read', title: 'Read', rows: read.map(noteRow.review), summary: notesSummary('quiet', 'Read or marked read. Mark as unread brings one back.') }),
+    notesAdd(`Start ${one === 'analysis' ? 'an analysis' : 'a review'}…`, 'review:new'),
+  ];
+}
+
+// ---------- the view ----------
+
+/** The note chosen, found among the rows of the tab and the forms; null when it is not in this tab. */
+const chosenNote = () => notesItems.find((i) => i.key === ui.notesSel) ?? null;
+
+/** Agent notes: the tab shown, its list, and the chosen note in the panel beside it (a phone shows one or the other). */
 function renderNotes() {
-  // No note yet: the empty view leads, then only the two ways to add one (a caption with nothing under it is left out).
   const bare = notesEmpty();
   const slot = $('notes-empty');
   slot.hidden = !bare;
   fill(slot, bare ? emptyView('notes') : null);
-  const groups = notesGroups().filter((g) => g.items.length > 0 || (!bare && (g.caption || (g.load && g.count !== 0))));
-  const items = groups.flatMap((g) => g.items);
-  if (ui.closedFindingsOpen) loadClosedFindings();
+  if (ui.closedFindingsOpen && ui.notesTab === 'findings') loadClosedFindings();
   loadLocalFindings();
-  // Opens on the first note, never on a form: the forms are a click away.
-  if (!items.some((i) => i.key === ui.notesSel)) ui.notesSel = items.find((i) => !i.kind.startsWith('new-'))?.key ?? null;
-  fill(
-    $('notes-list'),
-    groups.map((g) => {
-      const list = h('ul', { class: 'queue', dataset: { dense: 'true' } }, g.items.map((it) => queueRow(it, 'notes', ui.notesSel, selectNote)));
-      if (g.folded && g.load) {
-        // Read when opened: the server sends only the count with the state.
-        const open = g.items.some((i) => i.key === ui.notesSel) || ui.closedFindingsOpen;
-        const toggle = (event) => {
-          ui.closedFindingsOpen = event.currentTarget.open;
-          if (ui.closedFindingsOpen) g.load();
-        };
-        return h('details', { class: 'queue-group', open, ontoggle: toggle }, h('summary', {}, g.count === null ? g.label : `${g.label} (${g.count})`), g.items.length ? list : h('p', { class: 'quiet' }, g.note));
-      }
-      if (g.folded) return h('details', { class: 'queue-group', open: g.items.some((i) => i.key === ui.notesSel) }, h('summary', {}, `${g.label} (${g.items.length})`), list);
-      return h('section', { class: 'queue-group' }, g.label ? h('h4', {}, g.label) : null, g.caption ? h('p', { class: 'quiet notes-caption' }, g.caption) : null, g.items.length ? list : null);
-    }),
-  );
-  // With no note, the panel beside the list stands only while one of the two forms is open in it.
-  $('notes-detail').hidden = bare && !ui.notesSel;
-  fill($('notes-detail'), notesDetail(items.find((i) => i.key === ui.notesSel)));
+  notesKeys = [];
+  notesItems = [];
+  let body;
+  if (bare) {
+    // No note yet: the empty view leads, then only the two ways to add one.
+    const forms = [
+      { key: 'guardrail:new', kind: 'new-guardrail', lamp: 'off', title: 'Add a guardrail yourself', meta: 'Active at once' },
+      { key: 'review:new', kind: 'new-review', lamp: 'off', title: 'Start a review', meta: 'A reviewer from outside, or a council' },
+    ];
+    notesItems.push(...forms);
+    notesKeys.push(...forms.map((f) => f.key));
+    body = h('section', { class: 'queue-group' }, h('ul', { class: 'queue', dataset: { dense: 'true' } }, forms.map((it) => queueRow(it, 'notes', ui.notesSel, selectNote))));
+  } else if (ui.notesTab === 'waiting') body = waitingBody();
+  else if (ui.notesTab === 'findings') body = findingsBody();
+  else if (ui.notesTab === 'guardrails') body = guardrailsBody();
+  else body = reviewsBody(ui.notesTab);
+  // A note of another tab is not shown here. Opens on the first note, never on a form: the forms are a click away.
+  if (ui.notesTab === 'waiting' && !bare) ui.notesSel = null;
+  else if (!chosenNote() && !(bare && ui.notesSel === null)) ui.notesSel = notesItems.find((i) => !i.kind.startsWith('new-'))?.key ?? null;
+  const rows = notesItems.filter((i) => !i.kind.startsWith('new-'));
+  void rows;
+  const open = phone() && ui.notesOpen && chosenNote() !== null;
+  $('notes-list').hidden = open;
+  $('notes-repos').hidden = open || (ui.notesTab === 'waiting' && notesWaiting().everywhere.total === 0 && !ui.notesResult) || bare;
+  fill($('notes-list'), body);
+  // With no note yet the panel stands only while one of the two forms is open in it.
+  const detailed = (bare || ui.notesTab !== 'waiting') && ui.notesSel !== null && (!phone() || open);
+  $('notes-detail').hidden = !detailed;
+  fill($('notes-detail'), detailed ? [open ? h('button', { type: 'button', class: 'link-button notes-back', onclick: closeNote }, `‹ ${NOTES_TABS.find(([id]) => id === ui.notesTab)?.[1] ?? 'Back'}`) : null, notesDetail(chosenNote())] : null);
+  $('notes-panel').dataset.tab = ui.notesTab;
+}
+
+/** On a phone: back from a note to its list. */
+function closeNote() {
+  ui.notesOpen = false;
+  render();
+  requestAnimationFrame(() => document.querySelector(`#notes-list [data-key="notes:${ui.notesSel}"]`)?.focus());
 }
 
 /** Reads the done and dropped findings, again once their count in the state changed. */
@@ -6924,8 +7367,19 @@ function showProposed() {
 /** Opens Agent notes on the note with this key (`finding:<file>`, `guardrail:<id>`, `review:<id>`), or on the first one. */
 function showNotes(key = null) {
   ui.notesSel = key;
+  ui.notesResult = null;
+  if (key && ui.state) {
+    // The tab the note is in; on a phone it opens in place of its list.
+    ui.notesTab = tabOfKey(key, ui.state.reviews?.items ?? []);
+    ui.notesOpen = phone();
+  }
+  // Coming in with a note in mind: the view keeps that tab and does not fall back to Waiting for you (applyView).
+  ui.notesKeepTab = key !== null && ui.view !== 'notes';
   showView('notes');
-  if (ui.state) renderNotes();
+  if (ui.state) {
+    renderNotesTabs();
+    renderNotes();
+  }
 }
 
 /** Opens a review in the archive of Agent notes (from the notice of a rejected one). */
@@ -6939,8 +7393,10 @@ function selectInbox(key) {
 
 function selectNote(key) {
   ui.notesSel = key;
+  // On a phone the note opens in place of its list, with the way back above it.
+  ui.notesOpen = phone();
   renderNotes();
-  if (phone()) $('notes-detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (phone()) $('view-notes').scrollIntoView({ block: 'start' });
 }
 
 function inboxDetail(it) {
@@ -7102,7 +7558,8 @@ function guardrailDetail(l) {
     h(
       'div',
       { class: 'detail-actions' },
-      proposed ? button('Approve', () => act('guardrails.approve', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: false }) : null,
+      // While rows are chosen in To approve, Approve N is the one filled button in sight: this one is outlined.
+      proposed ? button('Approve', () => act('guardrails.approve', { id: l.id }, key), { key: `${key}:approve`, pending, quiet: ui.notesChosen.size > 0 }) : null,
       byOrchestrator ? button('Undo', () => act('guardrails.undo', { id: l.id }, key), { key: `${key}:undo`, pending, quiet: false }) : null,
       byOrchestrator ? button('Approve', () => act('guardrails.approve', { id: l.id }, key), { key: `${key}:approve`, pending }) : null,
       makeRoom,
@@ -8462,12 +8919,12 @@ document.addEventListener('keydown', (event) => {
   // j and k walk the Inbox queue, and the rows of Agent notes.
   if ((ui.view === 'inbox' || ui.view === 'notes') && (event.key === 'j' || event.key === 'k') && ui.state) {
     const notes = ui.view === 'notes';
-    const items = (notes ? notesGroups() : inboxGroups()).filter((g) => !g.folded).flatMap((g) => g.items);
-    const at = items.findIndex((i) => i.key === (notes ? ui.notesSel : ui.inboxSel));
-    const next = items[Math.min(items.length - 1, Math.max(0, at + (event.key === 'j' ? 1 : -1)))];
+    const keys = notes ? notesKeys : inboxGroups().flatMap((g) => g.items).map((i) => i.key);
+    const at = keys.indexOf(notes ? ui.notesSel : ui.inboxSel);
+    const next = keys[Math.min(keys.length - 1, Math.max(0, at + (event.key === 'j' ? 1 : -1)))];
     if (next) {
-      (notes ? selectNote : selectInbox)(next.key);
-      focusByKey(`${notes ? 'notes' : 'inbox'}:${next.key}`);
+      (notes ? selectNote : selectInbox)(next);
+      focusByKey(`${notes ? 'notes' : 'inbox'}:${next}`);
     }
   }
 });

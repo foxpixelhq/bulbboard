@@ -115,8 +115,8 @@ export const PAGE: Mutation[] = [
     ['detail-window-line', 'the weekly row of the usage list reads the 5-hour window’s pause line', 'const line = limits.pauseAt[name];\n    const reset', 'const line = limits.pauseAt.fiveHour;\n    const reset'],
     ['meter-pause-line', 'the pause line shows when pausing is off', "\n        line > 0 ? h('span', { class: 'meter-line'", "\n        true ? h('span', { class: 'meter-line'"],
   ]),
-  ...forModule('public/app.js', ['test/e2e/notes.spec.ts'], [
-    ['notes-lede-retired', 'a withdrawn proposal counts as asking for a tap in the lede of Agent notes', 'const tap = s.guardrails.items.filter(proposedGuardrail).length;', 'const tap = s.guardrails.items.filter((l) => !l.approved).length;'],
+  ...forModule('public/notes.js', ['test/e2e/notes.spec.ts'], [
+    ['notes-lede-retired', 'a withdrawn proposal counts as waiting for an approval in the lede of Agent notes', 'const g = guardrails.filter((l) => !l.approved && !l.autoActive && l.retiredAt === null);', 'const g = guardrails.filter((l) => !l.approved && !l.autoActive);'],
   ]),
   ...forModule('public/app.js', ['test/e2e/repos.spec.ts'], [
     ['name-length','a default session name may be longer than 40 characters', '.slice(0, 40) || \'session\'', " || 'session'"],

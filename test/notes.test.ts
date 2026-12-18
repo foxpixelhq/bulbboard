@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error: plain JavaScript served to the page, without types.
-import { filterItems, findingsIn, guardrailProvenance, guardrailsIn, recurrenceNote, repoOf, reviewRepo } from '../public/notes.js';
+import { GROUP_NEWEST, GROUP_OVER, filterItems, findingsIn, groupRows, guardrailProvenance, guardrailsIn, markableReviews, openMust, recurrenceNote, repoOf, reviewRepo, selectState, tabOfKey, waitingFor, waitingLede } from '../public/notes.js';
 // @ts-expect-error: plain JavaScript served to the page, without types.
 import { REPO_ALL as SCOPE_ALL, REPO_NONE as SCOPE_NONE } from '../public/board.js';
 
@@ -118,5 +118,55 @@ describe('a guardrail’s provenance and recurrence', () => {
     assert.equal(recurrenceNote(0), 'Has not come back');
     assert.equal(recurrenceNote(1), 'Came back 1 time');
     assert.equal(recurrenceNote(4), 'Came back 4 times');
+  });
+});
+
+// What waits for the person, the tabs and the bulk rows: the rules the view draws from, one table of cases each.
+const review = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: 'review', status: 'done', seenAt: null, result: { must: 0 }, ...extra });
+
+describe('what waits for the person, and what Mark N as read marks', () => {
+  it('counts a guardrail to approve and a finished, unread review with a MUST, and nothing else', () => {
+    const reviews = [
+      review('must', { result: { must: 2 } }),
+      review('clean'),
+      review('read-must', { result: { must: 1 }, seenAt: 5 }),
+      review('running-must', { status: 'running', result: { must: 1 } }),
+      review('analysis-must', { kind: 'analysis', result: { must: 3 } }),
+      review('failed', { status: 'failed', result: null }),
+    ];
+    const guardrails = [guardrail('wait', null, { approved: false }), guardrail('auto', 'alpha', { approved: false, autoActive: true }), guardrail('dropped', null, { approved: false, retiredAt: 1 }), guardrail('in-force', null)];
+    const waiting = waitingFor(guardrails, reviews);
+    assert.deepEqual([waiting.guardrails.map((g: { id: string }) => g.id), waiting.reviews.map((r: { id: string }) => r.id), waiting.total], [['wait'], ['must'], 2]);
+    assert.equal(waitingLede(waiting), '2 wait for you: 1 guardrail to approve, 1 review with an open MUST.');
+    assert.equal(waitingLede(waitingFor([guardrail('a', null, { approved: false }), guardrail('b', null, { approved: false })], [])), '2 wait for you: 2 guardrails to approve.');
+    assert.equal(waitingLede(waitingFor([], [review('m', { result: { must: 1 } })])), '1 waits for you: 1 review with an open MUST.');
+    assert.equal(waitingLede(waitingFor([guardrail('ok', null)], [review('ok')])), null, 'nothing waits: no lede');
+  });
+
+  it('marks every finished, unread review except those with an open MUST, and an analysis never has one', () => {
+    const list = [review('must', { result: { must: 1 } }), review('clean'), review('failed', { status: 'failed', result: null }), review('stopped', { status: 'stopped', result: null }), review('read', { seenAt: 5 }), review('running', { status: 'running' }), review('queued', { status: 'queued' }), review('analysis', { kind: 'analysis', result: { must: 2 } })];
+    assert.deepEqual(markableReviews(list).map((r: { id: string }) => r.id), ['clean', 'failed', 'stopped', 'analysis']);
+    assert.equal(openMust(list[7]), false);
+    assert.equal(openMust(list[0]), true);
+  });
+});
+
+describe('the tabs, the rows of a group and Select all', () => {
+  it('finds the tab of a note by its key, an analysis in its own', () => {
+    const reviews = [{ id: 'r1', kind: 'review' }, { id: 'a1', kind: 'analysis' }, { id: 'l1', kind: 'legal' }];
+    for (const [key, tab] of [['finding:x.json', 'findings'], ['guardrail:abc', 'guardrails'], ['guardrail:new', 'guardrails'], ['review:r1', 'reviews'], ['review:a1', 'analyses'], ['review:l1', 'analyses'], ['review:new', 'reviews']] as const) assert.equal(tabOfKey(key, reviews), tab, key);
+  });
+
+  it('shows a group whole up to twelve rows, then its newest eight and the row that is open', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ key: `r${i}` }));
+    assert.equal(GROUP_OVER, 12);
+    assert.equal(groupRows(rows.slice(0, 12), false).length, 12);
+    assert.deepEqual(groupRows(rows, false).map((r: { key: string }) => r.key), rows.slice(0, GROUP_NEWEST).map((r) => r.key));
+    assert.deepEqual(groupRows(rows, false, (r: { key: string }) => r.key === 'r15').map((r: { key: string }) => r.key), [...rows.slice(0, GROUP_NEWEST).map((r) => r.key), 'r15']);
+    assert.equal(groupRows(rows, true).length, 20, 'Show all');
+  });
+
+  it('is none with nothing chosen, some while some are, all with every row', () => {
+    for (const [chosen, total, state] of [[0, 3, 'none'], [1, 3, 'some'], [2, 3, 'some'], [3, 3, 'all'], [0, 0, 'none']] as const) assert.equal(selectState(chosen, total), state, `${chosen} of ${total}`);
   });
 });

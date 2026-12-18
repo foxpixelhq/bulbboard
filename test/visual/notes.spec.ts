@@ -1,40 +1,115 @@
-// Agent notes as a person sees it: findings, guardrails and reviews of the agents, read-only, one line each, with a
-// security finding only counted in the view of every repo, at 320 and 1440 px in both themes. Held to the layout
-// rules and axe; BULBBOARD_SHOTS=<folder> gets a copy of every state for a person to look at.
+// Agent notes as a person sees it: it opens on what waits for them (guardrails to approve and reviews with an open MUST, as
+// tiles), and the rest is in tabs with counts: findings, the guardrails in force, reviews, analyses. Bulk actions (Approve N,
+// Mark N as read) say what they did in the group's summary, with Undo. At 320 and 1440 px in both themes; held to the layout
+// rules and axe. BULBBOARD_SHOTS=<folder> gets a copy of every state for a person to look at.
 
 import { expect, test } from '@playwright/test';
-import { type StateName, fixture } from './fixtures.ts';
+import { type Fixture, type StateName, fixture } from './fixtures.ts';
 import { WIDTHS, type Width, openPage, settle } from './harness.ts';
 import { checkCounts, checkRules, checkScreenshot } from './check.ts';
 
+/**
+ * The typical state with a busy install's notes: three guardrails to approve, a review with an open MUST and more that finished
+ * with none, so that Mark N as read has something to mark and something to leave.
+ */
+function busy(): Fixture {
+  const data = fixture('typical');
+  const state = data.state;
+  const base = state.guardrails.items[0]!;
+  state.guardrails.items = [
+    ...state.guardrails.items,
+    { ...base, id: 'f1f1f1f1', rule: 'Run database migrations only on a throwaway copy', repo: null, by: 'payments-refunds', approved: false, retiredAt: null, promoted: false, createdAt: base.createdAt - 5_000 },
+    { ...base, id: 'f2f2f2f2', rule: 'Close the browser after each visual run', repo: 'storefront', by: 'storefront-checkout', approved: false, retiredAt: null, promoted: false, createdAt: base.createdAt - 9_000 },
+  ];
+  const reviews = state.reviews!.items;
+  const council = reviews.find((r) => (r.result?.must ?? 0) > 0)!;
+  const more = Array.from({ length: 6 }, (_, i) => ({ ...council, id: `2026-10-1${i}-extra-${i}`, title: `branch extra-${i} of payments-api`, createdAt: council.createdAt - (i + 1) * 3_600_000, seenAt: null, result: { ...council.result!, must: 0, should: 1, verdict: 'accept-with-changes' as const } }));
+  state.reviews!.items = [...reviews, ...more];
+  return data;
+}
+
 for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`notes ${width} ${scheme}: reads only, says where each guardrail came from and fits`, async ({ page }, info) => {
+    test(`notes ${width} ${scheme}: opens on what waits, keeps the rest in tabs, and says what a bulk action did, with Undo`, async ({ page }, info) => {
       await page.setViewportSize(WIDTHS[width]);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      const data = fixture('typical');
+      const data = busy();
       await openPage(page, { fixture: data, view: 'notes' });
       await settle(page);
-      await checkScreenshot(page, info, `notes-typical-${width}-${scheme}`, null);
-      // Nothing to accept, clear or mark: the page only reads, and the one tap is on a guardrail not in force yet.
-      for (const name of ['Accept', 'Accept all', 'Clear all', 'Mark all as read', 'Mark done', 'Done']) {
-        await expect(page.locator('#view-notes').getByRole('button', { name, exact: true })).toHaveCount(0);
-      }
-      // The demo's security finding is counted, and its title is nowhere on the page.
-      await expect(page.locator('#notes-list .notes-caption', { hasText: 'security finding' })).toHaveText('1 security finding is kept in its repo: choose a repo to read it.');
-      await expect(page.locator('body')).not.toContainText('Webhook signature is compared with');
-      // A guardrail's line says where it applies and who wrote it.
-      await expect(page.locator('#notes-list .queue-item[data-kind="guardrail"]', { hasText: 'Run the tests and read the output' }).locator('small')).toContainText(/Global · Ada · /);
+      const tab = (name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+      const shot = (name: string) => checkScreenshot(page, info, `notes-${name}-${width}-${scheme}`, 'page');
+
+      // Waiting for you: the tiles, each with its one named action.
+      await expect(tab('Waiting for you')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#notes-list .tile')).toHaveCount(4);
+      await expect(page.locator('#notes-list .queue-item')).toHaveCount(0);
+      await shot('waiting');
       await checkRules(page, { state: 'typical', view: 'notes', width });
       await checkCounts(page, data.state, 'notes');
+
+      // Guardrails: some chosen, then Approve 2 says what it did.
+      await tab('Guardrails').click();
+      await page.getByRole('checkbox', { name: 'Select all guardrails to approve' }).click();
+      await expect(page.locator('#notes-list .select-count')).toHaveText('3 of 3 chosen');
+      await shot('guardrails-selected');
+      await page.locator('#notes-list').getByRole('button', { name: 'Approve 3', exact: true }).click();
+      await expect(page.locator('#notes-list [data-group="guardrails:approve"] .group-summary')).toContainText('3 approved: every new session reads them.');
+      await shot('guardrails-approved');
+
+      // Reviews: Mark N as read leaves the one with an open MUST.
+      await tab('Reviews').click();
+      await shot('reviews');
+      await page.getByRole('button', { name: /^Mark \d+ as read$/ }).click();
+      await expect(page.locator('#notes-list [data-group="reviews:unread"] .group-summary')).toContainText('marked as read.');
+      await shot('reviews-marked');
+
+      await tab('Findings').click();
+      await shot('findings');
+      await tab('Analyses').click();
+      await shot('analyses');
+      await checkRules(page, { state: 'typical', view: 'notes', width });
     });
   }
 }
 
-// The other states (nothing, one of each, hundreds): held to the same rules, and every note is a row.
+// What a person sees with nothing waiting, with a repo where nothing waits, and, on a phone, a note opened in place of its list.
+for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`notes ${width} ${scheme}: says nothing waits with the drawing and one line, and with a repo chosen says where else`, async ({ page }, info) => {
+      await page.setViewportSize(WIDTHS[width]);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      const data = fixture('typical');
+      data.state.guardrails.items = data.state.guardrails.items.map((l) => ({ ...l, approved: true }));
+      data.state.reviews!.items = data.state.reviews!.items.map((r) => ({ ...r, seenAt: 1 }));
+      await openPage(page, { fixture: data, view: 'notes' });
+      await settle(page);
+      await expect(page.locator('#notes-list .empty-view[data-empty="waiting"]')).toBeVisible();
+      await checkScreenshot(page, info, `notes-waiting-empty-${width}-${scheme}`, 'page');
+      await checkRules(page, { state: 'typical', view: 'notes', width });
+    });
+  }
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`notes phone ${scheme}: a review opens in place of its list, with the way back above it`, async ({ page }, info) => {
+    await page.setViewportSize(WIDTHS.phone);
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    await openPage(page, { fixture: busy(), view: 'notes' });
+    await settle(page);
+    await page.getByRole('tab', { name: /^Reviews/ }).click();
+    await page.locator('#notes-list .queue-item[data-kind="review"]').first().click();
+    await expect(page.locator('#notes-detail .notes-back')).toBeVisible();
+    await expect(page.locator('#notes-list')).toBeHidden();
+    await settle(page);
+    await checkScreenshot(page, info, `notes-review-open-phone-${scheme}`, 'page');
+    await checkRules(page, { state: 'typical', view: 'notes', width: 'phone' });
+  });
+}
+
+// The other states (nothing, one of each, hundreds): held to the same rules.
 for (const name of ['empty', 'one', 'stress'] as const satisfies StateName[]) {
   for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
-    test(`notes, ${name} state, ${width}: fits and lists every note`, async ({ page }) => {
+    test(`notes, ${name} state, ${width}: fits and counts every note in its tab`, async ({ page }) => {
       if (name === 'stress') test.setTimeout(240_000);
       const data = fixture(name);
       await page.setViewportSize(WIDTHS[width]);

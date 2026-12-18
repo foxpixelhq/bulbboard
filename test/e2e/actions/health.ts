@@ -64,6 +64,8 @@ export const healthActions = (app: App) => {
     /** Opens Agent notes, where finished reviews are, and waits for the legal research's row. */
     async openReviews(title: string) {
       await openPage(app, 'notes');
+      // A legal research is an analysis: it is in Analyses.
+      await app.page.getByRole('tab', { name: /^Analyses/ }).click();
       await expect(row(title)).toBeVisible();
     },
 

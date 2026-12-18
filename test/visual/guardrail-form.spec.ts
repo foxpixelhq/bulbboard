@@ -15,7 +15,8 @@ for (const width of Object.keys(WIDTHS) as Width[]) {
       await page.setViewportSize(WIDTHS[width]);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       await openPage(page, { fixture: fixture('typical'), view: 'notes' });
-      await page.locator('[data-key="notes:guardrail:new"]').click();
+      await page.getByRole('tab', { name: /^Guardrails/ }).click();
+      await page.locator('[data-key="notes:add:guardrail:new"]').click();
       const select = page.locator('.guardrail-form select[data-key="guardrail-repo"]');
       await expect(select).toBeVisible();
       await expect(select.locator('option').first()).toHaveText('All repos');

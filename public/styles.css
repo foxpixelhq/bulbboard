@@ -6990,6 +6990,314 @@ details.panel[open] > summary::after {
   }
 }
 
+/* ---------- Agent notes: tabs with counts, Waiting for you, archive groups, bulk actions (docs/design-system.md) ---------- */
+
+.notes-tabs-bar {
+  padding: 0 var(--gutter) 14px;
+}
+
+.notes-tabs .matrix-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* A count after the tab's name; only Waiting for you can call, and only while something waits: its count is in the ink of what needs you. */
+.tab-count {
+  color: var(--ink-faint);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-count[data-tone='call'] {
+  color: var(--bad-ink);
+  font-weight: 700;
+}
+
+.notes-tabs .matrix-tab:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+.notes-tabs .matrix-tab:active {
+  color: var(--ink);
+}
+
+/* On a phone the five tabs do not fit: the bar scrolls on its own, the page never sideways, and each edge fades only while
+   there is more beyond it (data-edge, set on scroll). */
+@media (max-width: 760px) {
+  .notes-tabs-bar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .notes-tabs-bar[data-edge='right'] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  .notes-tabs-bar[data-edge='left'] {
+    mask-image: linear-gradient(to right, transparent, #000 28px);
+  }
+
+  .notes-tabs-bar[data-edge='both'] {
+    mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  }
+
+  .notes-tabs {
+    width: max-content;
+  }
+
+  .notes-tabs .matrix-tab {
+    min-height: 40px;
+    align-items: center;
+  }
+}
+
+/* Waiting for you: needs-you tiles in sections, as the top of Health. It fills the grid, with no panel beside it. */
+.notes-waiting {
+  grid-column: 1 / -1;
+  container-type: inline-size;
+}
+
+.notes-waiting .tiles {
+  padding: 0;
+}
+
+.notes-section {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.notes-section.first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.label-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-none {
+  margin: 0;
+}
+
+.notes[data-tab='waiting'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The archive tabs: groups of rows, the note beside them. */
+.notes-lede {
+  margin: 0 0 10px;
+}
+
+/* A group's summary holds its one action at the end (Mark 88 as read, Approve 2), or the result of it with Undo. */
+.notes-summary {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-height: 32px;
+  margin: 6px 0 2px;
+}
+
+/* The lamp stands on the sentence's first line when it wraps: 6 px of the text's top padding plus half its line, less half the lamp. */
+.notes-summary .lamp {
+  margin-top: 8px;
+}
+
+.notes-summary .summary-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.notes-summary .summary-action {
+  margin-left: auto;
+}
+
+.notes-summary .action-button {
+  padding: 6px 14px;
+}
+
+.queue-text .mark-word {
+  white-space: nowrap;
+}
+
+/* The bar of a group whose rows can be chosen: Select all's box in the rows' checkbox column, the count, the action. */
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 4px;
+}
+
+.select-bar .summary-action {
+  margin-left: auto;
+}
+
+.check-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-height: 32px;
+}
+
+/* A row that can be chosen: a checkbox column before the row's button. */
+.queue-select li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+}
+
+.row-check,
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.select-all {
+  gap: 0;
+  justify-content: flex-start;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+/* The checkbox, drawn the same in both themes: 16 px, radius 3, its edge --ink-faint (a control's boundary needs 3:1); chosen and
+   mixed fill with --gold-mark (selection), the mark in --night. */
+.check {
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 3px;
+  background: var(--night);
+  appearance: none;
+  cursor: pointer;
+}
+
+.check:hover,
+.check:active {
+  border-color: var(--accent-ink);
+}
+
+.check:checked,
+.check:indeterminate {
+  border-color: var(--gold-mark);
+  background: var(--gold-mark);
+}
+
+.check:checked::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  border: solid var(--night);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.check:indeterminate::after {
+  content: '';
+  width: 8px;
+  height: 2px;
+  background: var(--night);
+}
+
+.check:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+.select-count {
+  color: var(--ink-faint);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row that is chosen to act on shows its whole title, at every width: the rule is read where it is approved. */
+.notes .queue-select[data-dense='true'] .queue-text strong {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+  -webkit-line-clamp: unset;
+}
+
+.notes-add {
+  margin-top: 18px;
+}
+
+.notes .board-more {
+  margin: 6px 0 0 12px;
+}
+
+.notes-note {
+  margin: 6px 0 0 12px;
+}
+
+@media (max-width: 760px) {
+  .row-check,
+  .select-all,
+  .notes-summary {
+    min-height: 44px;
+  }
+
+  .queue-select li {
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .check-slot {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  .notes-summary .quiet-button,
+  .notes-summary .action-button,
+  .notes-add .quiet-button,
+  .notes .board-more,
+  .notes-waiting .tile-foot .quiet-button {
+    min-height: 44px;
+  }
+
+  .notes .queue-item {
+    min-height: 44px;
+  }
+
+  /* A row of two lines keeps its lamp and its checkbox on the title's first line, as a tile keeps its lamp on its name. */
+  .notes .queue[data-dense='true'] .queue-item {
+    align-items: start;
+    padding-block: 11px;
+  }
+
+  .notes .queue[data-dense='true'] .queue-item .lamp {
+    margin-top: 5px;
+  }
+
+  /* One column: the title takes two lines before it is cut, so a guardrail's rule reads whole. */
+  .notes .queue[data-dense='true'] .queue-text strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
+
+/* A note opened on a phone in place of its list: the way back above it. */
+.notes-back {
+  justify-self: start;
+  min-height: 44px;
+  margin-bottom: 4px;
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
 /* ---------- the setup guide ---------- */
 
 .guide-head {
@@ -8114,7 +8422,8 @@ html.status-open body > :not(.status-screen) *::after {
 .matrix-tab[aria-pressed='true'] {
   background: var(--night);
   color: var(--ink);
-  box-shadow: inset 0 -2px 0 var(--gold);
+  /* A selection mark: --gold-mark, which paper darkens (gold is 1.2:1 on paper). */
+  box-shadow: inset 0 -2px 0 var(--gold-mark);
 }
 
 .matrix-fresh {
@@ -9659,52 +9968,30 @@ a.doc-link:hover {
 
 /* ---------- Empty view (public/empty.js, docs/design-system.md): a drawing and one line, for nothing yet ---------- */
 
-/* Left aligned, no fill and no border (never an empty frame). The one spacing rule: every canvas is its ink plus 14 px
-   of air above and below (empty.js, AIR), and the ink stands 28 under the last thing above it (a title, a lede, a
-   button) in every view: 14 of air and 14 of space, less what the blocks above already leave (--empty-above), so a
-   header's foot, a body's top or a panel's gap never adds to it. With the 12 gap the line stands 26 under the ink;
-   64 at a view's foot. test/visual/check.ts measures the 28 in every view, width and theme. */
+/* Centred in the middle of the view in every view: the drawing's ink and its line on the block's middle across, and the whole
+   in the middle of the block's free height down (the block grows to the window's height, so on a tall window the drawing is
+   not stuck under the header). No fill and no border (never an empty frame). Every canvas is its ink plus 14 px of air above
+   and below (empty.js, AIR); test/visual/check.ts measures the centre in every view, width and theme. */
 .empty-view {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   max-width: 68ch;
-  margin: calc(14px - var(--empty-above, 0px)) 0 64px;
+  margin: auto;
+  text-align: center;
 }
 
-/* What the blocks above already leave under their last line: the view header's foot (14) over the Inbox's, Agent
-   notes' and Decisions' grids; that and a board's or a section's top (4) under Tasks', the Roadmap's and a section's
-   bar or header; a panel's gap under its title (10); nothing in the Agents panel, whose bar's foot margin (10) folds
-   into this one. */
-.empty-slot,
-.decisions {
-  --empty-above: 14px;
-}
-
-.task-board,
-.section-body {
-  --empty-above: 18px;
-}
-
-.panel {
-  --empty-above: 10px;
-}
-
-.agent-panel {
-  --empty-above: 0px;
+/* The block that holds an empty view is as tall as the window leaves room for, so the view has a middle to stand in. */
+:has(> .empty-view) {
+  display: flex;
+  flex-direction: column;
+  min-height: max(260px, calc(100dvh - 360px));
 }
 
 /* A bar with nothing shown in it (Agent notes' repo filter with no repo to choose) takes no room. */
 .task-bar:not(:has(> :not([hidden]))) {
   display: none;
-}
-
-/* Inside a block that pads its own foot (a panel, a list row, the Inbox's and Agent notes' grids): no foot of its own. */
-.panel .empty-view,
-.empty .empty-view,
-.empty-slot > .empty-view {
-  margin-bottom: 0;
 }
 
 /* The Inbox's and Agent notes' grids: the empty view runs across both columns. */
@@ -9722,13 +10009,12 @@ a.doc-link:hover {
   padding: 0;
 }
 
-/* Every drawing starts with its lamp's ring (or its first station) 19 px into the canvas, so its ink lines up
-   with the text's left edge and the lamp's glow may spill into the gutter. Its height is its own (ink + 28). */
+/* The drawing is centred by its ink, not its canvas (empty.js sets --ink-shift in whole pixels, so the lamps stay sharp). */
 .empty-art {
   position: relative;
   flex: none;
   width: 264px;
-  margin-left: -19px;
+  translate: var(--ink-shift, 0) 0;
 }
 
 .empty-art svg {
@@ -9743,6 +10029,7 @@ a.doc-link:hover {
 /* Body (15 / 400) in --ink-soft: one sentence, what is not there yet and how it comes. */
 .empty-line {
   margin: 0;
+  max-width: 68ch;
   color: var(--ink-soft);
   font-size: 15px;
   line-height: 1.5;
@@ -9751,24 +10038,6 @@ a.doc-link:hover {
 /* The one action an empty view may have, under its line (Repos: Add repo folders…; Team: the site). */
 .empty-line + * {
   margin-top: -4px;
-}
-
-/* A view whose content is a full-width board (Tasks, its columns) centres its empty view on the board: the drawing's
-   ink, not its canvas (empty.js sets --ink-shift, whole pixels), and the line under it. Every other view keeps it
-   left aligned, in line with the text. */
-#task-board > .empty-view {
-  align-items: center;
-  max-width: none;
-  text-align: center;
-}
-
-#task-board > .empty-view .empty-art {
-  margin-left: 0;
-  translate: var(--ink-shift, 0) 0;
-}
-
-#task-board > .empty-view .empty-line {
-  max-width: 68ch;
 }
 
 /* The drawing's parts: one quiet tone for every line and ring, the page's ground inside a ring. */
