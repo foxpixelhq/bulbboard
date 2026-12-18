@@ -672,6 +672,21 @@ demoTest.describe('Agent notes: Waiting for you', () => {
     await expect(app.page.locator('#notes-detail h3')).toContainText('fix/idempotency-keys');
   });
 
+  demoTest('says where else it waits when the repo chosen has nothing waiting, with no drawing, and counts every repo in the lede', async ({ app }) => {
+    const notes = notesActions(app);
+    const state = finishedGuide();
+    state.guardrails.items = state.guardrails.items.map((l) => ({ ...l, approved: true }));
+    app.demo.useState(state);
+    await notes.open();
+    await notes.pickRepo('storefront');
+    await expect(app.page.locator('#notes-list .notes-none')).toHaveText('Nothing waits for you in storefront; 1 waits in other repos.');
+    await expect(app.page.locator('#notes-list .tile')).toHaveCount(0);
+    await assertNoEmptyView(app.page.locator('#notes-list'));
+    await notes.assertLede('1 waits for you: 1 review with an open MUST.');
+    await notes.pickRepo('payments-api');
+    await expect(app.page.locator('#notes-list .tile')).toHaveCount(1);
+  });
+
   demoTest('has an empty view with its drawing and one line when nothing waits, and no lede and no count of zeros', async ({ app }) => {
     const notes = notesActions(app);
     const state = finishedGuide();

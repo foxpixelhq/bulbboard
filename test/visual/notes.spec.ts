@@ -75,7 +75,7 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
 // What a person sees with nothing waiting, with a repo where nothing waits, and, on a phone, a note opened in place of its list.
 for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`notes ${width} ${scheme}: says nothing waits with the drawing and one line, and with a repo chosen says where else`, async ({ page }, info) => {
+    test(`notes ${width} ${scheme}: says nothing waits with the drawing and one line`, async ({ page }, info) => {
       await page.setViewportSize(WIDTHS[width]);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       const data = fixture('typical');
@@ -85,6 +85,21 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await settle(page);
       await expect(page.locator('#notes-list .empty-view[data-empty="waiting"]')).toBeVisible();
       await checkScreenshot(page, info, `notes-waiting-empty-${width}-${scheme}`, 'page');
+      await checkRules(page, { state: 'typical', view: 'notes', width });
+    });
+
+    test(`notes ${width} ${scheme}: with a repo chosen where nothing waits, says where else it waits, with no drawing`, async ({ page }, info) => {
+      await page.setViewportSize(WIDTHS[width]);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      const data = fixture('typical');
+      // Only the review of payments-api has an open MUST: nothing waits in storefront.
+      data.state.guardrails.items = data.state.guardrails.items.map((l) => ({ ...l, approved: true }));
+      await openPage(page, { fixture: data, view: 'notes' });
+      await settle(page);
+      await page.locator('#notes-repos').getByRole('button', { name: 'storefront', exact: true }).click();
+      await expect(page.locator('#notes-list .notes-none')).toHaveText('Nothing waits for you in storefront; 1 waits in other repos.');
+      await expect(page.locator('#notes-list .empty-view')).toHaveCount(0);
+      await checkScreenshot(page, info, `notes-waiting-filtered-${width}-${scheme}`, 'page');
       await checkRules(page, { state: 'typical', view: 'notes', width });
     });
   }

@@ -199,6 +199,8 @@ const ui = {
   notesAll: new Set(),
   /** Agent notes: what the last action did, until the next action in the view or the tab is left: `{ where: 'tile' | <group id>, text, undo, ... }`. */
   notesResult: null,
+  /** Agent notes: set by showNotes for the next entry into the view, which then keeps the tab and the note it was opened on. */
+  notesKeepTab: false,
   /** Screens of waiting sessions read for the Inbox, by session id. */
   screens: new Map(),
   guardrailDraft: { rule: '', mistake: '', repo: '' },
@@ -7294,8 +7296,6 @@ function renderNotes() {
   // A note of another tab is not shown here. Opens on the first note, never on a form: the forms are a click away.
   if (ui.notesTab === 'waiting' && !bare) ui.notesSel = null;
   else if (!chosenNote() && !(bare && ui.notesSel === null)) ui.notesSel = notesItems.find((i) => !i.kind.startsWith('new-'))?.key ?? null;
-  const rows = notesItems.filter((i) => !i.kind.startsWith('new-'));
-  void rows;
   const open = phone() && ui.notesOpen && chosenNote() !== null;
   $('notes-list').hidden = open;
   $('notes-repos').hidden = open || (ui.notesTab === 'waiting' && notesWaiting().everywhere.total === 0 && !ui.notesResult) || bare;
