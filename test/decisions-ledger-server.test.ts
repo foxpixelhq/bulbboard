@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { DashboardState } from '../src/state.ts';
 import { projectFolder } from '../src/transcripts.ts';
-import { type RunningBulbboard, SessionRelays, startBulbboard } from './helpers.ts';
+import { type RunningBulbboard, SessionRelays, sessionsRead, startBulbboard } from './helpers.ts';
 
 describe('a ledger of typed text that cannot be read', () => {
   const TOKEN = 'test-token-0123456789';
@@ -45,10 +45,9 @@ describe('a ledger of typed text that cannot be read', () => {
       BULBBOARD_ROOTS: path.join(home, 'code'),
       BULBBOARD_OPERATOR: 'Ada',
     });
-    for (let tries = 0; tries < 150; tries++) {
-      if (JSON.stringify((await call('GET', '/api/sessions')).body).includes('orchestrator-sid')) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    // Who calls is told by the session list, so the tests begin once it has been read.
+    await sessionsRead(async () => (await call('GET', '/api/state')).body);
+    assert.match(JSON.stringify((await call('GET', '/api/sessions')).body), /orchestrator-sid/, 'the sessions are listed');
   });
 
   after(async () => {

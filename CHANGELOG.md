@@ -21,6 +21,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   the view, not at its left edge.
 - The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
 
+### Fixed
+
+- Repos' Background sessions no longer draws all its tiles and lamps again once a minute: "started 40 min ago" now keeps
+  up in place, so a poll in the next minute leaves the lamps (and a click on a tile) alone.
+
 ## [1.0.9] - 2026-12-05
 
 1.0.9 is the first published release with the [1.0.8] changes below: 1.0.8 was tagged but never published.

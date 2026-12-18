@@ -69,13 +69,24 @@ test('tells each state of a session by its shape alone, without motion and witho
 test('keeps the lamps it drew when the next poll brings nothing new for them, asks the server less often while hidden, and at once when shown again', async ({ app, page }) => {
   // The second poll used to draw the terminal tabs and the Inbox again (their keys were taken before the first draw
   // settled the open terminal and the selected item), replacing lamps 4 s after the page opened, under a click.
+  // The page's clock stands still until the lamps are marked, so its own poll timer cannot bring the second poll
+  // early, however slow the Mac is.
   await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   await openPage(app, 'repos', { poll: 'timer' }); // the page's own poll timer, not the fixture's manual polls
   await waitForTerminalTabs(app);
   expect(await markDrawnLamps(app), 'lamps to watch').toBeGreaterThanOrEqual(20);
   expect(await pollCount(app), 'only the first poll so far').toBe(1);
-  await app.demo.pollNow();
+  // The next poll comes a minute later: the ages of the background sessions keep up in place ("started 3 min ago" was
+  // the minute in Background sessions' key, which drew all its lamps again whenever a poll came in the next minute).
+  const age = app.page.locator('#fleet .tile p').filter({ hasText: /started \d+ min ago/ }).first();
+  const minutes = Number(/started (\d+) min ago/.exec(await age.innerText())![1]);
+  await page.clock.resume();
+  await page.clock.fastForward(60_000); // fires the page's poll timer, and its tick that keeps the ages
+  await expect.poll(() => pollCount(app), 'the page’s own next poll').toBeGreaterThanOrEqual(2);
+  await settle(app);
   expect(await lampsDrawnAgain(app), 'no lamp was drawn again').toBe(0);
+  await expect(age, 'the age of a background session keeps up').toContainText(`started ${minutes + 1} min ago`);
   await settle(app);
 
   // Hidden, nine seconds of the page's own clock bring at most one poll; shown again, one comes at once.
