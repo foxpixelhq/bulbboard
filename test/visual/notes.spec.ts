@@ -3,10 +3,25 @@
 // Mark N as read) say what they did in the group's summary, with Undo. At 320 and 1440 px in both themes; held to the layout
 // rules and axe. BULBBOARD_SHOTS=<folder> gets a copy of every state for a person to look at.
 
-import { expect, test } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 import { type Fixture, type StateName, fixture } from './fixtures.ts';
 import { WIDTHS, type Width, openPage, settle } from './harness.ts';
 import { checkCounts, checkRules, checkScreenshot } from './check.ts';
+
+/**
+ * A screenshot of Agent notes once nothing in it still reads: an open review or analysis draws "Reading…" and reads its report
+ * after (app.js, the Report block), and the page grows when the text comes. Shot before it came, the page grows under the
+ * capture and the shot's height depends on the run. A folded group's "Reading…" (Done and dropped) is not read until it is
+ * opened, and is not on the page's screen.
+ */
+async function notesShot(page: Page, info: TestInfo, name: string): Promise<void> {
+  const view = page.locator('#view-notes');
+  await expect(view.getByText('Reading…', { exact: true }).filter({ visible: true })).toHaveCount(0);
+  for (const report of await view.locator('.screen-preview').filter({ has: page.getByRole('heading', { name: 'Report', exact: true }) }).all()) {
+    if (await report.isVisible()) await expect(report.getByRole('region', { name: 'Report' })).toBeVisible();
+  }
+  await checkScreenshot(page, info, name, 'page');
+}
 
 /**
  * The typical state with a busy install's notes: three guardrails to approve, a review with an open MUST and more that finished
@@ -37,7 +52,7 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await openPage(page, { fixture: data, view: 'notes' });
       await settle(page);
       const tab = (name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
-      const shot = (name: string) => checkScreenshot(page, info, `notes-${name}-${width}-${scheme}`, 'page');
+      const shot = (name: string) => notesShot(page, info, `notes-${name}-${width}-${scheme}`);
 
       // Waiting for you: the tiles, each with its one named action.
       await expect(tab('Waiting for you')).toHaveAttribute('aria-selected', 'true');
@@ -57,9 +72,7 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await shot('guardrails-approved');
 
       // Reviews: Mark N as read leaves the one with an open MUST.
-      // The open review reads its report after it is drawn: shot before the text came, the page grows under the capture.
       await tab('Reviews').click();
-      if (width === 'desktop') await expect(page.getByRole('region', { name: 'Report' })).toBeVisible();
       await shot('reviews');
       await page.getByRole('button', { name: /^Mark \d+ as read$/ }).click();
       await expect(page.locator('#notes-list [data-group="reviews:unread"] .group-summary')).toContainText('marked as read.');
@@ -86,7 +99,7 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await openPage(page, { fixture: data, view: 'notes' });
       await settle(page);
       await expect(page.locator('#notes-list .empty-view[data-empty="waiting"]')).toBeVisible();
-      await checkScreenshot(page, info, `notes-waiting-empty-${width}-${scheme}`, 'page');
+      await notesShot(page, info, `notes-waiting-empty-${width}-${scheme}`);
       await checkRules(page, { state: 'typical', view: 'notes', width });
     });
 
@@ -101,7 +114,7 @@ for (const width of ['phone', 'desktop'] as const satisfies Width[]) {
       await page.locator('#notes-repos').getByRole('button', { name: 'storefront', exact: true }).click();
       await expect(page.locator('#notes-list .notes-none')).toHaveText('Nothing waits for you in storefront; 1 waits in other repos.');
       await expect(page.locator('#notes-list .empty-view')).toHaveCount(0);
-      await checkScreenshot(page, info, `notes-waiting-filtered-${width}-${scheme}`, 'page');
+      await notesShot(page, info, `notes-waiting-filtered-${width}-${scheme}`);
       await checkRules(page, { state: 'typical', view: 'notes', width });
     });
   }
@@ -118,7 +131,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.locator('#notes-detail .notes-back')).toBeVisible();
     await expect(page.locator('#notes-list')).toBeHidden();
     await settle(page);
-    await checkScreenshot(page, info, `notes-review-open-phone-${scheme}`, 'page');
+    await notesShot(page, info, `notes-review-open-phone-${scheme}`);
     await checkRules(page, { state: 'typical', view: 'notes', width: 'phone' });
   });
 }
