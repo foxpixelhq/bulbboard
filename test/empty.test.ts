@@ -22,6 +22,7 @@ const INK: Array<[string, number, number, number]> = [
   ['tasks', 29, 117, 243],
   ['inbox', 17, 115, 241],
   ['notes', 15, 111, 237],
+  ['waiting', 21, 117, 237],
   ['roadmap', 25, 119, 243],
   ['decisions', 17, 115, 243],
   ['activity', 29, 115, 245],

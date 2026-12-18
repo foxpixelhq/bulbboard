@@ -13,6 +13,31 @@ export const notesActions = (app: App) => {
   const detail = page.locator('#notes-detail');
   const detailButton = (name: string | RegExp) => detail.getByRole('button', { name, exact: typeof name === 'string' });
   /** A list line is a button named by its title and the line under it. */
+  /** The tab's name, as its button reads without the count. */
+  type Tab = 'Waiting for you' | 'Findings' | 'Guardrails' | 'Reviews' | 'Analyses';
+  const tabButton = (name: Tab) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+  /** Opens a tab and waits until it is the one shown. */
+  const openTab = async (name: Tab) => {
+    if ((await tabButton(name).getAttribute('aria-selected')) !== 'true') await tabButton(name).click();
+    await expect(tabButton(name)).toHaveAttribute('aria-selected', 'true');
+  };
+  /** A group of the tab shown, by its title (the count after it left out). */
+  const group = (title: string) => page.locator('#notes-list .notes-group').filter({ has: page.locator('.group-button', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }) });
+  /** Opens the closed groups of the tab shown, so a row in one of them can be clicked. */
+  const openGroups = async () => {
+    const closed = page.locator('#notes-list .group-button[aria-expanded="false"]');
+    for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+  };
+  /** Brings a note's row into view: in the tab that holds it (the tabs after the one shown are tried in turn), in an opened group. */
+  const reveal = async (title: string) => {
+    // By its text, not by role: a row in a closed group is hidden, and a hidden button has no role.
+    const row = page.locator('#notes-list .queue-item').filter({ hasText: title });
+    for (const name of ['Findings', 'Guardrails', 'Reviews', 'Analyses'] as const) {
+      if (await row.count()) break;
+      await openTab(name);
+    }
+    if (!(await row.first().isVisible())) await openGroups();
+  };
   const line = (rule: string, says?: string) => page.getByRole('button', { name: says === undefined ? new RegExp(`^${rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) : `${rule} ${says}`, exact: says !== undefined });
   return {
     // -------------------------------------------------------------------------------------------------------
@@ -22,29 +47,42 @@ export const notesActions = (app: App) => {
     /** Opens Agent notes and waits until it is drawn (`query`: the demo's own address parts, such as the theme). */
     async open(query: Record<string, string> = {}) {
       await openPage(app, 'notes', query);
-      await expect(page.locator('#notes-lede')).not.toBeEmpty();
+      await expect(page.locator('#notes-tabs-bar:not([hidden]), #notes-empty .empty-view').first()).toBeVisible();
     },
+
+    /** Opens a tab of the view (it opens on Waiting for you). */
+    openTab,
+    tabButton,
+    /** A group of the tab shown, by its title. */
+    group,
 
     /** The page loads again, from the state the test has set since. */
     async reopen() {
       await reloadPage(app);
-      await expect(page.locator('#notes-lede')).not.toBeEmpty();
+      await expect(page.locator('#notes-tabs-bar:not([hidden]), #notes-empty .empty-view').first()).toBeVisible();
     },
 
     /** Opens the form that starts a review, from its row at the end of the reviews. */
     async openReviewForm() {
-      await line('Start a review').click();
+      // With no note yet there are no tabs: the form's row stands in the list.
+      if ((await tabButton('Reviews').count()) > 0) {
+        await openTab('Reviews');
+        await page.getByRole('button', { name: 'Start a review…' }).click();
+      } else await line('Start a review').click();
       await expect(detail.getByLabel('Model')).toBeVisible();
     },
 
     /** Opens the note whose list line starts with `title` in the panel (a finding, a guardrail's rule, a review). */
     async openNote(title: string) {
+      await reveal(title);
       await line(title).click();
       await expect(detail.getByRole('heading', { level: 3 })).toContainText(title);
     },
 
     /** Opens the guardrail with this rule in the detail, and waits for its rule to be the heading. */
     async openGuardrail(rule: string) {
+      await openTab('Guardrails');
+      await reveal(rule);
       await line(rule).click();
       await expect(detail.getByRole('heading', { level: 3 })).toHaveText(rule);
     },
@@ -64,13 +102,14 @@ export const notesActions = (app: App) => {
 
     /** The groups of guardrails, by heading, each with the rules of its guardrails (the add-one row and the groups of findings and reviews left out). */
     async assertGuardrailGroups(expected: Array<[string, string[]]>) {
+      await openTab('Guardrails');
       await expect
         .poll(
           () =>
-            page.locator('#notes-list .queue-group').evaluateAll((groups) =>
+            page.locator('#notes-list .notes-group').evaluateAll((groups) =>
               groups
                 .filter((g) => g.querySelector('.queue-item[data-kind="guardrail"]'))
-                .map((g) => [g.querySelector('h4')?.textContent ?? '', [...g.querySelectorAll('.queue-item[data-kind="guardrail"] strong')].map((i) => i.textContent ?? '')] as [string, string[]])
+                .map((g) => [g.querySelector('.group-button')?.firstChild?.textContent?.trim() ?? '', [...g.querySelectorAll('.queue-item[data-kind="guardrail"] strong')].map((i) => i.firstChild?.textContent ?? '')] as [string, string[]])
                 .filter(([label]) => label !== ''),
             ),
           'the groups of guardrails',
@@ -78,9 +117,11 @@ export const notesActions = (app: App) => {
         .toEqual(expected);
     },
 
-    /** `n` guardrails ask for the person's tap: they are the ones under Needs your tap. */
-    assertGuardrailsWaiting: (n: number) =>
-      expect(page.locator('#notes-list .queue-group').filter({ has: page.getByRole('heading', { name: 'Needs your tap', exact: true }) }).locator('.queue-item[data-kind="guardrail"]')).toHaveCount(n),
+    /** `n` guardrails ask for the person's tap: they are the rows of Guardrails, To approve, and the tiles of Waiting for you. */
+    async assertGuardrailsWaiting(n: number) {
+      await openTab('Guardrails');
+      await expect(page.locator('#notes-list [data-group="guardrails:approve"] .queue-item[data-kind="guardrail"]')).toHaveCount(n);
+    },
 
     /** The line of the guardrail with this rule (where it applies, who wrote it, when) matches `says`. */
     assertGuardrailRow: (rule: string, says: RegExp) => expect(page.locator('#notes-list .queue-item[data-kind="guardrail"]', { hasText: rule }).locator('small')).toHaveText(says),
@@ -95,10 +136,19 @@ export const notesActions = (app: App) => {
     assertDetailButtons: (names: string[]) => expect(detail.getByRole('button')).toHaveText(names),
 
     /** How many guardrails the list holds (a person's retire is the only thing that takes one out of the active groups). */
-    assertGuardrailCount: (n: number) => expect(page.locator('#notes-list .queue-item[data-kind="guardrail"]')).toHaveCount(n),
+    async assertGuardrailCount(n: number) {
+      await openTab('Guardrails');
+      // A group of more than twelve shows its newest eight and Show all N: open them, to count every one.
+      const more = page.locator('#notes-list .board-more[aria-expanded="false"]');
+      for (let left = await more.count(); left > 0; left--) await more.first().click();
+      await expect(page.locator('#notes-list .queue-item[data-kind="guardrail"]')).toHaveCount(n);
+    },
 
     /** How many guardrails sit in the folded Retired group. */
-    assertRetiredCount: (n: number) => expect(page.locator('#notes-list details .queue-item[data-kind="guardrail"]')).toHaveCount(n),
+    async assertRetiredCount(n: number) {
+      await openTab('Guardrails');
+      await expect(page.locator('#notes-list [data-group="guardrails:retired"] .queue-item[data-kind="guardrail"]')).toHaveCount(n);
+    },
     /** The Reviews form: a field by its label. */
     field: (label: string) => formField(label),
     chooseField: (label: string, value: string) => formField(label).selectOption(value),
@@ -110,7 +160,8 @@ export const notesActions = (app: App) => {
       await formField(label).blur();
     },
     pressForm: (name: string) => detailButton(name).click(),
-    reviewItem: (text: string) => page.locator('#notes-list .queue-item', { hasText: text }),
+    /** A review's or an analysis's row; the tab it is in is the caller's (`openTab`). */
+    reviewItem: (text: string) => page.locator('#notes-list .queue-item[data-kind="review"]', { hasText: text }),
     assertFormSays: (says: RegExp, yes = true) => (yes ? expect(detail.locator('form')).toContainText(says) : expect(detail.locator('form')).not.toContainText(says)),
     assertDetailText: (says: RegExp) => expect(detail).toContainText(says),
 
@@ -147,19 +198,26 @@ export const notesActions = (app: App) => {
     /** The Findings tab: a finding's whole evidence, and the folded group of done and dropped ones. */
     findingItem: (text: string) => page.locator('#notes-list .queue-item', { hasText: text }),
     assertEvidence: (text: string) => expect(detail.locator('pre.evidence')).toHaveText(text),
-    doneGroup: () => page.locator('#notes-list summary', { hasText: /^Done and dropped/ }),
+    doneGroup: () => page.locator('#notes-list .group-button', { hasText: /^Done and dropped/ }),
     assertKicker: (says: RegExp) => expect(detail.locator('.detail-kicker')).toHaveText(says),
     /** The rules or titles of the items of the group headed `heading`. */
-    assertGroupItems: (heading: string, titles: string[]) => expect(page.locator('#notes-list .queue-group').filter({ has: page.getByRole('heading', { name: heading, exact: true }) }).locator('.queue-item strong')).toHaveText(titles),
+    async assertGroupItems(heading: string, titles: string[]) {
+      await openTab('Guardrails');
+      await expect.poll(() => group(heading).locator('.queue-item strong').evaluateAll((els) => els.map((e) => e.firstChild?.textContent ?? ''))).toEqual(titles);
+    },
     /** The list holds an item whose line says `text` (or none, with `yes` false). */
-    assertListItem: (text: string, yes = true) => expect(page.locator('#notes-list .queue-item', { hasText: text })).toHaveCount(yes ? 1 : 0),
+    async assertListItem(tab: Tab, text: string, yes = true) {
+      await openTab(tab);
+      await expect(page.locator('#notes-list .queue-item', { hasText: text })).toHaveCount(yes ? 1 : 0);
+    },
     // -------------------------------------------------------------------------------------------------------
     // The form to add a guardrail yourself (was guardrails-form-page)
     // -------------------------------------------------------------------------------------------------------
 
     /** Opens the form to add a guardrail from its row in the Guardrails tab. */
     async openGuardrailForm() {
-      await line('Add a guardrail yourself').click();
+      await openTab('Guardrails');
+      await page.getByRole('button', { name: 'Add a guardrail…' }).click();
       await expect(detail.getByLabel('The rule')).toBeVisible();
     },
     /** The labels of the form's Repo choice, in order (its name is its label's words, then its options' words). */
@@ -182,11 +240,13 @@ export const notesActions = (app: App) => {
     assertLede: (text: string | RegExp) => expect(page.locator('#notes-lede')).toHaveText(text),
 
     /** The headings of the list's groups, in order (a folded group has a summary, not a heading). */
-    assertHeadings: (names: string[]) => expect(page.locator('#notes-list h4')).toHaveText(names),
+    assertHeadings: (names: string[]) => expect(page.locator('#notes-list .group-head .group-button').evaluateAll((els) => els.map((e) => e.firstChild?.textContent?.trim() ?? ''))).resolves.toEqual(names),
 
     /** The line under the Findings heading says `text`: what a global view keeps back, as a count. */
-    assertCaption: (text: string | RegExp) =>
-      expect(page.locator('#notes-list .queue-group').filter({ has: page.getByRole('heading', { name: 'Findings', exact: true }) }).locator('.notes-caption')).toHaveText(text),
+    async assertCaption(text: string | RegExp) {
+      await openTab('Findings');
+      await expect(group('Security').locator('.group-summary')).toHaveText(text);
+    },
 
     /** No note of the list has any of these buttons anywhere on the page's notes: it only reads. */
     async assertNoDecisionButtons() {
@@ -196,10 +256,25 @@ export const notesActions = (app: App) => {
     },
 
     /** The rows of the list that hold a note (a title and its line), by kind: their titles, in order. */
-    assertRows: (kind: 'finding' | 'guardrail' | 'review', titles: string[]) => expect(list.locator(`.queue-item[data-kind="${kind}"] strong`)).toHaveText(titles),
+    async assertRows(kind: 'finding' | 'guardrail' | 'review', titles: string[]) {
+      await openTab({ finding: 'Findings', guardrail: 'Guardrails', review: 'Reviews' }[kind] as Tab);
+      // A row that calls says its word after the title ("needs you"): the title is the text before it.
+      await expect.poll(() => list.locator(`.queue-item[data-kind="${kind}"] strong`).evaluateAll((els) => els.map((e) => e.firstChild?.textContent ?? ''))).toEqual(titles);
+    },
 
     /** The list holds `n` reviews (running or in the archive). */
-    assertReviewCount: (n: number) => expect(list.locator('.queue-item[data-kind="review"]')).toHaveCount(n),
+    /** The reviews and the analyses together: each has its own tab. */
+    async assertReviewCount(n: number) {
+      const counted = async () => {
+        let total = 0;
+        for (const tab of ['Reviews', 'Analyses'] as const) {
+          await openTab(tab);
+          total += await list.locator('.queue-item[data-kind="review"]').count();
+        }
+        return total;
+      };
+      await expect.poll(counted).toBe(n);
+    },
 
     /** Presses the chip of the repo filter named `name` (All, a repo, No repo). */
     pickRepo: (name: string) => page.locator('#notes-repos').getByRole('button', { name, exact: true }).click(),

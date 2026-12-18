@@ -120,6 +120,16 @@ test.describe('the checks catch what they are for', () => {
     expect(await rules(page, 'outside')).toEqual([]);
   });
 
+  test('outside: a tab past the edge of a bar that scrolls sideways on its own is fine, one past a box that does not is not', async ({ page }) => {
+    const tabs = (overflow: string) => `<div style="width: 200px; overflow-x: ${overflow}"><div style="display: flex; width: max-content"><button type="button" style="width: 150px">One</button><button type="button" style="width: 150px">Two</button><button type="button" style="width: 2000px">Far</button></div></div>`;
+    const undo = await inject(page, tabs('auto'));
+    expect(await rules(page, 'outside'), 'a bar that scrolls').toEqual([]);
+    await undo();
+    const again = await inject(page, tabs('visible'));
+    expect((await rules(page, 'outside')).length, 'a bar that does not').toBeGreaterThan(0);
+    await again();
+  });
+
   test('bar-controls: six links in a fixed bar of five columns, as the phone tab bar was', async ({ page }) => {
     const labels = ['Repos', 'Inbox', 'Terminal', 'Activity', 'Health', 'Tasks'];
     const bar = (columns: number, width: number) =>

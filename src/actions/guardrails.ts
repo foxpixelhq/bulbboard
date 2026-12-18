@@ -5,6 +5,7 @@ import path from 'node:path';
 import { MAX_AUTO_PER_DAY, closestNames } from '../guardrails.ts';
 import { refuse, respond } from './respond.ts';
 import { personWords } from './decisions.ts';
+import type { Undo } from './bulk.ts';
 
 export function guardrailActions(ctx: ActionContext): Record<string, Action> {
   const { settings, guardrails, repos } = ctx;
@@ -100,6 +101,30 @@ export function guardrailActions(ctx: ActionContext): Record<string, Action> {
     'guardrails.approve': {
       pageOnly: 'approve guardrails',
       run: async (body) => {
+        // A list (the page's Approve 2, with Undo): each is approved as one is, a global one the cap refuses is left
+        // waiting and not counted. `approved: false` is the Undo, which puts the same list back to waiting.
+        if (Array.isArray(body.ids)) {
+          const wanted = body.ids.map(String);
+          if (body.approved === false) {
+            const back = await guardrails.unapprove(wanted);
+            return respond({ ok: true, message: `${back.length} ${back.length === 1 ? 'guardrail' : 'guardrails'} back to waiting for approval.`, data: { ids: back, undo: null } });
+          }
+          const done: string[] = [];
+          const waiting = new Set(guardrails.proposed().map((l) => l.id));
+          let refused: string | null = null;
+          for (const id of wanted.filter((i) => waiting.has(i))) {
+            const approved = await guardrails.approve(id);
+            if ('error' in approved) refused = approved.error;
+            else done.push(id);
+          }
+          const undo: Undo | null = done.length > 0 ? { action: 'guardrails.approve', body: { ids: done, approved: false } } : null;
+          const left = wanted.length - done.length;
+          return respond({
+            ok: true,
+            message: `${done.length} ${done.length === 1 ? 'guardrail' : 'guardrails'} approved. New sessions start with ${done.length === 1 ? 'it' : 'them'}.${left > 0 ? ` ${left} not approved${refused ? `: ${refused}` : ''}` : ''}`,
+            data: { ids: done, undo },
+          });
+        }
         const approved = await guardrails.approve(String(body.id ?? ''));
         if ('error' in approved) return refuse('invalid', approved.error);
         return respond({ ok: true, message: 'Approved. New sessions start with it.' });

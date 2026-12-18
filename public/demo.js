@@ -97,6 +97,14 @@ function act(state, name, body) {
   const guardrail = state.guardrails.items.find((l) => l.id === body.id);
   switch (name) {
     case 'guardrails.approve':
+      // A list (Approve 2 in Guardrails, and a tile's Approve) hands back its inverse, as the server does; `approved: false` is Undo.
+      if (Array.isArray(body.ids)) {
+        const unapprove = body.approved === false;
+        const chosen = state.guardrails.items.filter((l) => body.ids.includes(l.id) && (unapprove ? l.approved && l.retiredAt === null : !l.approved && !l.autoActive && l.retiredAt === null));
+        for (const l of chosen) l.approved = !unapprove;
+        const ids = chosen.map((l) => l.id);
+        return { ok: true, message: `${ids.length} ${ids.length === 1 ? 'guardrail' : 'guardrails'} ${unapprove ? 'back to waiting for approval' : 'approved'}.`, ids, undo: !unapprove && ids.length ? { action: 'guardrails.approve', body: { ids, approved: false } } : null };
+      }
       if (guardrail) guardrail.approved = true;
       return { ok: true, message: 'Approved. New sessions start with it.' };
     case 'guardrails.promote':

@@ -291,6 +291,30 @@ describe('guardrail tiers in the running server', () => {
     const state = (await call('GET', '/api/state', undefined, PAGE)).body.guardrails as { items: Array<{ id: string; repo: string | null }> };
     assert.equal(state.items.find((l) => l.id === added.body.id)!.repo, 'app');
   });
+
+  it('approves a list of guardrails from the page only, hands back its Undo, and Undo puts the same list back to waiting', async () => {
+    const ids: string[] = [];
+    for (const rule of ['Name each migration after its table', 'Close the browser after a visual run', 'Keep a fixture to one screen']) {
+      ids.push(String((await act('guardrails.add', { mistake: `Bulk ${rule}`, rule, repo: 'app' }, WORKER)).body.id));
+    }
+    const state = async () => Object.fromEntries((await items()).items.filter((l) => ids.includes(l.id)).map((l) => [l.id, l.approved]));
+    // A session is refused, and not one is approved (the list is not a way round the person's tap).
+    const refused = await act('guardrails.approve', { ids }, WORKER);
+    assert.deepEqual([refused.status, refused.body.code], [403, 'page-only']);
+    assert.deepEqual(Object.values(await state()), [false, false, false]);
+    // The page approves two of them (a third id that is no proposal is left out): the answer counts them and carries the inverse.
+    const done = await act('guardrails.approve', { ids: [ids[0], ids[2], 'a1b2c3d4'] }, PAGE);
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.match(String(done.body.message), /^2 guardrails approved\./);
+    const data = done.body as unknown as { ids: string[]; undo: { action: string; body: { ids: string[]; approved: boolean } } };
+    assert.deepEqual(data.ids, [ids[0], ids[2]]);
+    assert.deepEqual(data.undo, { action: 'guardrails.approve', body: { ids: [ids[0], ids[2]], approved: false } });
+    assert.deepEqual(await state(), { [ids[0]!]: true, [ids[1]!]: false, [ids[2]!]: true });
+    // Undo: the same two wait again, and a session may not use it either.
+    assert.equal((await act(data.undo.action, data.undo.body, WORKER)).status, 403);
+    assert.equal((await act(data.undo.action, data.undo.body, PAGE)).status, 200);
+    assert.deepEqual(Object.values(await state()), [false, false, false]);
+  });
 });
 
 describe('the orchestrator’s repo guardrail before the first repo scan', () => {

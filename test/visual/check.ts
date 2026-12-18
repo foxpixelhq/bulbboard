@@ -193,13 +193,23 @@ export async function checkCounts(page: Page, state: DashboardState, view: View,
   }
 
   if (view === 'notes') {
-    // Every repo is shown: a security finding is only counted there (public/notes.js), the other open findings are rows,
-    // every guardrail is a row (the retired ones in their fold) and every review one.
-    const findings = (state.findings?.items ?? []).filter((f) => ['new', 'proposed', 'accepted'].includes(f.status) && f.type !== 'security');
-    const notes = page.locator('#notes-list');
-    soft('findings in Agent notes', await notes.locator('.queue-item[data-kind="finding"]').count(), findings.length);
-    soft('guardrails in Agent notes', await notes.locator('.queue-item[data-kind="guardrail"]').count(), state.guardrails.items.length);
-    soft('reviews in Agent notes', await notes.locator('.queue-item[data-kind="review"]').count(), state.reviews?.items.length ?? 0);
+    // Agent notes opens on Waiting for you; every other note is behind a tab, whose count says how many it holds (a security
+    // finding is only counted, never listed, in the view of every repo). The tiles of the first tab are what waits.
+    const reviews = state.reviews?.items ?? [];
+    const analysis = (r: { kind?: string }) => r.kind === 'analysis' || r.kind === 'legal';
+    const proposed = state.guardrails.items.filter((l) => !l.approved && !(l as { autoActive?: boolean }).autoActive && l.retiredAt === null);
+    const mustOpen = reviews.filter((r) => !analysis(r) && r.seenAt === null && r.status === 'done' && (r.result?.must ?? 0) > 0);
+    const open = (state.findings?.items ?? []).filter((f) => ['new', 'proposed', 'accepted'].includes(f.status)).length + (state.findings?.kept ?? []).reduce((sum, k) => sum + k.count, 0);
+    const inForce = state.guardrails.items.filter((l) => (l.approved || (l as { autoActive?: boolean }).autoActive === true) && l.retiredAt === null).length;
+    const expected: Array<[string, number]> = [['Waiting for you', proposed.length + mustOpen.length], ['Findings', open], ['Guardrails', inForce], ['Reviews', reviews.filter((r) => !analysis(r)).length], ['Analyses', reviews.filter(analysis).length]];
+    if (await page.getByRole('tab', { name: /^Waiting for you/ }).count()) {
+      for (const [name, count] of expected) {
+        // Waiting for you shows no count while nothing waits (a count of zeros leaves with the empty view).
+        const shown = page.getByRole('tab', { name: new RegExp(`^${name}`) }).locator('.tab-count');
+        soft(`${name}: its tab's count in Agent notes`, (await shown.count()) ? Number(await shown.first().textContent()) : 0, count);
+      }
+      soft('tiles of what waits in Agent notes', await page.locator('#notes-list .tile').count(), proposed.length + mustOpen.length);
+    }
   }
 
   if (view === 'activity') {
@@ -285,33 +295,42 @@ async function checkEmptyView(page: Page, state: DashboardState, view: View, age
   expect.soft(await art.locator('svg').count(), `${view}: the drawing`).toBe(1);
   expect.soft(await art.locator('.lamp[data-state="busy"]').count(), `${view}: the one lit lamp`).toBe(1);
   expect.soft((await empty.locator('.empty-line').textContent())?.trim() ?? '', `${view}: the line under the drawing`).not.toBe('');
-  // The lamp's ring, the drawing's ink, starts where the line does: the canvas stands 19 px into the gutter. Tasks, a
-  // full-width board, centres both instead (test/e2e/tasks.spec.ts measures it).
-  const [artBox, lineBox] = await Promise.all([art.boundingBox(), empty.locator('.empty-line').boundingBox()]);
-  if (artBox && lineBox && expected.name !== 'tasks') expect.soft(Math.round(lineBox.x - artBox.x), `${view}: the drawing's ink lines up with its line`).toBe(19);
-  expect.soft(await inkUnderAbove(empty), `${view}: the ink stands 28 under the last thing above it (styles.css, Empty view)`).toBe(28);
+  // Centred in the middle of the view (styles.css, Empty view): the ink and the line on the block's middle across, and the whole
+  // in the middle of the block's free height down.
+  const off = await emptyOffMiddle(empty);
+  expect.soft(off.across, `${view}: the drawing's ink and its line are centred across (off by ${off.across} px)`).toBeLessThanOrEqual(1.5);
+  expect.soft(off.down, `${view}: the drawing and its line stand in the middle of the free height (off by ${off.down} px)`).toBeLessThanOrEqual(2);
+  // The block grows only as far as the window leaves under what stands above it: the page never scrolls for an empty view. A phone,
+  // whose header takes most of the screen, keeps a fixed block (styles.css, Empty view).
+  const past = await empty.evaluate((ev) => (innerWidth <= 760 ? 0 : Math.round(ev.parentElement!.getBoundingClientRect().bottom + scrollY - innerHeight)));
+  expect.soft(past, `${view}: the empty view's block ends inside the window (past it by ${past} px)`).toBeLessThanOrEqual(0);
 }
 
 /**
- * How far the drawing's ink (its canvas less the 14 px of air, empty.js AIR) stands under the last thing seen above it in its
- * view: the lowest box, above the canvas, of an element with text of its own, a control or a border (a group of tabs is seen by
- * its outline). Boxes, not glyphs, so the number is the stylesheet's own.
+ * How far an empty view stands off the middle of its block, in px: across, the worst of the drawing's ink (every ring, line and
+ * lamp as drawn) and the line's text against the block's content middle; down, the view's box (its drawing and its line) against the
+ * middle of the block's free height, which is what the boxes before it leave.
  */
-function inkUnderAbove(empty: Locator): Promise<number> {
+function emptyOffMiddle(empty: Locator): Promise<{ across: number; down: number }> {
   return empty.evaluate((ev) => {
-    const art = ev.querySelector('.empty-art')!.getBoundingClientRect();
-    const view = ev.closest('.view') ?? document.body;
-    let above = -Infinity;
-    for (const el of view.querySelectorAll('*')) {
-      if (ev.contains(el) || el.contains(ev)) continue;
-      const own =
-        /^(BUTTON|INPUT|SELECT|TEXTAREA|IMG|svg)$/.test(el.tagName) ||
-        parseFloat(getComputedStyle(el).borderBottomWidth) > 0 ||
-        [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '');
-      const box = el.getBoundingClientRect();
-      if (own && box.width > 0 && box.height > 0 && box.bottom <= art.top + 0.5) above = Math.max(above, box.bottom);
+    const parent = ev.parentElement!;
+    const box = parent.getBoundingClientRect();
+    const pad = getComputedStyle(parent);
+    const middle = (box.left + parseFloat(pad.paddingLeft) + box.right - parseFloat(pad.paddingRight)) / 2;
+    const midOf = (rects: DOMRect[]) => (Math.min(...rects.map((r) => r.left)) + Math.max(...rects.map((r) => r.right))) / 2;
+    const ink = [...ev.querySelectorAll('.empty-art svg :is(path, circle, rect), .empty-art .lamp')].map((e) => e.getBoundingClientRect());
+    const text = document.createRange();
+    text.selectNodeContents(ev.querySelector('.empty-line')!);
+    const across = Math.max(Math.abs(midOf(ink) - middle), Math.abs(midOf([...text.getClientRects()]) - middle));
+    let top = box.top + parseFloat(pad.paddingTop);
+    for (const sibling of parent.children) {
+      if (sibling === ev) break;
+      const r = sibling.getBoundingClientRect();
+      if (r.height > 0) top = Math.max(top, r.bottom);
     }
-    return Math.round(art.top + 14 - above);
+    const bottom = box.bottom - parseFloat(pad.paddingBottom);
+    const mine = ev.getBoundingClientRect();
+    return { across: Math.round(across * 10) / 10, down: Math.round(Math.abs((mine.top + mine.bottom) / 2 - (top + bottom) / 2) * 10) / 10 };
   });
 }
 

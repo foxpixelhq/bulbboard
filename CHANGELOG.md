@@ -7,6 +7,20 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Added
+
+- Agent notes opens on **Waiting for you**: the guardrails to approve and the reviews with an open MUST, each a tile with one
+  named action (Approve, Open review). Findings, the guardrails in force, reviews and analyses are in tabs with counts, and the
+  repo filter works in every tab.
+- Approve several guardrails at once (Select all, **Approve N**) and mark every finished review without an open MUST as read
+  (**Mark N as read**), each with Undo. Only the page can do either; a session is refused.
+
+### Changed
+
+- Every empty view (Tasks, Roadmap, Inbox, Agent notes and the rest) now has its drawing and its line centred in the middle of
+  the view, not at its left edge.
+- The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
+
 ## [1.0.9] - 2026-12-05
 
 1.0.9 is the first published release with the [1.0.8] changes below: 1.0.8 was tagged but never published.

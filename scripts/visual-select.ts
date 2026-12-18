@@ -115,6 +115,7 @@ export const CSS_AREAS: Array<[title: RegExp, area: Area]> = [
   [/^waiting on others/, ['states.spec.ts']],
   [/^tokens per day/, ['activity-fit.spec.ts', 'states.spec.ts']],
   [/^guardrails$/, ['guardrail-form.spec.ts', 'notes.spec.ts']],
+  [/^Agent notes:/, ['guardrail-form.spec.ts', 'notes.spec.ts', 'rules.spec.ts']],
   [/^checkup$/, ['states.spec.ts']],
   [/^theme button/, GLOBAL_AREA],
   [/^the shell:/, ['dock.spec.ts', 'states.spec.ts']],

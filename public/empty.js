@@ -86,6 +86,19 @@ export const EMPTY = {
       lit(30, 26),
     ],
   },
+  // Agent notes, Waiting for you with nothing in it while other tabs have notes: the notes' page written to its end,
+  // every line solid, every station passed, and Bulbboard's lamp lit at the end of it. No Calling lamp: nothing waits.
+  waiting: {
+    line: 'Nothing waits for you. Guardrails to approve and reviews with a MUST land here.',
+    marks: [
+      solid([[24, 26], [236, 26], [236, 66], [48, 66], [48, 106], [222, 106]]),
+      stop(24, 26),
+      stop(120, 26),
+      stop(180, 66),
+      stop(110, 106),
+      lit(222, 106),
+    ],
+  },
   // The line under construction: built as far as the first station, planned (dotted) on to the stations of later.
   roadmap: {
     line: 'No ideas yet. New idea keeps one for later, apart from the plan.',

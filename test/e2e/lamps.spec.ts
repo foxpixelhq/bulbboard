@@ -43,7 +43,9 @@ test.describe('the three looks on every surface', () => {
     // the marks are the ones of the other findings.
     await showViewWithLamps(app, 'notes');
     await assertThreeLooks(app, '#view-notes');
-    await assertMark(app, '#view-notes', /Cart badge keeps the old count/, 'idle', /proposed/i, 'a proposal for later');
+    // Findings are Quiet (the orchestrator triages them: none waits for you), in their tab.
+    await app.page.getByRole('tab', { name: /^Findings/ }).click();
+    await assertMark(app, '#view-notes', /Cart badge keeps the old count/, 'quiet', /proposed/i, 'a proposal for later');
 
     await showViewWithLamps(app, 'tasks');
     await assertThreeLooks(app, '#view-tasks');

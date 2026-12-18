@@ -193,6 +193,14 @@ async function answer(route: Route, backend: Backend, polled: { state: number; o
       polled.modules.approved.add(listed.id);
       return json(route, 200, { ok: true, message: `Approved ${listed.name}. It runs now and each time the page loads, until its code changes.` });
     }
+    case 'guardrails.approve':
+    case 'reviews.seen': {
+      // As the server answers a list: how many it changed, and the inverse the page's Undo sends. The state stays as it was.
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : [];
+      const approve = action === 'guardrails.approve';
+      const undone = String(approve ? body.approved : body.seen) === 'false';
+      return json(route, 200, { ok: true, message: `${ids.length} ${undone ? 'back' : 'done'}.`, ids, undo: !undone && ids.length ? { action, body: approve ? { ids, approved: false } : { ids, seen: false } } : null });
+    }
     case 'queue.editBegin': {
       // As src/startQueue.ts hands a waiting start's text out for its edit.
       const entry = fixture.state.fleet.queue.find((e) => e.key === body.key);

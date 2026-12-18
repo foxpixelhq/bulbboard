@@ -231,10 +231,12 @@
             <h2 id="notes-title">Agent notes</h2>
             <p class="view-lede" id="notes-lede"></p>
           </header>
+          <!-- The tabs: Waiting for you first, then what the agents keep (public/notes.js NOTES_TABS). -->
+          <div class="notes-tabs-bar" id="notes-tabs-bar"><div class="matrix-tabs notes-tabs" id="notes-tabs" role="tablist" aria-label="Agent notes"></div></div>
           <div class="task-bar">
             <div class="segments task-repos" id="notes-repos" role="group" aria-label="Show the notes of"></div>
           </div>
-          <div class="notes">
+          <div class="notes" id="notes-panel" role="tabpanel">
             <!-- With no note yet: the empty view across the grid (public/empty.js), the two ways to add one under it. -->
             <div class="empty-slot" id="notes-empty" hidden></div>
             <div class="inbox-list" id="notes-list"></div>
