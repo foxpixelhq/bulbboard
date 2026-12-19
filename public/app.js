@@ -1080,7 +1080,7 @@ function sectionPlace(s) {
   if (placed.has(s.id)) return placed.get(s.id).body;
   const own = $(`view-${s.id}`);
   if (own) return own;
-  const body = h('div', { class: 'section-body' });
+  const body = h('div', { class: 'section-body empty-holder' });
   const el = h(
     'section',
     { class: 'view', id: `view-${s.id}`, 'aria-labelledby': `${s.id}-title`, dataset: { section: s.id, module: s.module }, hidden: true },
@@ -5672,7 +5672,7 @@ function renderRepos() {
   $('repo-filters').hidden = noRepos();
   if (state.repos.length === 0) {
     const add = h('button', { type: 'button', class: 'quiet-button', dataset: { key: 'repos-empty:folders' }, onclick: () => openSettingsAt('repos') }, 'Add repo folders…');
-    fill(list, h('li', { class: 'empty' }, noRepos() ? emptyView('repos', { action: add }) : 'Scanning for repos…'));
+    fill(list, h('li', { class: 'empty empty-holder' }, noRepos() ? emptyView('repos', { action: add }) : 'Scanning for repos…'));
     return;
   }
 

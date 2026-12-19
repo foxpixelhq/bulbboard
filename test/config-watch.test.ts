@@ -376,10 +376,10 @@ describe("the comparison of Claude Code's configuration", () => {
     for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(many, `c${i}.md`), '');
     const tooMany = `${many}/ holds more than ${MAX_FILES} files, too many to compare`;
     // It is counted, not read: a file in it nobody may read is never looked into (ten thousand reads at every check
-    // took a busy Mac past two minutes).
-    chmodSync(path.join(many, 'c0.md'), 0);
+    // took a busy Mac past two minutes). Root reads a file of mode 000, so there the check below proves nothing.
+    if (process.getuid?.() !== 0) chmodSync(path.join(many, 'c0.md'), 0);
     assert.ok((await watch.check('w1', [wt])).includes(tooMany));
-    assert.deepEqual(problems, [], 'no file of it was read');
+    if (process.getuid?.() !== 0) assert.deepEqual(problems, [], 'no file of it was read');
     chmodSync(path.join(many, 'c0.md'), 0o644);
     await watch.acknowledge();
     assert.ok((await watch.check('w1', [wt])).includes(tooMany), 'still shows once acknowledged');
