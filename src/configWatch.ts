@@ -209,22 +209,23 @@ export const TOO_MANY = 'too-many';
  * account's skill sync from any other change (src/configCopy.ts); none when the hash is '-' or TOO_MANY.
  */
 async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills = false): Promise<{ hash: string; entries?: Entries } | null> {
-  /** The parts in the order the walk met them; a file's is filled once it is read (null until then, or when it went). */
+  /** The parts in the order the walk met them; a file's place is kept (null) until it is read, and stays null if a passing error left it out. */
   const parts: Array<string | null> = [];
   const entries: Entries = {};
-  /** One part of the hash, kept by its path too. */
-  const part = (r: string, what: string) => {
-    parts.push(`${r} ${what}`);
+  /** One part of the hash, kept by its path too: at the end, or in the place `slot` the walk kept for a file. */
+  const part = (r: string, what: string, slot?: number) => {
+    if (slot === undefined) parts.push(`${r} ${what}`);
+    else parts[slot] = `${r} ${what}`;
     (entries[r] ??= []).push(what);
   };
   const walked = new Set<string>();
   let files = 0;
   let transient = false;
   /** An entry that could not be read: recorded in the hash, or the key left out when the error is a passing one. */
-  const mark = (full: string, r: string, err: unknown) => {
+  const mark = (full: string, r: string, err: unknown, slot?: number) => {
     const code = codeOf(err);
     if (TRANSIENT.has(code)) transient = true;
-    else part(r, `unreadable ${code}`);
+    else part(r, `unreadable ${code}`, slot);
     (TRANSIENT.has(code) ? notes.left : notes.marked).push(`${full} (${code})`);
   };
   const walk = async (at: string, rel: string): Promise<boolean | 'unreadable'> => {
@@ -282,22 +283,11 @@ async function folderHash(dir: string, notes: Notes = newNotes(), claudeSkills =
   const toRead: Array<{ full: string; r: string; slot: number }> = [];
   const readFiles = async () => {
     const reads = await mapLimit(toRead, 8, ({ full, r }) => (claudeSkills && /^synced\/[^/]+\/manifest\.json$/.test(r) ? manifestHash(full) : readHash(full)));
+    // A file gone since the folder was listed reads as '-' (readHash), as one gone between a look and a read always did.
     toRead.forEach(({ full, r, slot }, i) => {
       const read = reads[i]!;
-      if ('hash' in read) {
-        parts[slot] = `${r} ${read.hash}`;
-        (entries[r] ??= []).push(read.hash);
-        return;
-      }
-      // Gone since the folder was listed: nothing to say, as a file gone before it was looked at.
-      if (nothingThere(read.err)) return;
-      const code = codeOf(read.err);
-      if (TRANSIENT.has(code)) transient = true;
-      else {
-        parts[slot] = `${r} unreadable ${code}`;
-        (entries[r] ??= []).push(`unreadable ${code}`);
-      }
-      (TRANSIENT.has(code) ? notes.left : notes.marked).push(`${full} (${code})`);
+      if ('hash' in read) part(r, read.hash, slot);
+      else mark(full, r, read.err, slot);
     });
   };
   let failure: unknown = null;
@@ -360,11 +350,13 @@ async function gitConfigHash(file: string, limits: GitLimits, notes: Notes, know
   if (whole === '-' || whole === null) return whole === null ? null : { hash: whole };
   const before = known.get(file);
   if (before?.whole === whole) return before.reading;
-  const reading = await gitConfigReading(file, whole, limits, notes);
-  // Only what git answered: a reading of the whole file stands for an error of git's own, which may not last (git not found).
-  if (reading && !reading.hash.startsWith('whole-')) {
+  const { reading, answered } = await gitConfigReading(file, whole, limits, notes);
+  // Kept only what git answered (an error of git's own, such as git not found, may not last), and only when the file
+  // still has the bytes it was hashed with: git read it in a process of its own, and a write between the two reads
+  // would pair this hash with the keys of other bytes for as long as the file kept them.
+  if (answered && (await fileHash(file, newNotes())) === whole) {
     known.delete(file);
-    known.set(file, { whole, reading });
+    known.set(file, { whole, reading: reading! });
     // The repos of the last checks: one entry each, the oldest dropped past the cap.
     if (known.size > MAX_GIT_READINGS) known.delete(known.keys().next().value!);
   }
@@ -375,22 +367,24 @@ async function gitConfigHash(file: string, limits: GitLimits, notes: Notes, know
 type GitReadings = Map<string, { whole: string; reading: Reading }>;
 const MAX_GIT_READINGS = 500;
 
-async function gitConfigReading(file: string, whole: string, limits: GitLimits, notes: Notes): Promise<Reading | null> {
+/** What `git config` gave for a file: `answered` when git listed its keys, not when it failed (the whole file counts) or never answered (null). */
+async function gitConfigReading(file: string, whole: string, limits: GitLimits, notes: Notes): Promise<{ reading: Reading | null; answered: boolean }> {
   const list = (timeout: number) => runFile('git', ['config', '--file', file, '--null', '--list'], { timeout, maxBuffer: 4 * 1024 * 1024 });
   const timedOut = (err: unknown) => (err as { killed?: unknown }).killed === true;
+  const counted = { reading: { hash: `whole-${whole}` }, answered: false };
   let stdout: string;
   try {
     stdout = (await list(limits.first)).stdout;
   } catch (err) {
-    if (!timedOut(err)) return { hash: `whole-${whole}` };
+    if (!timedOut(err)) return counted;
     try {
       stdout = (await list(limits.retry)).stdout;
     } catch (again) {
-      if (!timedOut(again)) return { hash: `whole-${whole}` };
+      if (!timedOut(again)) return counted;
       const repo = path.basename(path.dirname(file)) === '.git' ? path.dirname(path.dirname(file)) : path.dirname(file);
       notes.held.push(`git config of ${repo} did not answer in time`);
       notes.left.push(`${file} (timeout)`);
-      return null;
+      return { reading: null, answered: false };
     }
   }
   const kept = stdout.split('\0').filter((entry) => {
@@ -398,7 +392,7 @@ async function gitConfigReading(file: string, whole: string, limits: GitLimits, 
     return GIT_COMMAND_KEYS.test(key) || GIT_UNSURE_KEYS.test(key) || key.startsWith('alias.');
   });
   // The copy is of the same keys the hash is of, and nothing else of the file (a remote's address may hold a token).
-  return { hash: hashOf(`keys\n${kept.join('\0')}`), copy: gitCopy(kept) };
+  return { reading: { hash: hashOf(`keys\n${kept.join('\0')}`), copy: gitCopy(kept) }, answered: true };
 }
 
 /** How long `git config` may take, and how long on the one retry after it did not answer. */

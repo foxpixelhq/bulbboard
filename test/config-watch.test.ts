@@ -235,6 +235,41 @@ describe("the comparison of Claude Code's configuration", () => {
     } finally {
       process.env.PATH = path0;
     }
+    // Only an answer of git's, of the bytes that were hashed, is kept. Each call is counted by a git first on PATH that
+    // logs it and runs the real one (or fails, or writes the file first).
+    const configFile = path.join(two.repo, '.git', 'config');
+    const was = readFileSync(configFile, 'utf8');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const counting = path.join(two.root, 'counting');
+    mkdirSync(counting);
+    const callLog = path.join(two.root, 'git-calls');
+    const asked = () => readFileSync(callLog, 'utf8').split('\n').filter(Boolean).length;
+    const fakeGit = (then: string) => writeFileSync(path.join(counting, 'git'), `#!/bin/sh\necho call >> '${callLog}'\n${then}\n`, { mode: 0o755 });
+    Object.assign(limits, { first: 60_000, retry: 60_000 });
+    process.env.PATH = `${counting}${path.delimiter}${path0}`;
+    try {
+      // A git that fails (an error of its own): the whole file counts, and the same bytes go to git again at the next check.
+      appendFileSync(configFile, '[alias]\n\tlg = log\n');
+      fakeGit('exit 1');
+      await cached.check('w4', [two.repo]);
+      fakeGit(`exec '${realGit}' "$@"`);
+      let before = asked();
+      await cached.check('w4', [two.repo]);
+      assert.equal(asked() - before, 1, 'a git that failed is asked again for the same bytes');
+      // A write between the hash and git's own read: git's answer is of other bytes, so it is not kept for the first ones.
+      const first = `${was}[alias]\n\tdf = diff\n`;
+      writeFileSync(configFile, first);
+      fakeGit(`printf '[alias]\\n\\tco = checkout\\n' >> '${configFile}'\nexec '${realGit}' "$@"`);
+      await cached.check('w5', [two.repo]);
+      writeFileSync(configFile, first);
+      fakeGit(`exec '${realGit}' "$@"`);
+      before = asked();
+      await cached.check('w5', [two.repo]);
+      assert.equal(asked() - before, 1, 'the first bytes go to git again, not to the answer of the others');
+    } finally {
+      process.env.PATH = path0;
+      writeFileSync(configFile, was);
+    }
     assert.deepEqual(await here('w1', two.repo), [], 'and not for a check that gets its answer');
     const broken = path.join(two.root, 'broken');
     mkdirSync(broken);
