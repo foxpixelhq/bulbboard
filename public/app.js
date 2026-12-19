@@ -7952,7 +7952,7 @@ function startQueueList() {
                 e.editable
                   ? h('button', { type: 'button', class: 'link-button queue-name', title: `Edit ${e.name}`, 'aria-label': `Edit ${e.name}`, disabled: pending, dataset: { key: `queue-edit:${e.key}` }, onclick: () => openQueueEdit(e) }, e.name)
                   : h('strong', {}, e.name),
-                h('small', { class: 'block', dataset: { healthText: '' }, title: e.why }, `${what[e.kind] ?? e.kind} in ${e.kind === 'review' ? 'the reviews folder' : where(e.cwd)}, queued ${ago(e.queuedAt)}${e.fromPage ? '' : ' by a session'}.`),
+                h('small', { class: 'block', dataset: { healthText: '' }, title: e.why }, `${what[e.kind] ?? e.kind} in ${e.kind === 'review' ? 'the reviews folder' : where(e.cwd)}, queued `, time(e.queuedAt), `${e.fromPage ? '' : ' by a session'}.`),
                 flashLine(key),
               ),
               h('div', { class: 'queue-buttons' }, button('Cancel', () => act('queue.cancel', { key: e.key }, key), { key, pending })),
@@ -7962,7 +7962,7 @@ function startQueueList() {
       : null,
     flashLine('queue-note'),
     // What started from the queue: one short line each, the failure's message as its tooltip.
-    started.map((o) => h('small', { class: 'block queue-done', dataset: { healthText: '' }, title: o.ok ? null : o.message }, `${o.name} ${o.ok ? 'started' : 'could not start'} ${ago(o.at)}.`)),
+    started.map((o) => h('small', { class: 'block queue-done', dataset: { healthText: '' }, title: o.ok ? null : o.message }, `${o.name} ${o.ok ? 'started' : 'could not start'} `, time(o.at), '.')),
   );
 }
 
