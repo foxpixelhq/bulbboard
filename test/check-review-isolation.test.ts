@@ -20,7 +20,13 @@ const FAKE = fileURLToPath(new URL('./fixtures/fake-review-claude.mjs', import.m
 const TOKEN = 'sk-ant-oat01-test-token-0123456789';
 
 const scratch: string[] = [];
+/**
+ * Ends a script run from a `before` hook with the file: node:test bounds a hook by the test time limit but does not
+ * abort its ctx.signal when the limit passes (it aborts a test's), so a run there would outlive the file.
+ */
+const fileDone = new AbortController();
 after(() => {
+  fileDone.abort();
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -114,7 +120,7 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
     let calls: Call[];
     let bg: Started;
     before(async (ctx) => {
-      r = await runScript(ctx.signal, t.env());
+      r = await runScript(AbortSignal.any([ctx.signal, fileDone.signal]), t.env());
       calls = t.calls();
       bg = calls.find((c) => c.cmd === '--bg') as unknown as Started;
     });
