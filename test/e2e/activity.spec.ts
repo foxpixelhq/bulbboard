@@ -170,16 +170,24 @@ test.describe('Activity', () => {
     await expect(rows.nth(0).getByRole('button', { name: 'Edit', exact: true }), 'no separate Edit button').toHaveCount(0);
     await expect(app.page.locator('#fleet .queue-done')).toHaveAttribute('data-health-text', '');
 
-    // A background session's tile says its model and how long it runs, each only when known, in one sentence.
+    // A background session's tile says its model and how long it runs, each only when known, in one sentence; a model of
+    // no family it knows is left out, and with nothing known there is no sentence at all.
     const tiles = [
       { name: 'bg-both', context: { model: 'claude-opus-5-5' }, startedAt: now - 3 * MIN, says: 'Opus, started 3 min ago.' },
       { name: 'bg-age', context: null, startedAt: now - 7 * MIN, says: 'Started 7 min ago.' },
       { name: 'bg-model', context: { model: 'claude-sonnet-5-5' }, startedAt: null, says: 'Sonnet.' },
+      { name: 'bg-other', context: { model: 'fixture-model-1' }, startedAt: now - 4 * MIN, says: 'Started 4 min ago.' },
+      { name: 'bg-none', context: null, startedAt: null, says: null },
     ];
     const withTiles = machine(tiles.map(({ name, context, startedAt }) => session(name, { kind: 'background', activity: 'busy', status: 'busy', context, startedAt } as Partial<SessionView>)));
     app.demo.useState(withTiles);
     await reloadPage(app);
-    for (const { name, says } of tiles) await expect(app.page.locator('#fleet .tile', { hasText: name }).locator('p'), name).toHaveText(says);
+    for (const { name, says } of tiles) {
+      const sentence = app.page.locator('#fleet .tile', { hasText: name }).locator('p');
+      if (says === null) await expect(sentence, `${name}: no sentence`).toHaveCount(0);
+      else await expect(sentence, name).toHaveText(says);
+    }
+    await expect(app.page.locator('#fleet .tile', { hasText: 'bg-none' }), 'the tile itself is there').toHaveCount(1);
 
     app.demo.useState(storefrontSessions());
     await openPage(app, 'repos', { open: 'storefront' });

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SessionControl } from '../src/control.ts';
-import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
+import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configPrint, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
 import { outwardHookOutput } from '../src/workerSettings.ts';
 import { background, fakePtys, result, scratch } from './helpers.ts';
 
@@ -370,6 +370,24 @@ describe("the comparison of Claude Code's configuration", () => {
     const { root, claude, repo, wt, home, watch, problems } = setup(t);
     await watch.load();
     assert.deepEqual(await watch.check('w1', [wt]), []);
+    // A folder's hash is the one the records people keep were made with (main at 171db11 gives these two): one taken in
+    // another order would show every folder as changed after an update. Names out of order and in both cases, a
+    // subfolder, a link to a file and one to a folder, and a file nobody may read (not as root, who reads it).
+    const pinned = path.join(claude, 'agents');
+    mkdirSync(path.join(pinned, 'sub'), { recursive: true });
+    for (const name of ['b.md', 'a.md', 'B.md', 'a-b.md']) writeFileSync(path.join(pinned, name), `${name}\n`);
+    writeFileSync(path.join(pinned, 'sub', 'c.md'), 'c\n');
+    symlinkSync('a.md', path.join(pinned, 'link.md'));
+    symlinkSync('sub', path.join(pinned, 'sublink'));
+    const printed = async () => (await configPrint({ home, env: { HOME: home }, managedDir: '/none', repos: () => [] })).files[`${pinned}/`];
+    assert.equal(await printed(), 'bd5045e9dd4a74d0659b9a3cf309c3c0', 'the hash records were made with');
+    if (process.getuid?.() !== 0) {
+      writeFileSync(path.join(pinned, 'zero.md'), '');
+      chmodSync(path.join(pinned, 'zero.md'), 0);
+      assert.equal(await printed(), '7d8b63a392069336fe324139c8352ee3', 'and with a file nobody may read');
+      chmodSync(path.join(pinned, 'zero.md'), 0o644);
+    }
+    rmSync(pinned, { recursive: true });
     // A folder too big to compare always shows, even once acknowledged: it is never taken as seen.
     const many = path.join(claude, 'commands');
     mkdirSync(many);

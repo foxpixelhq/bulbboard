@@ -350,28 +350,33 @@ async function gitConfigHash(file: string, limits: GitLimits, notes: Notes, know
   if (whole === '-' || whole === null) return whole === null ? null : { hash: whole };
   const before = known.get(file);
   if (before?.whole === whole) return before.reading;
-  const { reading, answered } = await gitConfigReading(file, whole, limits, notes);
+  const read = await gitConfigReading(file, whole, limits, notes);
   // Kept only what git answered (an error of git's own, such as git not found, may not last), and only when the file
   // still has the bytes it was hashed with: git read it in a process of its own, and a write between the two reads
   // would pair this hash with the keys of other bytes for as long as the file kept them.
-  if (answered && (await fileHash(file, newNotes())) === whole) {
+  if (read.answered && (await fileHash(file, newNotes())) === whole) {
     known.delete(file);
-    known.set(file, { whole, reading: reading! });
+    known.set(file, { whole, reading: read.reading });
     // The repos of the last checks: one entry each, the oldest dropped past the cap.
     if (known.size > MAX_GIT_READINGS) known.delete(known.keys().next().value!);
   }
-  return reading;
+  return read.reading;
 }
 
 /** The readings of git configs a ConfigWatch keeps, by file: the file's whole hash and what git answered for it. */
 type GitReadings = Map<string, { whole: string; reading: Reading }>;
 const MAX_GIT_READINGS = 500;
 
-/** What `git config` gave for a file: `answered` when git listed its keys, not when it failed (the whole file counts) or never answered (null). */
-async function gitConfigReading(file: string, whole: string, limits: GitLimits, notes: Notes): Promise<{ reading: Reading | null; answered: boolean }> {
+/**
+ * What `git config` gave for a file. Only an answer of git's has `answered`, and it always has a reading; a git that
+ * failed gives the whole file's (it counts), and one that never answered gives null.
+ */
+type GitConfigRead = { answered: true; reading: Reading } | { answered: false; reading: Reading | null };
+
+async function gitConfigReading(file: string, whole: string, limits: GitLimits, notes: Notes): Promise<GitConfigRead> {
   const list = (timeout: number) => runFile('git', ['config', '--file', file, '--null', '--list'], { timeout, maxBuffer: 4 * 1024 * 1024 });
   const timedOut = (err: unknown) => (err as { killed?: unknown }).killed === true;
-  const counted = { reading: { hash: `whole-${whole}` }, answered: false };
+  const counted: GitConfigRead = { reading: { hash: `whole-${whole}` }, answered: false };
   let stdout: string;
   try {
     stdout = (await list(limits.first)).stdout;
