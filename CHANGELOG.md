@@ -14,6 +14,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - A session kept for unpushed commits that are all on your local default branch no longer says removing it would lose
   work: it says the commits are on that branch, and to push it before removing the session (not in a worktree with a
   submodule).
+- Repos' Background sessions no longer draws all its tiles and lamps again once a minute: "started 40 min ago" now keeps
+  up in place, so a poll in the next minute leaves the lamps (and a click on a tile) alone.
 
 ### Added
 
@@ -28,11 +30,6 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - Every empty view (Tasks, Roadmap, Inbox, Agent notes and the rest) now has its drawing and its line centred in the middle of
   the view, not at its left edge.
 - The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
-
-### Fixed
-
-- Repos' Background sessions no longer draws all its tiles and lamps again once a minute: "started 40 min ago" now keeps
-  up in place, so a poll in the next minute leaves the lamps (and a click on a tile) alone.
 
 ## [1.0.9] - 2026-12-05
 
