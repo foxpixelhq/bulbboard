@@ -13,8 +13,9 @@ const COMMITS = /^\d+ unpushed commits? on [“"]?([^\s:“”"]+)[”"]?:/;
 /**
  * The reason without the loss, and the local default branch that holds the commits; null unless `reason` is
  * about unpushed commits, the worktree has no submodule and no uncommitted or untracked file, the default
- * branch is neither the one checked out there nor the one named, and both its HEAD and the branch the reason names (the reason may list only some commits) are entirely on that branch. Any git failure,
- * timeout or unknown default branch is null too.
+ * branch is neither the one checked out there nor the one named, and both its HEAD and the branch the reason names
+ * (the reason may list only some commits) are entirely on that branch. Any git failure, timeout or unknown default
+ * branch is null too.
  */
 export async function onDefaultBranch(
   reason: string,

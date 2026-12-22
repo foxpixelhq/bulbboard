@@ -11,6 +11,8 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 - macOS names Bulbboard's background item **Bulbboard** in Login Items, not zsh. A login item written before is updated the
   next time the server starts.
+- A session kept for unpushed commits that are all on your local default branch no longer says removing it would lose
+  work: it says the commits are on that branch, and to push it before removing the session.
 
 ### Added
 
@@ -25,11 +27,6 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 - Every empty view (Tasks, Roadmap, Inbox, Agent notes and the rest) now has its drawing and its line centred in the middle of
   the view, not at its left edge.
 - The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
-
-### Fixed
-
-- A session kept for unpushed commits that are all on your local default branch no longer says removing it would lose
-  work: it says the commits are on that branch, and to push it before removing the session.
 
 ## [1.0.9] - 2026-12-05
 
