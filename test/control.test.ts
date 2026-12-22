@@ -1,13 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type ControlOptions, SessionControl, stripAnsi, typeInto } from '../src/control.ts';
 import type { Session } from '../src/parsers/agents.ts';
-import type { Runner } from '../src/run.ts';
-import { background, fakePtys, result } from './helpers.ts';
+import { type Runner, run as realRun } from '../src/run.ts';
+import { background, fakePtys, result, scratch } from './helpers.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const FAST = { settleMs: 20, attachLimitMs: 500, finishLimitMs: 300 };
@@ -660,6 +660,104 @@ describe('SessionControl.remove', () => {
         'Nothing was deleted. Commit and push the work in /Users/ada/code/storefront/.claude/worktrees/checkout-totals, then remove it again.',
     );
     assert.doesNotMatch(outcome.message, /--discard-unpushed|discard/i);
+  });
+
+  it('says unpushed commits would not be lost only when git shows each of them on the local default branch, the tree clean', async (t) => {
+    const refusal = fixture('claude-rm-unpushed.recorded.txt');
+    const recorded = '/Users/ada/code/storefront/.claude/worktrees/checkout-totals';
+    const branch = 'worktree-checkout-totals';
+    type Git = (...args: string[]) => Promise<void>;
+    const cases: Array<{ name: string; safe: boolean; main?: string; prepare?: (git: Git, tree: string, repo: string) => Promise<void>; gitRun?: Runner; gone?: boolean; line?: string }> = [
+      { name: 'every commit is on main', safe: true },
+      { name: 'a commit subject says discard', safe: true, line: '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “Discard stale drafts”.' },
+      // Several commits, as seen in the Inbox (not recorded): the list is cut short, the branch is named with or without quotes.
+      { name: 'several commits', safe: true, line: '75 unpushed commits on worktree-checkout-totals: 4ee8e3f “probe” ...' },
+      { name: 'several commits, the branch in quotes', safe: true, line: '2 unpushed commits on “worktree-checkout-totals”: 4ee8e3f “probe”, 1a2b3c4 “more”.' },
+      { name: 'the default branch is the one origin/HEAD names', safe: true, main: 'trunk', prepare: (git) => git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk') },
+      { name: 'one commit is on no other branch', safe: false, prepare: (git, tree) => git('-C', tree, 'commit', '-q', '--allow-empty', '-m', 'only here') },
+      {
+        name: 'the worktree moved off its branch, which holds a commit of its own',
+        safe: false,
+        prepare: async (git, tree) => {
+          await git('-C', tree, 'commit', '-q', '--allow-empty', '-m', 'only here');
+          await git('-C', tree, 'checkout', '-q', '--detach', 'main');
+        },
+      },
+      { name: 'a file is changed', safe: false, prepare: (_git, tree) => writeFile(path.join(tree, 'a.txt'), 'changed\n') },
+      {
+        name: 'a file is untracked, also where git status hides those',
+        safe: false,
+        prepare: async (git, tree) => {
+          await git('config', 'status.showUntrackedFiles', 'no');
+          await writeFile(path.join(tree, 'new.txt'), 'new\n');
+        },
+      },
+      { name: 'the default branch is unknown', safe: false, main: 'trunk' },
+      // The branch that goes with the worktree cannot be the one that keeps its commits.
+      {
+        name: 'origin/HEAD names the worktree’s own branch',
+        safe: false,
+        prepare: async (git, tree) => {
+          await git('symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${branch}`);
+          await git('-C', tree, 'checkout', '-q', '--detach');
+        },
+      },
+      { name: 'the worktree is on the default branch itself', safe: false, prepare: (git, tree) => git('-C', tree, 'checkout', '-q', '--ignore-other-worktrees', 'main') },
+      {
+        // git status in a submodule would run what the submodule's own config names.
+        name: 'the worktree has a submodule',
+        safe: false,
+        prepare: async (git, tree) => {
+          await mkdir(path.join(tree, 'sub'));
+          await git('-C', tree, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`);
+          await git('-C', tree, 'commit', '-q', '-m', 'submodule');
+          await git('merge', '-q', '--no-ff', '-m', 'merge submodule', branch);
+        },
+      },
+      { name: 'git fails', safe: false, gone: true },
+      { name: 'git is too slow', safe: false, gitRun: async () => result({ code: null, timedOut: true }) },
+    ];
+
+    for (const row of cases) {
+      const root = scratch(t, 'bulbboard-kept-');
+      const repo = path.join(root, 'repo');
+      const tree = path.join(root, 'checkout-totals');
+      const git: Git = async (...args) => {
+        const done = await realRun('git', ['-c', 'user.name=ada', '-c', 'user.email=ada@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, timeoutMs: 10_000 });
+        assert.equal(done.code, 0, `${row.name}: git ${args.join(' ')}: ${done.stderr}`);
+      };
+      const main = row.main ?? 'main';
+      await mkdir(repo);
+      await git('init', '-q', '-b', main);
+      await writeFile(path.join(repo, 'a.txt'), 'a\n');
+      await git('add', 'a.txt');
+      await git('commit', '-q', '-m', 'first');
+      await git('worktree', 'add', '-q', '-b', branch, tree);
+      await git('-C', tree, 'commit', '-q', '--allow-empty', '-m', 'probe');
+      await git('merge', '-q', '--no-ff', '-m', 'merge', branch);
+      await row.prepare?.(git, tree, repo);
+
+      const where = row.gone ? path.join(root, 'gone') : tree;
+      const stopped = background({ id: '958e4708', name: 'checkout-totals', live: false, pid: null, activity: 'stopped' });
+      const commits = row.line ?? '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “probe”.';
+      const loss = commits.startsWith('1 ') ? 'It exists on no remote, so deleting the worktree would lose it.' : 'They exist on no remote, so deleting the worktree would lose them.';
+      const said = refusal.replace(recorded, where).replace(/^ {2}1 unpushed commit .*$/m, `  ${commits} ${loss}`);
+      const transports: Array<string | undefined> = [];
+      const run: Runner = async (command, args, options) => {
+        if (command !== 'git') return result({ code: 1, stdout: said });
+        // All but safeGitEnv's read of the config: in a partial clone these could fetch, through a program the repo names.
+        if (args[0] !== '-C') transports.push(`${options.env?.GIT_NO_LAZY_FETCH}:${options.env?.GIT_ALLOW_PROTOCOL}`);
+        return (row.gitRun ?? realRun)(command, args, options);
+      };
+      const outcome = await setup([stopped], [], { run }).control.remove('958e4708');
+      assert.deepEqual([...new Set(transports)], ['1:'], `${row.name}: no lazy fetch and no transport`);
+
+      const reason = row.safe
+        ? `${commits} Every one of these commits is also on the local branch ${main}, so deleting the worktree would not lose them. ` +
+          `Nothing was deleted. Claude Code keeps it while they are on no remote: push ${main}, then remove it again.`
+        : `${commits} ${loss} Nothing was deleted. Commit and push the work in ${where}, then remove it again.`;
+      assert.deepEqual(outcome, { ok: false, code: 'kept', message: `Kept checkout-totals: ${reason}`, reason, ...(row.safe ? { onBranch: main } : {}) }, row.name);
+    }
   });
 
   it('asks for no commit when the worktree is kept for another reason', async () => {

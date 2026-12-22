@@ -38,8 +38,10 @@ export function parseRemove(output: string): RemoveOutcome {
     const lines = output.slice(kept.index).split('\n');
     const where = /[“"][^”"]+[”"]/.exec(kept[1]!)?.[0];
     // The line after "kept" says why, starting with a capital or a count. The lines after it start in lower case and
-    // give CLI ways to discard the work, which the page does not offer.
-    const reason = lines.slice(1).map((l) => l.trim()).find((l) => /^[A-Z0-9]/.test(l) && !/discard/i.test(l)) ?? null;
+    // give CLI ways to discard the work, which the page does not offer. The line that counts unpushed commits quotes their
+    // subjects, so what they say does not drop it.
+    const why = (l: string) => /^\d+ unpushed commits? on /.test(l) || (/^[A-Z0-9]/.test(l) && !/discard/i.test(l));
+    const reason = lines.slice(1).map((l) => l.trim()).find(why) ?? null;
     return { removed: false, worktree: where ? unquote(where) : null, reason };
   }
   if (REMOVED.test(output)) {

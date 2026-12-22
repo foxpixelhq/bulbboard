@@ -226,12 +226,14 @@ export interface CleanupEntry {
   id: string;
   name: string;
   reason: string;
+  /** Kept sessions only: the local default branch that holds every commit, so removing would lose nothing. */
+  onBranch?: string;
 }
 
 export interface CleanupReport {
   at: number;
   removed: Array<{ id: string; name: string; why: 'age' | 'count'; archived: string | null }>;
-  /** `claude rm` refused: removing them would lose work. */
+  /** `claude rm` refused: removing them would lose work, except those with `onBranch`. */
   kept: CleanupEntry[];
   failed: CleanupEntry[];
   /** Due, but over the per-run limit: the next run takes them. */
@@ -403,7 +405,10 @@ export class SessionCleanup {
     const report = await this.run();
     if (!report) return this.#error ? { ok: false, code: 'failed', message: `Confirmed, but the cleanup did not run: ${this.#error}` } : { ok: true, message: 'Confirmed. Nothing is due right now.' };
     const parts = [`Removed ${count(report.removed.length, 'stopped session')}.`];
-    if (report.kept.length) parts.push(`Kept ${report.kept.length}: removing would lose work (see Calls for you).`);
+    const merged = report.kept.filter((k) => k.onBranch).length;
+    const lossy = report.kept.length - merged;
+    if (lossy) parts.push(`Kept ${lossy}: removing would lose work (see Calls for you).`);
+    if (merged) parts.push(`Kept ${merged} whose commits are already on the local default branch (see Calls for you).`);
     if (report.failed.length) parts.push(`${report.failed.length} could not be removed (see Health).`);
     if (report.later) parts.push(`${report.later} more go in the next runs, up to ${this.#max} an hour.`);
     return { ok: true, message: parts.join(' ') };
@@ -557,7 +562,7 @@ export class SessionCleanup {
         const rule = why === 'age' ? `no activity for more than ${count(policy.afterDays, 'day')}` : `beyond the ${policy.keepPerRepo} newest stopped in ${session.group}`;
         this.#log(`removed ${name} (${id}): ${rule}${kept ? `; ${archived!.files} tmp/ files archived to ${kept}` : ''}`);
       } else if (result.code === 'kept') {
-        report.kept.push({ id, name, reason: result.reason });
+        report.kept.push({ id, name, reason: result.reason, ...(result.onBranch ? { onBranch: result.onBranch } : {}) });
         this.#log(`kept ${name} (${id}): ${result.reason}`);
       } else {
         report.failed.push({ id, name, reason: result.message });
