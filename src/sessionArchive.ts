@@ -16,17 +16,18 @@ import { writeAtomically } from './store.ts';
 export const SESSION_KEEP_BYTES = 200 * 1024 * 1024;
 
 const DAY_MS = 86_400_000;
+/** The -<os>-<arch> of a Node release file, and of the folder it unpacks to. */
+const NODE_PLATFORM = '-(?:aix|darwin|linux|sunos|win)-(?:x64|x86|arm64|armv7l|armv6l|ppc64|ppc64le|s390x)';
 /** A copy in progress. archiveLabel strips leading dots, so no archive has such a name. */
 const STAGING = '.staging-';
 
 export type ScratchMarker = 'node_modules' | 'node-download';
 
 /** The file names of nodejs.org/dist/v<version>/: builds, sources, headers and installers. */
-const NODE_DOWNLOAD =
-  /^node-v\d+\.\d+\.\d+(?:-(?:aix|darwin|linux|sunos|win)-(?:x64|x86|arm64|armv7l|armv6l|ppc64|ppc64le|s390x)\.(?:tar\.gz|tar\.xz|zip|7z)|-headers\.tar\.(?:gz|xz)|-(?:x64|x86|arm64)\.msi|\.pkg|\.tar\.(?:gz|xz))$/;
+const NODE_DOWNLOAD = new RegExp(`^node-v\\d+\\.\\d+\\.\\d+(?:${NODE_PLATFORM}\\.(?:tar\\.gz|tar\\.xz|zip|7z)|-headers\\.tar\\.(?:gz|xz)|-(?:x64|x86|arm64)\\.msi|\\.pkg|\\.tar\\.(?:gz|xz))$`);
 
 /** A download unpacked: the folder keeps the archive's name, or only its version. */
-const NODE_FOLDER = /^node-v\d+\.\d+\.\d+(?:-(?:aix|darwin|linux|sunos|win)-(?:x64|x86|arm64|armv7l|armv6l|ppc64|ppc64le|s390x))?$/;
+const NODE_FOLDER = new RegExp(`^node-v\\d+\\.\\d+\\.\\d+(?:${NODE_PLATFORM})?$`);
 /** A folder of that name counts as Node only when it holds this file. */
 const NODE_HEADER = path.join('include', 'node', 'node_version.h');
 
@@ -232,8 +233,8 @@ async function folders(root: string): Promise<string[]> {
   return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
 }
 
-/** Each archive folder with its size and time. One that cannot be read is left out, so it is never deleted. */
-export async function readArchive(root: string): Promise<ArchiveEntry[]> {
+/** Each archive folder with its size and time. One that cannot be read is left out, so it is never deleted, and told to `unreadable`. */
+export async function readArchive(root: string, unreadable: (name: string, reason: string) => void = () => {}): Promise<ArchiveEntry[]> {
   const found: ArchiveEntry[] = [];
   for (const name of await folders(root)) {
     const dir = path.join(root, name);
@@ -245,8 +246,10 @@ export async function readArchive(root: string): Promise<ArchiveEntry[]> {
         archivedAt: Number.isFinite(recorded) && recorded > 0 ? recorded : null,
         createdAt: (await lstat(dir)).birthtimeMs,
       });
-    } catch {
-      // Gone meanwhile, or not readable.
+    } catch (err) {
+      // Gone meanwhile is nothing to say.
+      const { code, message } = err as NodeJS.ErrnoException;
+      if (code !== 'ENOENT') unreadable(name, message);
     }
   }
   return found;

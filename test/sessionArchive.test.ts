@@ -240,6 +240,16 @@ describe('the archive on disk', () => {
     assert.deepEqual(filesIn(path.join(to, 'fresh')), ['old.md'], 'the time is recorded outside the copied files');
   });
 
+  it('leaves out a folder it cannot read, so it is never deleted, and says which', async (t) => {
+    const to = root();
+    fill(to, { 'open/a.md': 1, 'locked/inner/b.md': 1 });
+    chmodSync(path.join(to, 'locked', 'inner'), 0o000);
+    t.after(() => chmodSync(path.join(to, 'locked', 'inner'), 0o700));
+    const unread: string[] = [];
+    assert.deepEqual((await readArchive(to, (name, reason) => unread.push(`${name}: ${reason.slice(0, 6)}`))).map((e) => e.name), ['open']);
+    assert.deepEqual(unread, ['locked: EACCES']);
+  });
+
   it('deletes only real folders that sit directly in the archive, and never through a link', async () => {
     const outside = scratch(null, 'archive-kept');
     fill(outside, { 'precious.txt': 9 });

@@ -3841,7 +3841,7 @@ function needParts(need) {
         case 'cleanup':
           title = `Remove ${plural(need.count, 'stopped session')} nobody needs?`;
           detail =
-            `Stopped sessions with ${cleanupRules(need)}, are removed now and from then on by themselves. ` +
+            `Removed by themselves, up to ${need.maxPerRun} an hour: stopped sessions with ${cleanupRules(need)}. ` +
             `Conversations and unsaved work stay; files are kept only within the archive limits.`;
           action = h(
             'div',
@@ -3852,13 +3852,11 @@ function needParts(need) {
           break;
         case 'archive-prune':
           title = `Delete ${plural(need.folders, 'old archive folder')} (${sizeText(need.bytes)})?`;
-          detail =
-            'Files kept from removed sessions are over the archive limits in Settings. Deleted files cannot be restored. ' +
-            'After this OK the archive is kept within its limits by itself.';
+          detail = 'Over the archive limits in Settings. Deleted files cannot be restored; from then on this happens by itself.';
           action = h(
             'div',
             { class: 'need-actions' },
-            button('Delete them', () => act('cleanup.confirmArchive', {}, key), { key, pending, quiet: false }),
+            button('Delete them', () => act('cleanup.confirmArchive', { folders: need.folders, bytes: need.bytes }, key), { key, pending, quiet: false }),
             button('Settings', () => $('open-settings').click(), { key: `${key}:settings` }),
           );
           break;

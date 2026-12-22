@@ -24,7 +24,7 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   (**Mark N as read**), each with Undo. Only the page can do either; a session is refused.
 - The archive of removed sessions' files has limits: **Archive size limit** (2 GB, oldest go first) and **Keep archived files
   for** (30 days) in Settings. Nothing is deleted from it until you give an OK of its own, which says how many folders and how
-  much space would go.
+  much space would go. That OK deletes at most what it showed. A prune that fails shows in Health.
 
 ### Changed
 
@@ -32,7 +32,7 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   the view, not at its left edge.
 - The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
 - A removed session's files are archived without `node_modules` folders and Node downloads, and at most 200 MB of them,
-  smallest first. What is left out is said on the page and in `server.log`.
+  smallest first. What is left out is said in `server.log`, and on the page in the answer to the first cleanup's OK.
 
 ### Fixed
 

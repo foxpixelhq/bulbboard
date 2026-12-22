@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type CleanupCandidate,
   type CleanupDeps,
@@ -20,10 +21,10 @@ import type { ActionResult } from '../src/control.ts';
 import type { ArchiveLimits } from '../src/sessionArchive.ts';
 import { type ReviewRecord, writeRecord } from '../src/review.ts';
 import { SettingsStore, settingProblem } from '../src/settings.ts';
-import { type StateInputs, buildState } from '../src/state.ts';
+import { type DashboardState, type StateInputs, buildState } from '../src/state.ts';
 import { type Write, writeAtomically } from '../src/store.ts';
 import type { PackageChecker } from '../src/sources/packages.ts';
-import { scratch } from './helpers.ts';
+import { scratch, startBulbboard } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-11T12:00:00Z');
 const POLICY: CleanupPolicy = { afterDays: 3, keepPerRepo: 10 };
@@ -627,7 +628,7 @@ describe('SessionCleanup', () => {
     h.archived('old-a', 60);
     await cleanup.run();
     assert.deepEqual(needs(cleanup), []);
-    assert.deepEqual(await cleanup.confirmArchive(), { ok: true, message: 'Nothing in the archive is over its limits.' });
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 1, bytes: 60 }), { ok: true, message: 'Nothing in the archive is over its limits.' });
 
     h.archived('old-b', 60);
     mkdirSync(path.join(h.archiveDir, '.staging-ab12'));
@@ -643,7 +644,7 @@ describe('SessionCleanup', () => {
     await cleanup.run();
     assert.deepEqual(h.folders(), ['old-a', 'old-b']);
 
-    assert.deepEqual(await cleanup.confirmArchive(), { ok: true, message: 'Deleted 1 old archive folder (60 B).' });
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 1, bytes: 60 }), { ok: true, message: 'Deleted 1 old archive folder (60 B).' });
     assert.deepEqual(h.folders(), ['old-b']);
     assert.deepEqual(needs(cleanup), []);
     assert.equal(JSON.parse(readFileSync(h.stateFile, 'utf8')).archiveConfirmed, true);
@@ -678,8 +679,27 @@ describe('SessionCleanup', () => {
     assert.deepEqual(h.folders(), ['c']);
     h.listError = null;
 
+    const failed = () => cleanup.view(h.list).archive.failed;
+    assert.equal(failed(), false);
+
+    // A folder that cannot be read is said in the log; one that cannot be deleted is a failed prune, until a good one.
+    h.archived('e', 60);
+    mkdirSync(path.join(h.archiveDir, 'locked', 'inner'), { recursive: true });
+    chmodSync(path.join(h.archiveDir, 'locked', 'inner'), 0o000);
+    chmodSync(h.archiveDir, 0o500);
+    await cleanup.run();
+    chmodSync(h.archiveDir, 0o700);
+    chmodSync(path.join(h.archiveDir, 'locked', 'inner'), 0o700);
+    assert.equal(failed(), true);
+    assert.ok(h.logs.some((l) => l.includes('could not read archived folder locked: ')), h.logs.join('\n'));
+    assert.ok(h.logs.some((l) => l.includes('could not delete archived folder c: ')), h.logs.join('\n'));
+    await cleanup.run();
+    assert.equal(failed(), false, 'the next good prune clears it');
+    rmSync(h.archiveDir, { recursive: true });
+
     // The archive moved away and linked: nothing in it is deleted, and the removals go on.
     const moved = path.join(h.root, 'moved');
+    h.archived('c', 60);
     h.archived('d', 60);
     renameSync(h.archiveDir, moved);
     symlinkSync(moved, h.archiveDir);
@@ -689,6 +709,74 @@ describe('SessionCleanup', () => {
     assert.equal(report.pruned, undefined);
     assert.deepEqual(readdirSync(moved).sort(), ['c', 'd']);
     assert.ok(h.logs.some((l) => /the archive was not pruned: .* is a link/.test(l)), h.logs.join('\n'));
+    assert.equal(failed(), true);
+  });
+
+  it('takes the archive’s OK only for at most what the card showed, and keeps that amount current', async () => {
+    const h = await harness();
+    mkdirSync(path.dirname(h.stateFile), { recursive: true });
+    writeFileSync(h.stateFile, JSON.stringify({ confirmed: true }));
+    h.limits = { maxBytes: 100, maxDays: 0 };
+    const cleanup = await h.load();
+    const asked = () => cleanup.view(h.list).archive.pending;
+    const saved = () => JSON.parse(readFileSync(h.stateFile, 'utf8'));
+
+    // A run that archives puts the archive over its limit: the question is there when it ends, not an hour later.
+    h.archived('a', 60);
+    h.add('aaaa0001', 9, { files: { 'x.md': 'x'.repeat(60) } });
+    await cleanup.run();
+    assert.deepEqual(asked(), { folders: 1, bytes: 60 });
+
+    // A limit lowered since the card was drawn: more would go than it showed, so nothing does.
+    h.limits = { maxBytes: 50, maxDays: 0 };
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 1, bytes: 60 }), {
+      ok: false,
+      code: 'blocked',
+      message: 'More would go now than the card showed: 2 old archive folders (120 B). Nothing was deleted; look again.',
+    });
+    assert.equal(h.folders().length, 2);
+    assert.deepEqual(asked(), { folders: 2, bytes: 120 });
+    assert.equal(saved().archiveConfirmed, false);
+
+    // A limit raised: nothing is due, so the question goes and no OK stands.
+    h.limits = { maxBytes: 1000, maxDays: 0 };
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 2, bytes: 120 }), { ok: true, message: 'Nothing in the archive is over its limits any more, so nothing was deleted.' });
+    assert.equal(asked(), null);
+    assert.equal(saved().archiveConfirmed, false);
+    h.limits = { maxBytes: 50, maxDays: 0 };
+    await cleanup.run();
+    assert.equal(h.folders().length, 2, 'it asks again instead of deleting');
+    assert.deepEqual(asked(), { folders: 2, bytes: 120 });
+
+    // Fewer than shown is within the OK.
+    h.limits = { maxBytes: 100, maxDays: 0 };
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 2, bytes: 120 }), { ok: true, message: 'Deleted 1 old archive folder (60 B).' });
+    assert.equal(h.folders().length, 1);
+    assert.equal(saved().archiveConfirmed, true);
+  });
+});
+
+describe('the server', () => {
+  it('runs the cleanup from its start, also when the session list was never read', { timeout: 60_000 }, async (t) => {
+    const home = scratch(t, 'cleanup-server');
+    const bin = path.join(home, 'bin');
+    mkdirSync(bin);
+    symlinkSync(process.execPath, path.join(bin, 'node'));
+    // A claude that answers its version and fails to list its sessions, every time.
+    writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ncase "$1" in --version) echo "2.1.330 (Claude Code)";; *) exit 1;; esac\n', { mode: 0o755 });
+    // An archive folder copied long ago: the run has something to ask about.
+    const archive = path.join(home, '.config', 'bulbboard', 'archive', 'sessions');
+    mkdirSync(path.join(archive, 'old-aaaa0001'), { recursive: true });
+    writeFileSync(path.join(archive, 'old-aaaa0001', 'notes.md'), 'kept\n');
+    writeFileSync(path.join(archive, '.old-aaaa0001.archived'), '1000\n');
+    const server = await startBulbboard({ PATH: `${bin}:/usr/bin:/bin`, HOME: home, BULBBOARD_HOME: path.join(home, '.config', 'bulbboard'), BULBBOARD_TOKEN: 'test-token-0123456789' });
+    t.after(() => server.stop());
+    const state = async () => (await (await fetch(`http://127.0.0.1:${server.port}/api/state`, { headers: { Authorization: 'Bearer test-token-0123456789' } })).json()) as DashboardState;
+    let last = await state();
+    for (const end = Date.now() + 30_000; !last.needsYou.some((n) => n.kind === 'archive-prune') && Date.now() < end; last = await state()) await sleep(100);
+    assert.equal(last.sources.sessions.updatedAt, null, 'the list was never read');
+    assert.deepEqual(last.needsYou.filter((n) => n.kind === 'archive-prune'), [{ kind: 'archive-prune', folders: 1, bytes: 5, weight: 'blocking' }]);
+    assert.ok(existsSync(path.join(archive, 'old-aaaa0001')), 'asked, not deleted');
   });
 });
 

@@ -30,7 +30,7 @@ import { type Write, writeAtomically } from './store.ts';
 export const DAY_MS = 86_400_000;
 /** At most this many `claude rm` per run, so one run never empties a long list at once. */
 export const MAX_PER_RUN = 20;
-/** Runs once when the server has its first session list, then this long after each run ends. */
+/** Runs once when the server starts, then this long after each run ends. */
 export const RUN_EVERY_MS = 3_600_000;
 /** Review folders kept in any case: the newest this many, and every one younger than REVIEW_KEEP_DAYS. */
 export const REVIEW_KEEP = 30;
@@ -250,8 +250,11 @@ export interface CleanupView {
   /** Sessions `claude rm` kept, still listed: they stay until their work is committed and pushed. */
   kept: CleanupEntry[];
   error: string | null;
-  /** Before the archive's own OK: what is over its limits and would be deleted. */
-  archive: { pending: ArchivePending | null };
+  /**
+   * `pending`: before the archive's own OK, what is over its limits and would be deleted. `failed`: the latest
+   * prune could not run or could not delete something (server.log says why).
+   */
+  archive: { pending: ArchivePending | null; failed: boolean };
 }
 
 export interface ArchivePending {
@@ -336,6 +339,8 @@ export class SessionCleanup {
   #timer: NodeJS.Timeout | null = null;
   #started = false;
   #error: string | null = null;
+  /** The latest prune could not run or could not delete something; the next good one clears it. */
+  #archiveFailed = false;
   /** The review folders the log last said would go, before the first OK: said again only when they change. */
   #reviewsWaiting = '';
 
@@ -416,42 +421,59 @@ export class SessionCleanup {
     return limits.maxBytes > 0 || limits.maxDays > 0 ? this.#saved.archivePending : null;
   }
 
-  /** Your OK on the page for the archive: deletes what is over its limits now, and from then on by itself. */
-  async confirmArchive(): Promise<ActionResult> {
-    // Without the question there was nothing to agree to.
-    if (!this.#archivePending()) return { ok: true, message: 'Nothing in the archive is over its limits.' };
-    this.#saved.archiveConfirmed = true;
-    this.#saved.archivePending = null;
-    await this.#save();
-    this.#log('confirmed on the page; from now on the archive is kept within its limits');
-    const pruned = await this.#enqueue(() => this.#pruneArchive());
-    if (!pruned) return { ok: false, code: 'failed', message: 'Confirmed, but the archive was not pruned (see server.log).' };
-    const failed = pruned.failed ? ` ${pruned.failed} could not be deleted (see server.log).` : '';
-    return { ok: true, message: `Deleted ${count(pruned.items, 'old archive folder')} (${size(pruned.bytes)}).${failed}` };
+  /**
+   * Your OK on the page for the archive, for at most what its card showed (`shown`): planned again in the
+   * queue, so nothing changes between the comparison and the deletion. From then on by itself.
+   */
+  confirmArchive(shown: ArchivePending): Promise<ActionResult> {
+    return this.#enqueue(async (): Promise<ActionResult> => {
+      // Without the question there was nothing to agree to.
+      if (!this.#saved.archivePending) return { ok: true, message: 'Nothing in the archive is over its limits.' };
+      const pruned = await this.#pruneArchive(shown);
+      if (!pruned) return { ok: false, code: 'failed', message: 'The archive could not be checked, so nothing was deleted (see server.log).' };
+      if (!this.#saved.archiveConfirmed) {
+        const now = this.#saved.archivePending;
+        if (!now) return { ok: true, message: 'Nothing in the archive is over its limits any more, so nothing was deleted.' };
+        return { ok: false, code: 'blocked', message: `More would go now than the card showed: ${count(now.folders, 'old archive folder')} (${size(now.bytes)}). Nothing was deleted; look again.` };
+      }
+      const failed = pruned.failed ? ` ${pruned.failed} could not be deleted (see server.log).` : '';
+      return { ok: true, message: `Deleted ${count(pruned.items, 'old archive folder')} (${size(pruned.bytes)}).${failed}` };
+    });
   }
 
   /**
-   * Clears half-made copies, then deletes what planArchivePrune names, once the archive had its own OK; before
-   * that it only notes how much would go. null when the archive could not be pruned: that stops nothing else.
+   * One prune pass: clears half-made copies, plans, and deletes once the archive had its own OK; before that it
+   * only notes how much would go. `shown` is a press of that OK: it counts only when something is due and no
+   * more than the card showed. null when the archive could not be pruned: that stops nothing else.
    */
-  async #pruneArchive(): Promise<(Amount & { failed: number }) | null> {
+  async #pruneArchive(shown?: ArchivePending): Promise<(Amount & { failed: number }) | null> {
     const root = this.#deps.archiveDir;
     try {
       await clearStaging(root);
       const limits = this.#deps.archiveLimits();
       const on = limits.maxBytes > 0 || limits.maxDays > 0;
-      const due = on ? planArchivePrune(await readArchive(root), limits, this.#now()) : [];
+      const unreadable = (name: string, reason: string) => this.#log(`could not read archived folder ${name}: ${reason}`);
+      const due = on ? planArchivePrune(await readArchive(root, unreadable), limits, this.#now()) : [];
+      const amount = due.length ? { folders: due.length, bytes: due.reduce((total, d) => total + d.bytes, 0) } : null;
       const done = { items: 0, bytes: 0, failed: 0 };
       if (!this.#saved.archiveConfirmed) {
-        const next = due.length ? { folders: due.length, bytes: due.reduce((total, d) => total + d.bytes, 0) } : null;
-        const before = this.#saved.archivePending;
-        if (next?.folders === before?.folders && next?.bytes === before?.bytes) return done;
-        this.#saved.archivePending = next;
-        if (next && next.folders !== before?.folders) {
-          this.#log(`waiting for your OK on the page: ${count(next.folders, 'old archive folder')} (${size(next.bytes)}) would be deleted`);
+        if (shown && amount && amount.folders <= shown.folders && amount.bytes <= shown.bytes) {
+          this.#saved.archiveConfirmed = true;
+          this.#saved.archivePending = null;
+          await this.#save();
+          this.#log('confirmed on the page; from now on the archive is kept within its limits');
+        } else {
+          const before = this.#saved.archivePending;
+          if (amount?.folders !== before?.folders || amount?.bytes !== before?.bytes) {
+            this.#saved.archivePending = amount;
+            if (amount && amount.folders !== before?.folders) {
+              this.#log(`waiting for your OK on the page: ${count(amount.folders, 'old archive folder')} (${size(amount.bytes)}) would be deleted`);
+            }
+            await this.#save();
+          }
+          this.#archiveFailed = false;
+          return done;
         }
-        await this.#save();
-        return done;
       }
       const { deleted, failed } = await deleteArchives(root, due.map((d) => d.name));
       for (const d of due.filter((d) => deleted.includes(d.name))) {
@@ -462,8 +484,10 @@ export class SessionCleanup {
       }
       for (const f of failed) this.#log(`could not delete archived folder ${f.name}: ${f.reason}`);
       done.failed = failed.length;
+      this.#archiveFailed = failed.length > 0;
       return done;
     } catch (err) {
+      this.#archiveFailed = true;
       this.#log(`the archive was not pruned: ${message(err)}`);
       return null;
     }
@@ -509,7 +533,7 @@ export class SessionCleanup {
       last: this.#saved.last,
       kept: this.#saved.kept.filter((k) => listed(k.id)),
       error: this.#error,
-      archive: { pending: this.#archivePending() },
+      archive: { pending: this.#archivePending(), failed: this.#archiveFailed },
     };
   }
 
@@ -663,6 +687,8 @@ export class SessionCleanup {
     const stillListed = new Set(list.filter((s) => !s.live && s.id).map((s) => s.id));
     this.#saved.kept = [...report.kept, ...this.#saved.kept.filter((k) => !attempted.has(k.id) && stillListed.has(k.id))];
     this.#saved.pending = null;
+    // What was archived can put the archive over its limits: the question shows the amount as it is now.
+    if (!this.#saved.archiveConfirmed && report.removed.some((r) => r.archived)) await this.#pruneArchive();
     this.#saved.last = report;
     await this.#save();
     if (take.length) {

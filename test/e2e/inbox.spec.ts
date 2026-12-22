@@ -193,7 +193,8 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
         needs: [{ kind: 'cleanup', count: 38, afterDays: 3, keepPerRepo: 10, maxPerRun: 20 }, { kind: 'cleanup-kept', sessions: [{ id: 'f79205e2', name: 'checkout-copy', reason }] }],
         says: [
           /Remove 38 stopped sessions nobody needs\?/,
-          /with no activity for more than 3 days, or not among the 10 most recently active in their repo, are removed now and from then on by themselves\./,
+          // The rate is what the OK agrees to: a run takes only so many.
+          /Removed by themselves, up to 20 an hour: stopped sessions with no activity for more than 3 days, or not among the 10 most recently active in their repo\./,
           // What stays and what does not is a promise.
           /Conversations and unsaved work stay; files are kept only within the archive limits\./,
           /1 stopped session kept by the cleanup/,
@@ -237,10 +238,11 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     // Deleting from the archive is asked by itself, with how much would go, and only its own button gives the OK.
     app.demo.useState(onlyTheOrchestrator({}, [{ kind: 'archive-prune', folders: 3, bytes: 1.5 * 1024 ** 3 }]));
     await inbox.reopen();
-    await inbox.assertNeedsSay([/Delete 3 old archive folders \(1\.5 GB\)\?/, /cannot be restored/]);
+    await inbox.assertNeedsSay([/Delete 3 old archive folders \(1\.5 GB\)\?/, /Over the archive limits in Settings\. Deleted files cannot be restored; from then on this happens by itself\./]);
     await inbox.assertNeedsButtons(['Delete them', 'Settings']);
     await inbox.pressNeed('Delete them');
-    await expect.poll(() => sentActions(app)).toEqual([{ action: 'cleanup.confirmArchive', body: {} }]);
+    // The press carries what the card showed: the OK counts for at most that.
+    await expect.poll(() => sentActions(app)).toEqual([{ action: 'cleanup.confirmArchive', body: { folders: 3, bytes: 1.5 * 1024 ** 3 } }]);
   });
 
   demoTest('offers a reply to a session that asked a question in its reply and sends it, not to one with a dialog open, and sends nothing while the answer is empty', async ({ app }) => {

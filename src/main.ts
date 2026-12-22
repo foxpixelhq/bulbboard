@@ -486,7 +486,6 @@ const pollers = {
       if (!checkupStarted) {
         checkupStarted = true;
         pollers.checkup.start();
-        cleanup.start();
         leftovers.start();
       }
     },
@@ -1519,6 +1518,8 @@ server.listen(port, '127.0.0.1', () => {
   void warnIfClaudeOld(run);
   // The checkup starts after the first session list (see the sessions poller).
   for (const poller of Object.values(pollers)) if (poller !== pollers.checkup) poller.start();
+  // Not after the first session list: the archive is kept within its limits also when the list cannot be read.
+  cleanup.start();
   appNotificationsPoller?.start();
   ghPoller.start();
   hooks.start();

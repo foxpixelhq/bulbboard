@@ -649,7 +649,7 @@ export function demoMachine(now: number): DemoMachine {
       },
       kept: [],
       error: null,
-      archive: { pending: null },
+      archive: { pending: null, failed: false },
     },
     // A model switch an hour ago left a test server and its Chrome; this morning's check found a wait loop.
     leftovers: {

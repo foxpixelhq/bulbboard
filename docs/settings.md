@@ -206,12 +206,14 @@ the ones nobody needs by the two settings above, the same way the Remove button 
   only by size. The check runs at the start of each hourly run, also while the cleanup is off, so the archive
   can be over its size limit until the next one. **Deleting from the archive asks for an OK of its own**,
   once, in Calls for you, saying how many folders and how much space would go; the OK for the first cleanup
-  does not count. What is deleted cannot be restored.
+  does not count. It deletes at most what it showed: if more would go by then, nothing is deleted and it shows
+  the new amount. What is deleted cannot be restored. A check that fails, or a folder it cannot delete, is a
+  problem in Health until the next good check; `server.log` says why, and names folders it cannot read.
 - `claude rm` keeps a session whose worktree has uncommitted or unpushed work (when every unpushed commit is on the
   repo's local default branch, the reason says so instead of warning of loss, except in a worktree with a
   submodule). Those stay, and one entry
   in Calls for you says which and why; once the work is committed and pushed, a later run removes them.
-- It runs when the server has its first session list and then once an hour, at most 20 removals a run,
+- It runs when the server starts and then once an hour, at most 20 removals a run,
   and writes each removal to `server.log`. Health shows the last run: what it removed, what it kept and
   why. `claude rm` runs no model (it works with the network cut off), so the usage pause does not stop it.
 - The first cleanup removes nothing by itself: Calls for you shows how many sessions it would remove, with a
