@@ -216,6 +216,18 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     await inbox.assertNeedsSay([], [`checkout-copy: ${reason}`]);
     await app.page.locator('#notices-list .need[data-kind="cleanup-kept"] summary').click();
     await inbox.assertNeedsSay([`checkout-copy: ${reason}`]);
+
+    // With one whose commits the default branch holds, the line does not say removing would lose work.
+    const merged = { id: 'dddd4444', name: 'site-build', reason: 'Every commit is on main.', onBranch: 'main' };
+    app.demo.useState(onlyTheOrchestrator({}, [{ kind: 'cleanup-kept', sessions: [merged] }]));
+    await inbox.reopen();
+    await expect(app.page.locator('#notices-list .need[data-kind="cleanup-kept"] summary')).toHaveText('Why they were kept');
+
+    // With one more that would lose work, the closed line warns again.
+    const lossy = { id: 'eeee5555', name: 'docs-trial', reason: 'Uncommitted changes.' };
+    app.demo.useState(onlyTheOrchestrator({}, [{ kind: 'cleanup-kept', sessions: [merged, lossy] }]));
+    await inbox.reopen();
+    await expect(app.page.locator('#notices-list .need[data-kind="cleanup-kept"] summary')).toHaveText('Why removing would lose work');
   });
 
   demoTest('offers a reply to a session that asked a question in its reply and sends it, not to one with a dialog open, and sends nothing while the answer is empty', async ({ app }) => {

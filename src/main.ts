@@ -182,6 +182,8 @@ if (findingsOffer && guide.findings === null) {
 let token = await loadToken(paths.token);
 // The token and the logs rely on these modes; a folder made earlier, or a log launchd made, may be looser.
 await keepPrivate(paths.dir, ['token', 'server.log', 'server.log.1', 'app-server.log', 'auto-merge.jsonl']);
+// A login item an older version wrote shows under its shell's name in macOS (src/platform/darwin.ts).
+await platform.startAtLogin?.upgrade?.().catch((err) => console.error('Could not update the login item:', err));
 const port = settings.get('port');
 for (const problem of settings.report().problems) console.warn(problem);
 

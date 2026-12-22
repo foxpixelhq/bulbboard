@@ -455,6 +455,19 @@ describe('SessionCleanup', () => {
     const report = (await h.cleanup.run())!;
     assert.deepEqual(report.kept, [{ id: 'aaaa0002', name: 'w-aaaa0002', reason }]);
     assert.ok(h.logs.some((l) => l.endsWith(`kept w-aaaa0002 (aaaa0002): ${reason}`)), h.logs.join('\n'));
+
+    // One whose commits the default branch holds is marked so, through a restart, and the answer to your OK does not
+    // count it among those that would lose work.
+    h.add('aaaa0003', 7);
+    h.answer = (id) => ({ ok: false, code: 'kept', message: `Kept ${id}: ${reason}`, reason, ...(id === 'aaaa0003' ? { onBranch: 'main' } : {}) });
+    const answer = await h.cleanup.confirm();
+    assert.deepEqual(answer, {
+      ok: true,
+      message: 'Removed 0 stopped sessions. Kept 1: removing would lose work (see Calls for you). Kept 1 whose commits are already on the local default branch (see Calls for you).',
+    });
+    const marked = { id: 'aaaa0003', name: 'w-aaaa0003', reason, onBranch: 'main' };
+    const need = buildState(stateWith(h, await h.load())).needsYou.find((n) => n.kind === 'cleanup-kept');
+    assert.deepEqual(need?.kind === 'cleanup-kept' && need.sessions.find((s) => s.id === 'aaaa0003'), marked);
   });
 
   it('removes at most 20 per run, and leaves the rest for the next', async () => {

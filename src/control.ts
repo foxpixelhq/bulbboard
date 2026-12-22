@@ -3,6 +3,7 @@ import type { Room } from './capacity.ts';
 import { ACCESS_DENIED, ACCESS_HINT, type StartCheck } from './macAccess.ts';
 import { type Session, dialogOpen, waitingForText } from './parsers/agents.ts';
 import { UntrustedWorkspaceError, parseBackgroundStart } from './parsers/background.ts';
+import { onDefaultBranch } from './keptCommits.ts';
 import { type RemoveOutcome, parseRemove } from './parsers/remove.ts';
 import type { PtyFactory } from './pty.ts';
 import { type Runner, describeFailure } from './run.ts';
@@ -22,8 +23,11 @@ export type ActionResult =
    */
   | { ok: true; message: string; id?: string; name?: string; details?: string[]; text?: string; queued?: boolean; updating?: boolean; data?: Record<string, unknown> }
   | { ok: false; code: 'invalid' | 'not-found' | 'limit' | 'untrusted' | 'busy' | 'blocked' | 'paused' | 'forbidden' | 'failed'; message: string }
-  /** `claude rm` kept the session: `reason` is the message without "Kept <name>: ", for the cleanup report. */
-  | { ok: false; code: 'kept'; message: string; reason: string };
+  /**
+   * `claude rm` kept the session: `reason` is the message without "Kept <name>: ", for the cleanup report.
+   * `onBranch`: the local default branch that holds every commit it was kept for, so nothing would be lost.
+   */
+  | { ok: false; code: 'kept'; message: string; reason: string; onBranch?: string };
 
 /** Session names go on the command line and into the agent list, so keep them plain. */
 export const SESSION_NAME = /^[A-Za-z0-9][\w.-]{0,47}$/;
@@ -650,6 +654,13 @@ export class SessionControl<S extends Session = Session> {
     }
     if (outcome) {
       const why = outcome.reason ?? 'Removing it would lose work.';
+      const safe = outcome.worktree ? await onDefaultBranch(why, outcome.worktree, this.#options.run, timeoutMs) : null;
+      if (safe) {
+        const reason =
+          `${safe.commits} Every one of these commits is also on the local branch ${safe.branch}, so deleting the worktree would not lose them. ` +
+          `Nothing was deleted${session.live ? ', and it is stopped now' : ''}. Claude Code keeps it while they are on no remote: push ${safe.branch}, then remove it again.`;
+        return { ok: false, code: 'kept', message: `Kept ${label}: ${reason}`, reason, onBranch: safe.branch };
+      }
       // Committing helps only with work; a lock or another session's claim says what to do itself.
       const next = /uncommitted|unpushed/i.test(why)
         ? `Commit and push the work${outcome.worktree ? ` in ${outcome.worktree}` : ''}, then remove it again.`

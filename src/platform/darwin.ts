@@ -1,14 +1,15 @@
 // macOS: the browser through LaunchServices and /usr/bin/open, notifications through osascript, start
 // at login through a LaunchAgent that launchctl loads.
-import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENV_PREFIX, LAUNCH_AGENT_LABEL, NAME } from '../brand.ts';
+import { CLI, ENV_PREFIX, LAUNCH_AGENT_LABEL, NAME } from '../brand.ts';
 import { STATUS_LINE, noticeLine, notificationsOf, type AppWhy } from '../appChannel.ts';
 import { regionOfLocale } from '../language.ts';
 import { appPaths } from '../paths.ts';
 import { type Runner, describeFailure } from '../run.ts';
 import { setupPaths } from '../setup.ts';
+import { writeAtomically } from '../store.ts';
 import { LOGIN_SHELL } from '../serverPath.ts';
 import { loginCommand } from './loginCommand.ts';
 import type { KeepAwakeHold, LoginTarget, Notice, Platform, PlatformDeps, Sent, StartAtLogin } from './types.ts';
@@ -100,10 +101,37 @@ async function notify(notice: Notice, deps: Pick<PlatformDeps, 'notifyExec' | 'e
   return typeof answer === 'string' ? { ...sent, help: HELP_DECLINED[answer], declined: answer } : sent;
 }
 
+const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const logFile = (env: NodeJS.ProcessEnv) => path.join(appPaths(env).dir, 'server.log');
+
+/**
+ * The program the LaunchAgent names first: macOS shows its file name in Login Items, as it has no signature
+ * (docs/mac-app.md, Start at login). In the data folder, so no upgrade or uninstall of the package takes it
+ * away, and the command after it can still say why it starts nothing.
+ */
+const launcherFile = (env: NodeJS.ProcessEnv) => path.join(appPaths(env).dir, NAME);
+const LAUNCHER = `#!/bin/sh
+# ${NAME}'s login item: macOS names it after this file. Written by ${CLI} setup.
+exec ${LOGIN_SHELL} "$@"
+`;
+
+function launcherIntact(env: NodeJS.ProcessEnv): boolean {
+  try {
+    const file = launcherFile(env);
+    return readFileSync(file, 'utf8') === LAUNCHER && (statSync(file).mode & 0o100) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+const writeLauncher = (env: NodeJS.ProcessEnv) => writeAtomically(launcherFile(env), LAUNCHER, 0o700);
+
+/** ProgramArguments from the start, up to the login shell's -lc. */
+const programStart = (program: string) => `<array>\n    <string>${escape(program)}</string>\n    <string>-lc</string>`;
+
 /** The LaunchAgent's plist; its log goes to the data folder of target.env. */
 export function launchAgentPlist(target: LoginTarget): string {
-  const log = path.join(appPaths(target.env).dir, 'server.log');
-  const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const log = logFile(target.env);
   // launchd's own PATH is /usr/bin:/bin:/usr/sbin:/sbin; the recorded one is also what .zprofile sees.
   const environment = target.path
     ? `  <key>EnvironmentVariables</key>
@@ -120,9 +148,7 @@ export function launchAgentPlist(target: LoginTarget): string {
   <key>Label</key>
   <string>${LAUNCH_AGENT_LABEL}</string>
   <key>ProgramArguments</key>
-  <array>
-    <string>${LOGIN_SHELL}</string>
-    <string>-lc</string>
+  ${programStart(launcherFile(target.env))}
     <string>${escape(loginCommand(target))}</string>
   </array>
 ${environment}  <key>RunAtLoad</key>
@@ -145,7 +171,7 @@ ${environment}  <key>RunAtLoad</key>
  * The LaunchAgent in ~/Library/LaunchAgents, which launchd loads at every login. Whether it runs is asked of
  * launchd, not read from the file: Start at login in the settings removes the plist and leaves its server running.
  */
-function launchAgent(deps: Pick<PlatformDeps, 'run' | 'detach' | 'home' | 'uid'>): StartAtLogin {
+function launchAgent(deps: Pick<PlatformDeps, 'run' | 'detach' | 'env' | 'home' | 'uid'>): StartAtLogin {
   const file = setupPaths(deps.home).launchAgent;
   const domain = `gui/${deps.uid}`;
   const service = `${domain}/${LAUNCH_AGENT_LABEL}`;
@@ -166,8 +192,21 @@ function launchAgent(deps: Pick<PlatformDeps, 'run' | 'detach' | 'home' | 'uid'>
     text: launchAgentPlist,
     // launchd reads the folder at login, so the file is all it takes; launchctl is left alone: bootstrap
     // would start a second server beside this one, and bootout of the login item would stop it.
+    intact: () => launcherIntact(deps.env),
+    // A LaunchAgent written before the launcher names zsh first: that one entry changes, the rest stays as
+    // setup wrote it. Only the plist that logs into this data folder, so another server's is left alone.
+    // Remove the zsh rewrite with the next major version: every install has run a newer server by then.
+    upgrade: async () => {
+      const text = await readFile(file, 'utf8').catch(() => null);
+      if (text === null || !text.includes(`<string>${escape(logFile(deps.env))}</string>`)) return;
+      const older = programStart(LOGIN_SHELL);
+      const current = programStart(launcherFile(deps.env));
+      if (!launcherIntact(deps.env)) await writeLauncher(deps.env);
+      if (text.includes(older)) await writeAtomically(file, text.replace(older, () => current), 0o644);
+    },
     enable: async (target) => {
       await mkdir(path.dirname(file), { recursive: true });
+      await writeLauncher(target.env);
       await writeFile(file, launchAgentPlist(target));
       return null;
     },
@@ -178,6 +217,7 @@ function launchAgent(deps: Pick<PlatformDeps, 'run' | 'detach' | 'home' | 'uid'>
     install: async (target, { start, replace }) => {
       await mkdir(path.dirname(file), { recursive: true });
       if (replace) await launchctl(['bootout', service]);
+      await writeLauncher(target.env);
       await writeFile(file, launchAgentPlist(target));
       if (start) {
         const loaded = await launchctl(['bootstrap', domain, file]);
@@ -187,6 +227,7 @@ function launchAgent(deps: Pick<PlatformDeps, 'run' | 'detach' | 'home' | 'uid'>
     uninstall: async () => {
       await launchctl(['bootout', service]);
       await rm(file, { force: true });
+      await rm(launcherFile(deps.env), { force: true });
     },
     service: async (timeoutMs) => {
       const found = await loaded(timeoutMs);

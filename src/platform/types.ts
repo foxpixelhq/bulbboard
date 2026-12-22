@@ -101,6 +101,10 @@ export interface StartAtLogin {
   status(): LoginState;
   /** The file's text for this clone and node. */
   text(target: LoginTarget): string;
+  /** False when a file the text relies on is gone or changed (macOS: the launcher), so it is written again. */
+  intact?(): boolean;
+  /** At server start: brings a file an older version wrote up to date, without the service manager. */
+  upgrade?(): Promise<void>;
   /** On from the next login; the server that runs now is left alone. Why it failed, or null. */
   enable(target: LoginTarget): Promise<string | null>;
   /** Off from the next login; the server that runs now keeps running. Why it failed, or null. */

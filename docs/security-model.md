@@ -244,7 +244,7 @@ once and forget it):
    detached process: `detached: true`, `start_new_session`, `setsid`, a fork into a daemon), and a command that
    writes Bulbboard's own files, or makes a link into them (`ln`, `cp -s` or `-l`, `rsync --link-dest`, which a later write could go through;
    a path is followed link by link, `..` included, as the system walks it): its data folder (settings,
-   guardrails, token, `runtime.json`), `~/Library/LaunchAgents` and the systemd and autostart folders, the
+   guardrails, token, `runtime.json`, and on a Mac the `Bulbboard` script the login item runs), `~/Library/LaunchAgents` and the systemd and autostart folders, the
    shell files a shell outside every session reads (the login-shell files the LaunchAgent's `zsh -lc` reads, and
    `.zshrc` and `.bashrc`, which your next terminal reads), `~/Applications/Bulbboard.app`, the install the
    hook runs from (but its `.claude/worktrees`, where workers on Bulbboard itself work), and Claude Code's
