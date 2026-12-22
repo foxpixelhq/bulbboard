@@ -443,13 +443,19 @@ export class SessionRelays {
 /**
  * Waits for the state itself: the real server has read Claude Code's session list once (`sources.sessions` in its
  * /api/state has an `updatedAt`), however long a busy machine takes to start it and run the fake claude; the test's
- * own time limit bounds it. A read that failed fails at once, with its error.
+ * own time limit bounds it. A read that failed is waited through, as the server's poller tries again by itself (a
+ * first read on a busy Mac can fail): each new error is said once, so when the limit ends the wait its output names
+ * the last one (node:test's own message for a timed-out hook cannot carry it).
  */
-export async function sessionsRead(state: () => Promise<unknown>): Promise<void> {
+export async function sessionsRead(state: () => Promise<unknown>, say: (line: string) => void = (line) => console.log(`# ${line}`)): Promise<void> {
+  let last: string | null = null;
   for (;;) {
     const read = ((await state()) as { sources?: { sessions?: { updatedAt: number | null; error: string | null } } }).sources?.sessions;
-    if (read?.error) throw new Error(`the server could not read the sessions: ${read.error}`);
     if (read?.updatedAt) return;
+    if (read?.error && read.error !== last) {
+      last = read.error;
+      say(`the server could not read the sessions yet, and tries again: ${last}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
