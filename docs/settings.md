@@ -207,8 +207,8 @@ the ones nobody needs by the two settings above, the same way the Remove button 
   can be over its size limit until the next one. **Deleting from the archive asks for an OK of its own**,
   once, in Calls for you, saying how many folders and how much space would go; the OK for the first cleanup
   does not count. It deletes at most what it showed: if more would go by then, nothing is deleted and it shows
-  the new amount. What is deleted cannot be restored. A check that fails, or a folder it cannot delete, is a
-  problem in Health until the next good check; `server.log` says why, and names folders it cannot read.
+  the new amount. What is deleted cannot be restored. A check that fails, or a folder it cannot read or
+  delete, is a problem in Health until the next good check; `server.log` names it and says why.
 - `claude rm` keeps a session whose worktree has uncommitted or unpushed work (when every unpushed commit is on the
   repo's local default branch, the reason says so instead of warning of loss, except in a worktree with a
   submodule). Those stay, and one entry

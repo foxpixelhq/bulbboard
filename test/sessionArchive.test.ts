@@ -133,6 +133,21 @@ describe('archiveTmp', () => {
     await assert.rejects(archiveTmp(dir, root(), 'w-5', NOW), { code: 'ENOENT' });
   });
 
+  it('measures a scratch folder with more files below it than one call takes arguments', async (t) => {
+    const dir = job({ 'a.md': 1, 'node_modules/.pnpm/x': 1 });
+    const { readdir, lstat } = fsPromises;
+    const many = Array.from({ length: 200_000 }, (_, i) => ({ name: `f${i}`, isDirectory: () => false, isFile: () => true }));
+    t.mock.method(fsPromises, 'readdir', async (folder: string, options: object) => (folder.endsWith('.pnpm') ? many : readdir(folder, options as never)));
+    t.mock.method(fsPromises, 'lstat', async (file: string) => (file.includes(`.pnpm${path.sep}`) ? { size: 1 } : lstat(file)));
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    const result = await archiveTmp(dir, root(), 'w-6', NOW);
+    assert.deepEqual(result!.scratch, { items: 1, bytes: 200_000 });
+  });
+
   it('leaves out what a scratch marker names, counts only what it keeps, and follows no link', async () => {
     const outside = scratch(null, 'archive-outside');
     fill(outside, { 'secret.txt': 5 });

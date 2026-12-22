@@ -67,6 +67,8 @@ export interface ArchiveResult {
   scratch: Amount;
   /** Files over the limit per session, with their paths under tmp/. */
   tooBig: Amount & { names: string[] };
+  /** Why the time of the copy could not be recorded. */
+  undated?: string;
 }
 
 export interface ArchiveEntry {
@@ -101,11 +103,11 @@ const recordOf = (dir: string) => path.join(path.dirname(dir), `.${path.basename
 const sum = (files: ReadonlyArray<{ bytes: number }>) => files.reduce((total, f) => total + f.bytes, 0);
 
 /** Every file and link under `dir`, with its own size: a link is never followed. */
-async function filesUnder(dir: string): Promise<Array<{ file: string; bytes: number }>> {
-  const found: Array<{ file: string; bytes: number }> = [];
+async function filesUnder(dir: string, found: Array<{ file: string; bytes: number }> = []): Promise<Array<{ file: string; bytes: number }>> {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const file = path.join(dir, e.name);
-    if (e.isDirectory()) found.push(...(await filesUnder(file)));
+    // One shared list: a subtree passed on as call arguments overflows the stack when it is large.
+    if (e.isDirectory()) await filesUnder(file, found);
     else found.push({ file, bytes: (await lstat(file)).size });
   }
   return found;
@@ -208,8 +210,8 @@ export async function archiveTmp(
     throw err;
   }
   // Not written: the time stays unknown and age never takes the folder.
-  await writeAtomically(recordOf(dir), `${now}\n`).catch(() => {});
-  return { dir, files, scratch, tooBig };
+  const undated = await writeAtomically(recordOf(dir), `${now}\n`).then(() => undefined, (err: Error) => err.message);
+  return { dir, files, scratch, tooBig, ...(undated && { undated }) };
 }
 
 /** Whether there is an archive to delete from; throws when its root is a link or no folder. */

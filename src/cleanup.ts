@@ -341,6 +341,8 @@ export class SessionCleanup {
   #error: string | null = null;
   /** The latest prune could not run or could not delete something; the next good one clears it. */
   #archiveFailed = false;
+  /** The start run found no session list: it runs again on the first one. */
+  #missedList = false;
   /** The review folders the log last said would go, before the first OK: said again only when they change. */
   #reviewsWaiting = '';
 
@@ -385,11 +387,18 @@ export class SessionCleanup {
   start(): void {
     if (this.#started) return;
     this.#started = true;
-    const tick = async () => {
-      await this.run();
+    const tick = async (atStart = false) => {
+      await this.run(atStart);
       if (this.#started) this.#timer = setTimeout(() => void tick(), this.#deps.everyMs ?? RUN_EVERY_MS);
     };
-    void tick();
+    void tick(true);
+  }
+
+  /** The session list was read: the run that missed it at the start goes now, not an hour later. */
+  listRead(): void {
+    if (!this.#missedList || !this.#started) return;
+    this.#missedList = false;
+    void this.run();
   }
 
   stop(): void {
@@ -399,8 +408,8 @@ export class SessionCleanup {
   }
 
   /** One run, after any run in progress. Before the first confirmation it only counts what is due. */
-  run(): Promise<CleanupReport | null> {
-    return this.#enqueue(() => this.#runOnce()).catch((err: unknown) => {
+  run(atStart = false): Promise<CleanupReport | null> {
+    return this.#enqueue(() => this.#runOnce(atStart)).catch((err: unknown) => {
       this.#error = message(err);
       this.#log(`run failed: ${this.#error}`);
       return null;
@@ -449,10 +458,18 @@ export class SessionCleanup {
   async #pruneArchive(shown?: ArchivePending): Promise<(Amount & { failed: number }) | null> {
     const root = this.#deps.archiveDir;
     try {
-      await clearStaging(root);
+      // What this pass could not clear or measure: a problem, but it stops no pruning of the rest.
+      let trouble = 0;
+      await clearStaging(root).catch((err: unknown) => {
+        trouble++;
+        this.#log(`a half-made copy could not be removed: ${message(err)}`);
+      });
       const limits = this.#deps.archiveLimits();
       const on = limits.maxBytes > 0 || limits.maxDays > 0;
-      const unreadable = (name: string, reason: string) => this.#log(`could not read archived folder ${name}: ${reason}`);
+      const unreadable = (name: string, reason: string) => {
+        trouble++;
+        this.#log(`could not read archived folder ${name}: ${reason}`);
+      };
       const due = on ? planArchivePrune(await readArchive(root, unreadable), limits, this.#now()) : [];
       const amount = due.length ? { folders: due.length, bytes: due.reduce((total, d) => total + d.bytes, 0) } : null;
       const done = { items: 0, bytes: 0, failed: 0 };
@@ -471,7 +488,7 @@ export class SessionCleanup {
             }
             await this.#save();
           }
-          this.#archiveFailed = false;
+          this.#archiveFailed = trouble > 0;
           return done;
         }
       }
@@ -484,7 +501,7 @@ export class SessionCleanup {
       }
       for (const f of failed) this.#log(`could not delete archived folder ${f.name}: ${f.reason}`);
       done.failed = failed.length;
-      this.#archiveFailed = failed.length > 0;
+      this.#archiveFailed = failed.length > 0 || trouble > 0;
       return done;
     } catch (err) {
       this.#archiveFailed = true;
@@ -575,7 +592,7 @@ export class SessionCleanup {
     }
   }
 
-  async #runOnce(): Promise<CleanupReport | null> {
+  async #runOnce(atStart: boolean): Promise<CleanupReport | null> {
     // First, whatever the settings say and whether or not the sessions can be read.
     const pruned = await this.#pruneArchive();
     const policy = this.#deps.policy();
@@ -589,7 +606,17 @@ export class SessionCleanup {
       return null;
     }
     const now = this.#now();
-    const list = await this.#deps.listSessions();
+    let list: ListedSession[];
+    try {
+      list = await this.#deps.listSessions();
+    } catch (err) {
+      // At the start the list may simply not be there yet: no failed cleanup, listRead() runs it again.
+      if (!atStart) throw err;
+      this.#missedList = true;
+      this.#log(`${message(err)}; it runs again once the sessions are read`);
+      return null;
+    }
+    this.#missedList = false;
     await this.#pruneReviews(list, now);
     const reviewOf = await reviewLookup(this.#deps.reviewsDir);
     const repos = this.#deps.repoPaths();
@@ -664,6 +691,7 @@ export class SessionCleanup {
       // Its tmp/ is still in place: the copy would only be a second one.
       if (archived?.dir && !gone) await removeArchive(archived.dir).catch(() => {});
       const copy = gone ? archived : null;
+      if (copy?.dir && copy.undated) this.#log(`could not record when ${copy.dir} was copied, so age never deletes it: ${copy.undated}`);
       if (result.ok) {
         const skipped: LeftOut | null =
           copy && (copy.scratch.items || copy.tooBig.items) ? { scratch: copy.scratch, tooBig: { items: copy.tooBig.items, bytes: copy.tooBig.bytes } } : null;

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -659,7 +661,7 @@ describe('SessionCleanup', () => {
     assert.deepEqual(needs(cleanup), []);
   });
 
-  it('prunes at the start of a run also while cleanup is off or the list cannot be read, and a failed prune stops no removal', async () => {
+  it('prunes at the start of a run also while cleanup is off or the list cannot be read, and a failed prune stops no removal', async (t) => {
     const h = await harness();
     mkdirSync(path.dirname(h.stateFile), { recursive: true });
     writeFileSync(h.stateFile, JSON.stringify({ confirmed: true, archiveConfirmed: true }));
@@ -695,6 +697,35 @@ describe('SessionCleanup', () => {
     assert.ok(h.logs.some((l) => l.includes('could not delete archived folder c: ')), h.logs.join('\n'));
     await cleanup.run();
     assert.equal(failed(), false, 'the next good prune clears it');
+
+    // One that cannot be measured is outside the size limit: a problem until it can be.
+    chmodSync(path.join(h.archiveDir, 'locked', 'inner'), 0o000);
+    await cleanup.run();
+    chmodSync(path.join(h.archiveDir, 'locked', 'inner'), 0o700);
+    assert.equal(failed(), true);
+    rmSync(path.join(h.archiveDir, 'locked'), { recursive: true });
+    await cleanup.run();
+    assert.equal(failed(), false);
+
+    // A half-made copy that will not go is said, and stops no pruning.
+    mkdirSync(path.join(h.archiveDir, '.staging-stuck'));
+    const { rm } = fsPromises;
+    t.mock.method(fsPromises, 'rm', async (file: string, options?: object) => {
+      if (file.endsWith('.staging-stuck')) throw new Error('EPERM');
+      return rm(file, options);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    h.archived('f', 200);
+    await cleanup.run();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    assert.ok(!h.folders().includes('f'), h.folders().join());
+    assert.equal(failed(), true);
+    assert.ok(h.logs.some((l) => l.includes('a half-made copy could not be removed: EPERM')), h.logs.join('\n'));
     rmSync(h.archiveDir, { recursive: true });
 
     // The archive moved away and linked: nothing in it is deleted, and the removals go on.
@@ -712,7 +743,7 @@ describe('SessionCleanup', () => {
     assert.equal(failed(), true);
   });
 
-  it('takes the archive’s OK only for at most what the card showed, and keeps that amount current', async () => {
+  it('takes the archive’s OK only for at most what the card showed, and keeps that amount current', async (t) => {
     const h = await harness();
     mkdirSync(path.dirname(h.stateFile), { recursive: true });
     writeFileSync(h.stateFile, JSON.stringify({ confirmed: true }));
@@ -748,22 +779,66 @@ describe('SessionCleanup', () => {
     assert.equal(h.folders().length, 2, 'it asks again instead of deleting');
     assert.deepEqual(asked(), { folders: 2, bytes: 120 });
 
-    // Fewer than shown is within the OK.
+    // An archive that cannot be checked takes no OK.
     h.limits = { maxBytes: 100, maxDays: 0 };
+    const moved = path.join(h.root, 'moved');
+    renameSync(h.archiveDir, moved);
+    symlinkSync(moved, h.archiveDir);
+    assert.deepEqual(await cleanup.confirmArchive({ folders: 2, bytes: 120 }), { ok: false, code: 'failed', message: 'The archive could not be checked, so nothing was deleted (see server.log).' });
+    assert.equal(saved().archiveConfirmed, false);
+    assert.equal(readdirSync(moved).filter((n) => !n.startsWith('.')).length, 2);
+    rmSync(h.archiveDir);
+    renameSync(moved, h.archiveDir);
+
+    // Fewer than shown is within the OK.
     assert.deepEqual(await cleanup.confirmArchive({ folders: 2, bytes: 120 }), { ok: true, message: 'Deleted 1 old archive folder (60 B).' });
     assert.equal(h.folders().length, 1);
     assert.equal(saved().archiveConfirmed, true);
+
+    // A copy whose time cannot be written is said: age will never delete it.
+    const { rename } = fsPromises;
+    t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+      if (to.endsWith('.archived')) throw new Error('ENOSPC');
+      return rename(from, to);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    h.add('bbbb0002', 9, { files: { 'x.md': 'x' } });
+    await cleanup.run();
+    assert.ok(h.logs.some((l) => /could not record when .*bbbb0002 was copied, so age never deletes it: ENOSPC/.test(l)), h.logs.join('\n'));
+  });
+
+  it('says how many folders the OK could not delete', async () => {
+    const h = await harness();
+    mkdirSync(path.dirname(h.stateFile), { recursive: true });
+    writeFileSync(h.stateFile, JSON.stringify({ confirmed: true }));
+    h.limits = { maxBytes: 10, maxDays: 0 };
+    const cleanup = await h.load();
+    h.archived('a', 60);
+    await cleanup.run();
+    // Nothing can be taken out of a root that is read-only.
+    chmodSync(h.archiveDir, 0o500);
+    const answer = await cleanup.confirmArchive({ folders: 1, bytes: 60 });
+    chmodSync(h.archiveDir, 0o700);
+    assert.deepEqual(answer, { ok: true, message: 'Deleted 0 old archive folders (0 B). 1 could not be deleted (see server.log).' });
   });
 });
 
 describe('the server', () => {
-  it('runs the cleanup from its start, also when the session list was never read', { timeout: 60_000 }, async (t) => {
+  it('runs the cleanup from its start, without the session list, and again once the list is read', { timeout: 60_000 }, async (t) => {
     const home = scratch(t, 'cleanup-server');
     const bin = path.join(home, 'bin');
     mkdirSync(bin);
     symlinkSync(process.execPath, path.join(bin, 'node'));
-    // A claude that answers its version and fails to list its sessions, every time.
-    writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ncase "$1" in --version) echo "2.1.330 (Claude Code)";; *) exit 1;; esac\n', { mode: 0o755 });
+    // A claude that answers its version and fails to list its sessions until `back` is there; then one session, stopped long ago.
+    const back = path.join(home, 'back');
+    const stopped = JSON.stringify([{ sessionId: 's-1', id: 'aaaa0002', cwd: home, kind: 'background', state: 'done', name: 'old' }]);
+    writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\ncase "$1" in --version) echo "2.1.330 (Claude Code)";; agents) [ -f '${back}' ] || exit 1; echo '${stopped}';; *) exit 1;; esac\n`, { mode: 0o755 });
+    mkdirSync(path.join(home, '.claude', 'jobs', 'aaaa0002'), { recursive: true });
+    writeFileSync(path.join(home, '.claude', 'jobs', 'aaaa0002', 'state.json'), JSON.stringify({ updatedAt: '2026-01-01T00:00:00.000Z' }));
     // An archive folder copied long ago: the run has something to ask about.
     const archive = path.join(home, '.config', 'bulbboard', 'archive', 'sessions');
     mkdirSync(path.join(archive, 'old-aaaa0001'), { recursive: true });
@@ -777,6 +852,16 @@ describe('the server', () => {
     assert.equal(last.sources.sessions.updatedAt, null, 'the list was never read');
     assert.deepEqual(last.needsYou.filter((n) => n.kind === 'archive-prune'), [{ kind: 'archive-prune', folders: 1, bytes: 5, weight: 'blocking' }]);
     assert.ok(existsSync(path.join(archive, 'old-aaaa0001')), 'asked, not deleted');
+
+    // The outage outlasts the start run, which is no failed cleanup; the next good list runs it again, not an hour later.
+    for (const end = Date.now() + 30_000; !server.output().includes('it runs again once') && Date.now() < end; ) await sleep(100);
+    assert.ok(server.output().includes('it runs again once'), server.output());
+    assert.equal((await state()).cleanup!.error, null);
+    writeFileSync(back, '');
+    for (const end = Date.now() + 30_000; (await state()).cleanup!.pending !== 1 && Date.now() < end; ) await sleep(100);
+    last = await state();
+    assert.equal(last.cleanup!.pending, 1);
+    assert.equal(last.cleanup!.error, null);
   });
 });
 

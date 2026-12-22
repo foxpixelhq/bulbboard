@@ -488,6 +488,7 @@ const pollers = {
         pollers.checkup.start();
         leftovers.start();
       }
+      cleanup.listRead();
     },
   }),
   mcp: new Poller('mcp', () => fetchMcp(run, TIMING.timeout.mcpMs), { intervalMs: TIMING.poll.mcpMs }),
