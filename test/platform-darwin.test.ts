@@ -6,6 +6,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { darwinPlatform, launchAgentPlist } from '../src/platform/darwin.ts';
 import { fakeMachine } from './platform-helpers.ts';
+import { appPaths } from '../src/paths.ts';
+import { emptySessionList, scratch, startBulbboard } from './helpers.ts';
+
+const launcherOf = (env: NodeJS.ProcessEnv) => path.join(appPaths(env).dir, 'Bulbboard');
 
 const SERVICE = 'gui/501/com.bulbboard.server';
 const NODE = '/Users/ada/.nvm/versions/node/v24.3.0/bin/node';
@@ -48,7 +52,44 @@ describe('darwin platform', () => {
     assert.deepEqual(login.status(), { on: true, file: agent });
     assert.equal(await login.disable(), null);
     assert.equal(existsSync(agent), false);
+    // The job launchd already loaded still names it, and `kickstart -k` after an update starts it again.
+    assert.ok(existsSync(launcherOf(target.env)), 'disable keeps the launcher');
     assert.deepEqual(recorded.calls, [], 'launchctl is left alone: the server that runs now keeps running');
+  });
+
+  it('upgrade gives an older LaunchAgent the launcher and changes nothing else in it; any other plist is left alone', async () => {
+    const current = (m: ReturnType<typeof mac>) => launchAgentPlist(m.target);
+    const older = (m: ReturnType<typeof mac>) => current(m).replace(`<string>${launcherOf(m.target.env)}</string>`, '<string>/bin/zsh</string>');
+    const rows: Array<[string, (m: ReturnType<typeof mac>) => string | null, ((m: ReturnType<typeof mac>) => string | null), boolean]> = [
+      ['an older one', older, current, true],
+      ['a current one whose launcher is gone', current, current, true],
+      ['another data folder’s', (m) => older(m).replaceAll('server.log', 'other.log'), (m) => older(m).replaceAll('server.log', 'other.log'), false],
+      ['one written by hand', () => '<plist/>', () => '<plist/>', false],
+      ['none', () => null, () => null, false],
+    ];
+    for (const [what, before, after, launcher] of rows) {
+      const m = mac();
+      mkdirSync(path.dirname(m.agent), { recursive: true });
+      const text = before(m);
+      if (text !== null) writeFileSync(m.agent, text);
+      await m.login.upgrade!();
+      assert.equal(existsSync(m.agent) ? readFileSync(m.agent, 'utf8') : null, after(m), what);
+      assert.equal(existsSync(launcherOf(m.target.env)), launcher, what);
+      assert.deepEqual(m.recorded.calls, [], what);
+    }
+  });
+
+  it('the server upgrades an older LaunchAgent when it starts', { skip: process.platform !== 'darwin' }, async (t) => {
+    const home = scratch(t, 'upgrade-login');
+    const env = { HOME: home, BULBBOARD_HOME: path.join(home, 'data'), PATH: `${emptySessionList(home)}:/usr/bin:/bin` };
+    const agent = path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist');
+    const current = launchAgentPlist({ projectRoot: '/Users/ada/code/bulbboard', node: NODE, env });
+    mkdirSync(path.dirname(agent), { recursive: true });
+    writeFileSync(agent, current.replace(`<string>${launcherOf(env)}</string>`, '<string>/bin/zsh</string>'));
+    const server = await startBulbboard(env);
+    t.after(() => server.stop());
+    assert.equal(readFileSync(agent, 'utf8'), current);
+    assert.ok(existsSync(launcherOf(env)));
   });
 
   it('install replaces a loaded agent and bootstraps it; without start it only writes', async () => {
@@ -71,12 +112,16 @@ describe('darwin platform', () => {
   });
 
   it('uninstall boots the agent out and removes its file', async () => {
-    const { login, agent, recorded } = mac();
+    const machine = mac();
+    const { login, agent, recorded } = machine;
     mkdirSync(path.dirname(agent), { recursive: true });
+    mkdirSync(path.dirname(launcherOf(machine.deps.env)), { recursive: true });
     writeFileSync(agent, 'old');
+    writeFileSync(launcherOf(machine.deps.env), '');
     await login.uninstall();
     assert.deepEqual(recorded.calls, [`run launchctl bootout ${SERVICE}`]);
     assert.equal(existsSync(agent), false);
+    assert.equal(existsSync(launcherOf(machine.deps.env)), false);
   });
 
   it('reads the pid launchd runs from launchctl print, and nothing from a failed print', async () => {

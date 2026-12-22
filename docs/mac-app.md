@@ -163,3 +163,15 @@ Mac app also adds the app to Login Items. It takes effect at your next login: la
 server that runs now keeps running until you quit with Stop everything or log out. Nothing is started
 or stopped at the moment you switch it. When the server starts at login already (`npm run setup` wrote
 its LaunchAgent) and the app does not, the Mac app offers **Open the app at login too** under it.
+
+In System Settings › General › Login Items & Extensions › Allow in the Background, the server's item is
+**Bulbboard**, "item from an unidentified developer", with a generic icon, with or without the Mac app. The
+LaunchAgent's first program is a three-line script named `Bulbboard` in the data folder
+(`~/.config/bulbboard/Bulbboard`), which hands its arguments to `/bin/zsh`, and macOS names the item after
+it. Apple: when it can't attribute a LaunchAgent to an app and the executable isn't signed, System Settings
+shows the executable name from `ProgramArguments`
+([Updating helper executables](https://developer.apple.com/documentation/servicemanagement/updating-helper-executables-from-earlier-versions-of-macos)).
+The same page says why `AssociatedBundleIdentifiers`, which would add the app's icon, is not used: the
+program's Team Identifier must match the app's, and neither `/bin/zsh` nor the app, signed ad-hoc on your
+Mac, has one that could. A LaunchAgent an older version wrote gets the script the next time the server
+starts, or with `bulbboard setup`; macOS may then say once that a background item was added.

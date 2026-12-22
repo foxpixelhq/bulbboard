@@ -561,7 +561,7 @@ export async function setStartAtLogin(
   const stable = stableOf(ctx, 'start at login');
   if (!stable.ok) return { ok: false, code: 'invalid', message: stable.reason };
   const target = loginTargetOf(stable, ctx.env);
-  if (login.status().on && current === login.text(target)) return { ok: true, message: 'Bulbboard already starts at login.' };
+  if (login.status().on && current === login.text(target) && login.intact?.() !== false) return { ok: true, message: 'Bulbboard already starts at login.' };
   const problem = await login.enable(target);
   if (problem) return { ok: false, code: 'failed', message: problem };
   return {
@@ -891,7 +891,7 @@ export async function planInstall(ctx: InstallContext, options: InstallOptions):
     const target = loginTargetOf(loginStable, ctx.env);
     const text = login.text(target);
     const current = await readText(login.file);
-    if (current === text && login.status().on) {
+    if (current === text && login.status().on && login.intact?.() !== false) {
       steps.push({ id: 'login', label: 'Start at login', detail: `${login.file} is up to date.` });
     } else {
       const settingsPort = Number((JSON.parse((await readText(app.settings)) ?? '{}') as { port?: unknown }).port) || SETTINGS.port.default;

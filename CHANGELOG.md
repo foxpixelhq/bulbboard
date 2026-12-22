@@ -7,6 +7,11 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS names Bulbboard's background item **Bulbboard** in Login Items, not zsh. A login item written before is updated the
+  next time the server starts.
+
 ### Added
 
 - Agent notes opens on **Waiting for you**: the guardrails to approve and the reviews with an open MUST, each a tile with one
