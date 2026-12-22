@@ -440,6 +440,20 @@ export class SessionRelays {
   }
 }
 
+/**
+ * Waits for the state itself: the real server has read Claude Code's session list once (`sources.sessions` in its
+ * /api/state has an `updatedAt`), however long a busy machine takes to start it and run the fake claude; the test's
+ * own time limit bounds it. A read that failed fails at once, with its error.
+ */
+export async function sessionsRead(state: () => Promise<unknown>): Promise<void> {
+  for (;;) {
+    const read = ((await state()) as { sources?: { sessions?: { updatedAt: number | null; error: string | null } } }).sources?.sessions;
+    if (read?.error) throw new Error(`the server could not read the sessions: ${read.error}`);
+    if (read?.updatedAt) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 /** Waits for the state itself: tries `check` every 20 ms until it holds, and fails with `what` after `limitMs`. */
 export async function waitFor(check: () => boolean, what: string, limitMs = 30_000): Promise<void> {
   const until = Date.now() + limitMs;

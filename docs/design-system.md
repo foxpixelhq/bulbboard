@@ -494,7 +494,10 @@ replaces texts such as "Nothing planned." Accepted with its mockups: "1 ok 2 tak
   that holds them across; down, the block grows to the height the window leaves under what stands above it (never so
   far that the page scrolls for it; on a phone, where the header takes most of the screen, 260 px) and the view stands in
   the middle of its free height (what the boxes before it leave). In one panel among others (Activity's tokens) the
-  panel keeps its own height. The visual tests measure both in every view, width and theme.
+  panel keeps its own height. The visual tests measure both in every view, width and theme. The block that holds an
+  empty view has the class `empty-holder`: the rule that stretches it names that class before `:has(> .empty-view)`,
+  never a bare `:has()`, which makes every element of the page a subject and costs CPU on each change anywhere. A new
+  holder gets the class, and the visual tests fail on an empty view whose block is not a flex column.
 - **Spacing**: every canvas is its ink plus 14 px of air above and below (`AIR`); the line 12 under the canvas. There is no
   fixed distance to the title above it: the centre decides.
 - **At most one action** under the line, only where the next step is outside the view: Repos, **Add repo

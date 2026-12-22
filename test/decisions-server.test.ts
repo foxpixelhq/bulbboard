@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { DashboardState } from '../src/state.ts';
 import { AGREED_IN_CHAT } from '../src/guardrails.ts';
 import { projectFolder } from '../src/transcripts.ts';
-import { SessionRelays, startBulbboard } from './helpers.ts';
+import { SessionRelays, sessionsRead, startBulbboard } from './helpers.ts';
 
 describe('the decision register in the running server', () => {
   const TOKEN = 'test-token-0123456789';
@@ -53,7 +53,8 @@ describe('the decision register in the running server', () => {
     server = started.child;
     port = started.port;
     // Who calls is told by the session list, so the tests begin once it has been read.
-    await until('the sessions are listed', async () => (JSON.stringify((await call('GET', '/api/sessions')).body).includes('worker-sid') ? true : null));
+    await sessionsRead(async () => (await call('GET', '/api/state')).body);
+    assert.match(JSON.stringify((await call('GET', '/api/sessions')).body), /worker-sid/, 'the sessions are listed');
   });
 
   after(async () => {

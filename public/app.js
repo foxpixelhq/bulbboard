@@ -931,10 +931,10 @@ function drawReposSection() {
     [s.repos.map((r) => ({ ...r, sessions: withoutContext(r.sessions) })), s.roots, s.duplicates, s.sources.repos.updatedAt === null, ui.filter, ui.liveOnly, [...ui.openRepos], ui.confirmTakeOver, ui.confirmRemove, ui.confirmRestart, actionsFor('session:', 'start:', 'removed:', 'hide:', 'show:')],
     renderRepos,
   );
-  // The background sessions with the buttons for all of them, and the starts that wait for room; the minute is in the
-  // key so "started 40 min ago" keeps up.
+  // The background sessions with the buttons for all of them, and the starts that wait for room; "started 40 min ago"
+  // keeps up in place (a <time>), so the minute is not in the key.
   const background = backgroundSessions().map((x) => [x.sessionId, sessionName(x), shownActivity(x), x.context?.model ?? null, x.startedAt]);
-  section('fleet', [background, s.repos.map((r) => r.name), s.fleet, ui.confirmStopAll, ui.queueEdit?.key, actionsFor('fleet', 'queue'), Math.floor(Date.now() / 60_000)], renderFleet);
+  section('fleet', [background, s.repos.map((r) => r.name), s.fleet, ui.confirmStopAll, ui.queueEdit?.key, actionsFor('fleet', 'queue')], renderFleet);
 }
 
 function drawTasksSection() {
@@ -1080,7 +1080,7 @@ function sectionPlace(s) {
   if (placed.has(s.id)) return placed.get(s.id).body;
   const own = $(`view-${s.id}`);
   if (own) return own;
-  const body = h('div', { class: 'section-body' });
+  const body = h('div', { class: 'section-body empty-holder' });
   const el = h(
     'section',
     { class: 'view', id: `view-${s.id}`, 'aria-labelledby': `${s.id}-title`, dataset: { section: s.id, module: s.module }, hidden: true },
@@ -5672,7 +5672,7 @@ function renderRepos() {
   $('repo-filters').hidden = noRepos();
   if (state.repos.length === 0) {
     const add = h('button', { type: 'button', class: 'quiet-button', dataset: { key: 'repos-empty:folders' }, onclick: () => openSettingsAt('repos') }, 'Add repo folders…');
-    fill(list, h('li', { class: 'empty' }, noRepos() ? emptyView('repos', { action: add }) : 'Scanning for repos…'));
+    fill(list, h('li', { class: 'empty empty-holder' }, noRepos() ? emptyView('repos', { action: add }) : 'Scanning for repos…'));
     return;
   }
 
@@ -7907,13 +7907,17 @@ function renderFleet() {
   );
 }
 
-/** A background session as a tile: its lamp and word, and which model it runs and since when. */
+/**
+ * A background session as a tile: its lamp and word, and which model it runs and since when. The age is a <time>
+ * the page's clock keeps up in place, so a poll in the next minute draws none of the tiles again.
+ */
 function backgroundTile(x) {
   const shown = shownActivity(x);
-  const model = x.context?.model ? familyOf(x.context.model) : null;
-  const since = x.startedAt ? `started ${ago(x.startedAt)}` : null;
-  const text = [model && model !== 'other' ? `${model.charAt(0).toUpperCase()}${model.slice(1)}` : null, since].filter(Boolean).join(', ');
-  return tile({ tone: shown === 'busy' ? 'ok' : shown === 'waiting' ? 'warn' : 'off', weight: shown === 'waiting' ? 'needs' : 'calm', lamp: shown, name: sessionName(x), word: lampWord(shown), text: text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : null, key: `fleet:${x.sessionId}` });
+  const family = x.context?.model ? familyOf(x.context.model) : null;
+  const model = family && family !== 'other' ? `${family.charAt(0).toUpperCase()}${family.slice(1)}` : null;
+  const since = x.startedAt ? [model ? ', started ' : 'Started ', time(x.startedAt)] : null;
+  const text = model || since ? [model, since, '.'] : null;
+  return tile({ tone: shown === 'busy' ? 'ok' : shown === 'waiting' ? 'warn' : 'off', weight: shown === 'waiting' ? 'needs' : 'calm', lamp: shown, name: sessionName(x), word: lampWord(shown), text, key: `fleet:${x.sessionId}` });
 }
 
 /**
@@ -7948,7 +7952,7 @@ function startQueueList() {
                 e.editable
                   ? h('button', { type: 'button', class: 'link-button queue-name', title: `Edit ${e.name}`, 'aria-label': `Edit ${e.name}`, disabled: pending, dataset: { key: `queue-edit:${e.key}` }, onclick: () => openQueueEdit(e) }, e.name)
                   : h('strong', {}, e.name),
-                h('small', { class: 'block', dataset: { healthText: '' }, title: e.why }, `${what[e.kind] ?? e.kind} in ${e.kind === 'review' ? 'the reviews folder' : where(e.cwd)}, queued ${ago(e.queuedAt)}${e.fromPage ? '' : ' by a session'}.`),
+                h('small', { class: 'block', dataset: { healthText: '' }, title: e.why }, `${what[e.kind] ?? e.kind} in ${e.kind === 'review' ? 'the reviews folder' : where(e.cwd)}, queued `, time(e.queuedAt), `${e.fromPage ? '' : ' by a session'}.`),
                 flashLine(key),
               ),
               h('div', { class: 'queue-buttons' }, button('Cancel', () => act('queue.cancel', { key: e.key }, key), { key, pending })),
@@ -7958,7 +7962,7 @@ function startQueueList() {
       : null,
     flashLine('queue-note'),
     // What started from the queue: one short line each, the failure's message as its tooltip.
-    started.map((o) => h('small', { class: 'block queue-done', dataset: { healthText: '' }, title: o.ok ? null : o.message }, `${o.name} ${o.ok ? 'started' : 'could not start'} ${ago(o.at)}.`)),
+    started.map((o) => h('small', { class: 'block queue-done', dataset: { healthText: '' }, title: o.ok ? null : o.message }, `${o.name} ${o.ok ? 'started' : 'could not start'} `, time(o.at), '.')),
   );
 }
 

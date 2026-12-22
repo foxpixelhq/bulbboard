@@ -141,7 +141,7 @@ export const nameParts = (name) => name.split(/(?<=:)/);
  * fails); `calm` has no fill and a quieter sentence (every other item of a section). `tone` is its left edge: warn
  * (needs you), bad (fails), ok (works) or off. What the tile holds under its sentence (`details`) and its button
  * (`foot`) are given whole; the foot stands at the tile's foot, so the buttons of a row share a line.
- * @param {{ tone: 'warn' | 'bad' | 'ok' | 'off', weight: 'needs' | 'calm', lamp: LampState, name: string, word?: string | null, wordState?: LampState, text?: string | null, tip?: string | null, details?: Child, foot?: Child, key?: string }} item
+ * @param {{ tone: 'warn' | 'bad' | 'ok' | 'off', weight: 'needs' | 'calm', lamp: LampState, name: string, word?: string | null, wordState?: LampState, text?: Child, tip?: string | null, details?: Child, foot?: Child, key?: string }} item
  */
 export function tile({ tone, weight, lamp: state, name, word = null, wordState, text = null, tip = null, details = null, foot = null, key }) {
   return h(

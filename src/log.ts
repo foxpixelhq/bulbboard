@@ -41,12 +41,16 @@ export const LOG_CHECK_MS = 6 * 60 * 60 * 1000;
 
 /**
  * trimLog on a timer, for a server that runs for weeks: `onTrim` is told the size each time the log was trimmed.
- * The timer never keeps the process alive. Returns what stops it.
+ * The timer never keeps the process alive. Returns what stops it, and `settled`, the look that runs now (for tests:
+ * a look is a few file-system calls, so it may end long after the tick that started it).
  */
-export function keepLogTrimmed(file: string, everyMs: number, onTrim: (size: number) => void, cap: number = LOG_CAP_BYTES): () => void {
-  const timer = setInterval(() => void trimLog(file, cap).then((size) => size !== null && onTrim(size)), everyMs);
+export function keepLogTrimmed(file: string, everyMs: number, onTrim: (size: number) => void, cap: number = LOG_CAP_BYTES): { stop: () => void; settled: () => Promise<void> } {
+  let looking: Promise<void> = Promise.resolve();
+  const timer = setInterval(() => {
+    looking = trimLog(file, cap).then((size) => void (size !== null && onTrim(size)));
+  }, everyMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return { stop: () => clearInterval(timer), settled: () => looking };
 }
 
 /**

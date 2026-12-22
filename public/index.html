@@ -171,7 +171,7 @@
             <button type="button" class="action-button" id="task-new" data-key="task-new">New task</button>
           </div>
           <form class="task-form" id="task-form" aria-labelledby="task-form-title" hidden></form>
-          <div class="task-board" id="task-board"></div>
+          <div class="task-board empty-holder" id="task-board"></div>
           <p class="visually-hidden" id="task-status" role="status" aria-live="polite"></p>
         </section>
 
@@ -187,7 +187,7 @@
             <button type="button" class="action-button" id="idea-new" data-key="idea-new">New idea</button>
           </div>
           <form class="task-form" id="idea-form" aria-labelledby="idea-form-title" hidden></form>
-          <div class="task-board" id="idea-board"></div>
+          <div class="task-board empty-holder" id="idea-board"></div>
           <p class="visually-hidden" id="idea-status" role="status" aria-live="polite"></p>
         </section>
 
@@ -197,7 +197,7 @@
             <h2 id="decisions-title">Decisions</h2>
             <p class="view-lede decisions-lede" id="decisions-lede">Standing orders you gave the orchestrator, such as “up to 4 workers at a time”. It gets them back after a compaction and at a handoff.</p>
           </header>
-          <div class="decisions" id="decisions"></div>
+          <div class="decisions empty-holder" id="decisions"></div>
         </section>
 
         <section class="view" id="view-inbox" aria-labelledby="inbox-title" hidden>
@@ -218,7 +218,7 @@
           </section>
           <div class="inbox">
             <!-- With nothing for you at all: the empty view across the grid (public/empty.js), and no list or panel. -->
-            <div class="empty-slot" id="inbox-empty" hidden></div>
+            <div class="empty-slot empty-holder" id="inbox-empty" hidden></div>
             <div class="inbox-list" id="inbox-list"></div>
             <div class="inbox-detail" id="inbox-detail" aria-live="polite"></div>
           </div>
@@ -238,8 +238,8 @@
           </div>
           <div class="notes" id="notes-panel" role="tabpanel">
             <!-- With no note yet: the empty view across the grid (public/empty.js), the two ways to add one under it. -->
-            <div class="empty-slot" id="notes-empty" hidden></div>
-            <div class="inbox-list" id="notes-list"></div>
+            <div class="empty-slot empty-holder" id="notes-empty" hidden></div>
+            <div class="inbox-list empty-holder" id="notes-list"></div>
             <div class="inbox-detail" id="notes-detail" aria-live="polite"></div>
           </div>
         </section>
@@ -257,7 +257,7 @@
             </section>
             <section class="panel" aria-labelledby="tokens-title">
               <h3 id="tokens-title">Tokens per day</h3>
-              <div id="tokens"></div>
+              <div class="empty-holder" id="tokens"></div>
             </section>
             <section class="panel" aria-labelledby="tokens-repo-title">
               <h3 id="tokens-repo-title">Tokens per repo</h3>

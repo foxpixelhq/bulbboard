@@ -12,7 +12,7 @@ import path from 'node:path';
 import { MAX_ACTIVE, MAX_PINNED, RECENT_KEPT } from '../src/decisions.ts';
 import type { DashboardState } from '../src/state.ts';
 import { projectFolder } from '../src/transcripts.ts';
-import { SessionRelays, startBulbboard } from './helpers.ts';
+import { SessionRelays, sessionsRead, startBulbboard } from './helpers.ts';
 
 describe('the age-out, pins and Clear unpinned in the running server', () => {
   const TOKEN = 'test-token-0123456789';
@@ -48,11 +48,8 @@ describe('the age-out, pins and Clear unpinned in the running server', () => {
     server = started.child;
     port = started.port;
     // Who calls is told by the session list, so the tests begin once it has been read.
-    for (let tries = 0; tries < 150; tries++) {
-      if (JSON.stringify((await call('GET', '/api/sessions')).body).includes('worker-sid')) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error('The sessions were never listed.');
+    await sessionsRead(async () => (await call('GET', '/api/state')).body);
+    assert.match(JSON.stringify((await call('GET', '/api/sessions')).body), /worker-sid/, 'the sessions are listed');
   });
 
   after(async () => {
