@@ -370,21 +370,22 @@ describe("the comparison of Claude Code's configuration", () => {
     const { root, claude, repo, wt, home, watch, problems } = setup(t);
     await watch.load();
     assert.deepEqual(await watch.check('w1', [wt]), []);
-    // A folder's hash is the one the records people keep were made with (main at 171db11 gives these two): one taken in
-    // another order would show every folder as changed after an update. Names out of order and in both cases, a
-    // subfolder, a link to a file and one to a folder, and a file nobody may read (not as root, who reads it).
+    // A folder's hash is the one the records people keep were made with (main at 5e55a12 gives these two): one taken in
+    // another order would show every folder as changed after an update. Names out of order and in both cases, none
+    // that differ only in case (one file on a Mac's disk, two on Linux), a subfolder, a link to a file and one to a
+    // folder, and a file nobody may read (not as root, who reads it).
     const pinned = path.join(claude, 'agents');
     mkdirSync(path.join(pinned, 'sub'), { recursive: true });
-    for (const name of ['b.md', 'a.md', 'B.md', 'a-b.md']) writeFileSync(path.join(pinned, name), `${name}\n`);
+    for (const name of ['b.md', 'a.md', 'C.md', 'a-b.md']) writeFileSync(path.join(pinned, name), `${name}\n`);
     writeFileSync(path.join(pinned, 'sub', 'c.md'), 'c\n');
     symlinkSync('a.md', path.join(pinned, 'link.md'));
     symlinkSync('sub', path.join(pinned, 'sublink'));
     const printed = async () => (await configPrint({ home, env: { HOME: home }, managedDir: '/none', repos: () => [] })).files[`${pinned}/`];
-    assert.equal(await printed(), 'bd5045e9dd4a74d0659b9a3cf309c3c0', 'the hash records were made with');
+    assert.equal(await printed(), '7d85bdd626f22af0f34f37803bf635f5', 'the hash records were made with');
     if (process.getuid?.() !== 0) {
       writeFileSync(path.join(pinned, 'zero.md'), '');
       chmodSync(path.join(pinned, 'zero.md'), 0);
-      assert.equal(await printed(), '7d8b63a392069336fe324139c8352ee3', 'and with a file nobody may read');
+      assert.equal(await printed(), '337277d5d4fa1e33c33f2889b3def8fc', 'and with a file nobody may read');
       chmodSync(path.join(pinned, 'zero.md'), 0o644);
     }
     rmSync(pinned, { recursive: true });
