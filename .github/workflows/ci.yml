@@ -181,6 +181,16 @@ jobs:
       - run: node scripts/test-diff.ts --base "$BASE" --once --only e2e
         env:
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+      # The traces of the failed tests (scripts/e2e-run.ts keeps them): the log has only the names, and a page that froze once
+      # in hundreds of runs cannot be asked again.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: page-test-traces
+          path: |
+            test-results/e2e-*
+            !test-results/e2e-transform-cache
+          retention-days: 14
 
   select:
     # Which visual specs this change can reach (scripts/visual-select.ts): none, some (their names), or every area
