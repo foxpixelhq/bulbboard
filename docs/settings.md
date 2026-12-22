@@ -196,7 +196,8 @@ the ones nobody needs by the two settings above, the same way the Remove button 
   `~/.claude/jobs/<id>`) are copied to `~/.config/bulbboard/archive/sessions/<name>-<id>/`; if they
   cannot be, the session stays. The conversation stays on disk, as with Remove.
 - `claude rm` keeps a session whose worktree has uncommitted or unpushed work (when every unpushed commit is on the
-  repo's local default branch, the reason says so instead of warning of loss). Those stay, and one entry
+  repo's local default branch, the reason says so instead of warning of loss, except in a worktree with a
+  submodule). Those stay, and one entry
   in Calls for you says which and why; once the work is committed and pushed, a later run removes them.
 - It runs when the server has its first session list and then once an hour, at most 20 removals a run,
   and writes each removal to `server.log`. Health shows the last run: what it removed, what it kept and
