@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -787,7 +787,8 @@ describe('SessionCleanup', () => {
     assert.deepEqual(await cleanup.confirmArchive({ folders: 2, bytes: 120 }), { ok: false, code: 'failed', message: 'The archive could not be checked, so nothing was deleted (see server.log).' });
     assert.equal(saved().archiveConfirmed, false);
     assert.equal(readdirSync(moved).filter((n) => !n.startsWith('.')).length, 2);
-    rmSync(h.archiveDir);
+    // The link itself: Node 24.3.0 refuses rmSync on a link to a folder without `recursive`.
+    unlinkSync(h.archiveDir);
     renameSync(moved, h.archiveDir);
 
     // Fewer than shown is within the OK.
