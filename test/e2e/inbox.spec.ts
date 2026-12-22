@@ -9,7 +9,6 @@ import { demoTest, expect } from './fixtures.ts';
 import { assertEmptyView, assertNoEmptyView, assertNowLamps, goTo, pollNow, sentActions } from './global.ts';
 import { HOUR, machine, onlyTheOrchestrator, quietInbox, session, weigh } from './states.ts';
 import type { Need, SessionView } from '../../src/state.ts';
-import { SESSION_KEEP_BYTES } from '../../src/sessionArchive.ts';
 
 demoTest.describe('the Inbox', () => {
   demoTest('is its empty view with nothing at all, and lists a module’s call in Needs you with its title, the module name and its link, and counts it once', async ({ app }) => {
@@ -194,9 +193,9 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
         needs: [{ kind: 'cleanup', count: 38, afterDays: 3, keepPerRepo: 10, maxPerRun: 20 }, { kind: 'cleanup-kept', sessions: [{ id: 'f79205e2', name: 'checkout-copy', reason }] }],
         says: [
           /Remove 38 stopped sessions nobody needs\?/,
-          /with no activity for more than 3 days, or not among the 10 most recently active in their repo\./,
-          // What the archive leaves out is a promise, with the limit the server keeps.
-          new RegExp(`without node_modules folders and Node downloads, up to ${SESSION_KEEP_BYTES / 1024 ** 2} MB a session`),
+          /with no activity for more than 3 days, or not among the 10 most recently active in their repo, are removed now and from then on by themselves\./,
+          // What stays and what does not is a promise.
+          /Conversations and unsaved work stay; files are kept only within the archive limits\./,
           /1 stopped session kept by the cleanup/,
         ],
         buttons: ['Remove them', 'Settings'],

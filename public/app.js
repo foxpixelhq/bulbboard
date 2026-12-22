@@ -3841,9 +3841,8 @@ function needParts(need) {
         case 'cleanup':
           title = `Remove ${plural(need.count, 'stopped session')} nobody needs?`;
           detail =
-            `Stopped background sessions with ${cleanupRules(need)}. Removed as with Remove: unsaved work is never deleted, ` +
-            `tmp/ files are archived without node_modules folders and Node downloads, up to 200 MB a session, and kept within the ` +
-            `archive limits in Settings. Conversations stay on disk. Afterwards up to ${need.maxPerRun} an hour go by themselves.`;
+            `Stopped sessions with ${cleanupRules(need)}, are removed now and from then on by themselves. ` +
+            `Conversations and unsaved work stay; files are kept only within the archive limits.`;
           action = h(
             'div',
             { class: 'need-actions' },
@@ -3864,7 +3863,7 @@ function needParts(need) {
           );
           break;
         case 'cleanup-kept':
-          // One line with the count;each session and why removing it would lose work is behind it.
+          // One line with the count; each session and why removing it would lose work is behind it.
           title = `${plural(need.sessions.length, 'stopped session')} kept by the cleanup`;
           body = h(
             'details',
@@ -4188,7 +4187,7 @@ function sizeText(bytes) {
   return bytes >= 1024 ? `${Math.round(bytes / 1024)} kB` : `${bytes} B`;
 }
 
-/** The cleanup's rules in words, for the sessions they remove:"no activity for more than 3 days, or …". */
+/** The cleanup's rules in words, for the sessions they remove: "no activity for more than 3 days, or …". */
 function cleanupRules(c) {
   const rules = [];
   if (c.afterDays) rules.push(`no activity for more than ${plural(c.afterDays, 'day')}`);

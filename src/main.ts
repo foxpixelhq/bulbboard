@@ -13,6 +13,7 @@ import { installInfo, sessionPair } from './installKind.ts';
 import { literalCli } from './workerBrief.ts';
 import { type CheckupReport, runCheckup } from './checkup.ts';
 import { SessionCleanup } from './cleanup.ts';
+import { limitsOf } from './sessionArchive.ts';
 import { LeftoverReaper, readEnvs } from './leftovers.ts';
 import { type ActionResult, SessionControl } from './control.ts';
 import { FindingsReader } from './findings.ts';
@@ -1139,7 +1140,7 @@ const cleanup = await SessionCleanup.load({
   reviewsDir: paths.reviews,
   orchestratorDir: paths.orchestrator,
   policy: () => ({ afterDays: settings.get('removeStoppedAfterDays'), keepPerRepo: settings.get('keepStoppedPerRepo') }),
-  archiveLimits: () => ({ maxBytes: settings.get('archiveMaxGb') * 1024 ** 3, maxDays: settings.get('archiveKeepDays') }),
+  archiveLimits: () => limitsOf(settings.get('archiveMaxGb'), settings.get('archiveKeepDays')),
   listSessions: async () => {
     // Counted per repo, so the repos are scanned once first; and never on an old or failed read.
     if (!pollers.repos.snapshot.data) await pollers.repos.refresh();

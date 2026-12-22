@@ -283,7 +283,7 @@ export interface CleanupDeps {
   archiveLimits: () => ArchiveLimits;
   /** At most this much of one session's tmp/ is archived; left out: SESSION_KEEP_BYTES. */
   sessionKeepBytes?: () => number;
-  /** A fresh session list;throws when it cannot be read, so nothing is removed on old data. */
+  /** A fresh session list; throws when it cannot be read, so nothing is removed on old data. */
   listSessions: () => Promise<ListedSession[]>;
   /** The latest list without reading it again, checked before each removal. */
   latestSessions: () => ListedSession[] | null;

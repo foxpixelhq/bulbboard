@@ -25,10 +25,32 @@ export type ScratchMarker = 'node_modules' | 'node-download';
 const NODE_DOWNLOAD =
   /^node-v\d+\.\d+\.\d+(?:-(?:aix|darwin|linux|sunos|win)-(?:x64|x86|arm64|armv7l|armv6l|ppc64|ppc64le|s390x)\.(?:tar\.gz|tar\.xz|zip|7z)|-headers\.tar\.(?:gz|xz)|-(?:x64|x86|arm64)\.msi|\.pkg|\.tar\.(?:gz|xz))$/;
 
+/** A download unpacked: the folder keeps the archive's name, or only its version. */
+const NODE_FOLDER = /^node-v\d+\.\d+\.\d+(?:-(?:aix|darwin|linux|sunos|win)-(?:x64|x86|arm64|armv7l|armv6l|ppc64|ppc64le|s390x))?$/;
+/** A folder of that name counts as Node only when it holds this file. */
+const NODE_HEADER = path.join('include', 'node', 'node_version.h');
+
 /** What proves a file or folder of tmp/ is scratch, or null: everything not recognised is kept. */
-export function scratchMarker(name: string, isDirectory: boolean): ScratchMarker | null {
-  if (isDirectory) return name === 'node_modules' ? 'node_modules' : null;
-  return NODE_DOWNLOAD.test(name) ? 'node-download' : null;
+export function scratchMarker(name: string, isDirectory: boolean, holdsNodeHeader = false): ScratchMarker | null {
+  if (!isDirectory) return NODE_DOWNLOAD.test(name) ? 'node-download' : null;
+  if (name === 'node_modules') return 'node_modules';
+  return holdsNodeHeader && NODE_FOLDER.test(name) ? 'node-download' : null;
+}
+
+/** The limits as the two settings say them: GB of 1024, days; 0 is off. */
+export function limitsOf(maxGb: number, keepDays: number): ArchiveLimits {
+  return { maxBytes: maxGb * 1024 ** 3, maxDays: keepDays };
+}
+
+/** Whether `folder` is an unpacked Node by its header; a folder that cannot tell is kept or throws. */
+async function holdsNodeHeader(folder: string): Promise<boolean> {
+  try {
+    return (await lstat(path.join(folder, NODE_HEADER))).isFile();
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw err;
+  }
 }
 
 export interface Amount {
@@ -117,7 +139,8 @@ async function choose(tmp: string, maxBytes: number) {
   const visit = async (dir: string): Promise<void> => {
     for (const e of await readdir(dir, { withFileTypes: true })) {
       const file = path.join(dir, e.name);
-      if ((e.isDirectory() || e.isFile()) && scratchMarker(e.name, e.isDirectory())) {
+      const header = e.isDirectory() && NODE_FOLDER.test(e.name) && (await holdsNodeHeader(file));
+      if ((e.isDirectory() || e.isFile()) && scratchMarker(e.name, e.isDirectory(), header)) {
         const inside = e.isDirectory() ? await filesUnder(file) : [{ file, bytes: (await lstat(file)).size }];
         if (inside.length) {
           scratch.items++;

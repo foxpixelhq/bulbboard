@@ -11,6 +11,7 @@ import {
   archiveTmp,
   clearStaging,
   deleteArchives,
+  limitsOf,
   planArchivePrune,
   readArchive,
   scratchMarker,
@@ -44,7 +45,15 @@ const filesIn = (dir: string, at = ''): string[] =>
 
 describe('scratchMarker', () => {
   it('knows node_modules folders and official Node downloads by name, and keeps everything else', () => {
-    const cases: Array<[string, 'dir' | 'file', 'node_modules' | 'node-download' | null]> = [
+    // The fourth value: the folder holds include/node/node_version.h, as an unpacked Node does.
+    const cases: Array<[string, 'dir' | 'file', 'node_modules' | 'node-download' | null, boolean?]> = [
+      ['node-v24.3.0-darwin-arm64', 'dir', 'node-download', true],
+      ['node-v24.3.0', 'dir', 'node-download', true],
+      ['node-v24.3.0', 'dir', null],
+      ['node-v24.3.0-report', 'dir', null, true],
+      ['my-node-v24.3.0', 'dir', null, true],
+      ['node-v24', 'dir', null, true],
+      ['node-v24.3.0', 'file', null, true],
       ['node_modules', 'dir', 'node_modules'],
       ['node_modules', 'file', null],
       ['node_modules.bak', 'dir', null],
@@ -77,7 +86,7 @@ describe('scratchMarker', () => {
       ['clone', 'dir', null],
       ['.git', 'dir', null],
     ];
-    for (const [name, kind, marker] of cases) assert.equal(scratchMarker(name, kind === 'dir'), marker, `${kind} ${name}`);
+    for (const [name, kind, marker, header] of cases) assert.equal(scratchMarker(name, kind === 'dir', header), marker, `${kind} ${name}${header ? ' with the header' : ''}`);
   });
 });
 
@@ -135,15 +144,19 @@ describe('archiveTmp', () => {
       'node_modules/a/index.js': 30,
       'sub/node_modules/b.js': 20,
       'node-v24.3.0-darwin-arm64.tar.gz': 40,
+      // An unpacked Node, told by its header; a folder that only has the name stays.
+      'node-v24.3.0-darwin-arm64/include/node/node_version.h': 2,
+      'node-v24.3.0-darwin-arm64/bin/node': 8,
+      'node-v22.1.0/notes.md': 1,
     });
     symlinkSync(outside, path.join(dir, 'tmp', 'link'));
     const to = root();
 
     const result = (await archiveTmp(dir, to, 'w-1', NOW))!;
-    assert.deepEqual(filesIn(result.dir!), ['clone/.git/HEAD', 'home/.zshrc', 'link', 'report.md', 'server.log']);
+    assert.deepEqual(filesIn(result.dir!), ['clone/.git/HEAD', 'home/.zshrc', 'link', 'node-v22.1.0/notes.md', 'report.md', 'server.log']);
     assert.ok(lstatSync(path.join(result.dir!, 'link')).isSymbolicLink(), 'the link is copied as a link');
-    assert.equal(result.files, 5);
-    assert.deepEqual(result.scratch, { items: 3, bytes: 90 });
+    assert.equal(result.files, 6);
+    assert.deepEqual(result.scratch, { items: 4, bytes: 100 });
     assert.deepEqual(result.tooBig, { items: 0, bytes: 0, names: [] });
   });
 
@@ -180,6 +193,13 @@ const entry = (name: string, bytes: number, daysAgo: number | null, createdDaysA
   bytes,
   archivedAt: daysAgo === null ? null : NOW - daysAgo * DAY,
   createdAt: NOW - createdDaysAgo * DAY,
+});
+
+describe('limitsOf', () => {
+  it('reads the size setting as GB of 1024, and keeps 0 as off', () => {
+    assert.deepEqual(limitsOf(2, 30), { maxBytes: 2_147_483_648, maxDays: 30 });
+    assert.deepEqual(limitsOf(0, 0), { maxBytes: 0, maxDays: 0 });
+  });
 });
 
 describe('planArchivePrune', () => {

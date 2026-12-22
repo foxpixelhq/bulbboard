@@ -197,8 +197,9 @@ the ones nobody needs by the two settings above, the same way the Remove button 
 - Before a session goes, the files in its `tmp/` folder (which `claude rm` deletes with
   `~/.claude/jobs/<id>`) are copied to `~/.config/bulbboard/archive/sessions/<name>-<id>/`; if the copy
   fails, nothing of it stays and neither does the session go. The conversation stays on disk, as with Remove.
-- Not copied: folders named `node_modules`, and Node downloads named as on nodejs.org (such as
-  `node-v24.3.0-darwin-arm64.tar.gz`); an unpacked Node folder is kept. One session keeps at most
+- Not copied: folders named `node_modules`; Node downloads named as on nodejs.org (such as
+  `node-v24.3.0-darwin-arm64.tar.gz`); and an unpacked Node folder, only when it is named `node-v<x.y.z>`
+  (with or without `-<os>-<arch>`) and holds `include/node/node_version.h`. One session keeps at most
   200 MB, smallest files first. The session is removed all the same, and `server.log` says what was left out.
 - The archive keeps at most **Archive size limit** (oldest folders go first), each for **Keep archived files
   for** counted from when it was copied; a folder copied by an older version has no recorded time and goes
