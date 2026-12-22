@@ -689,6 +689,27 @@ describe('SessionControl.remove', () => {
         },
       },
       { name: 'the default branch is unknown', safe: false, main: 'trunk' },
+      // The branch that goes with the worktree cannot be the one that keeps its commits.
+      {
+        name: 'origin/HEAD names the worktree’s own branch',
+        safe: false,
+        prepare: async (git, tree) => {
+          await git('symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${branch}`);
+          await git('-C', tree, 'checkout', '-q', '--detach');
+        },
+      },
+      { name: 'the worktree is on the default branch itself', safe: false, prepare: (git, tree) => git('-C', tree, 'checkout', '-q', '--ignore-other-worktrees', 'main') },
+      {
+        // git status in a submodule would run what the submodule's own config names.
+        name: 'the worktree has a submodule',
+        safe: false,
+        prepare: async (git, tree) => {
+          await mkdir(path.join(tree, 'sub'));
+          await git('-C', tree, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`);
+          await git('-C', tree, 'commit', '-q', '-m', 'submodule');
+          await git('merge', '-q', '--no-ff', '-m', 'merge submodule', branch);
+        },
+      },
       { name: 'git fails', safe: false, gone: true },
       { name: 'git is too slow', safe: false, gitRun: async () => result({ code: null, timedOut: true }) },
     ];
@@ -714,9 +735,15 @@ describe('SessionControl.remove', () => {
 
       const where = row.gone ? path.join(root, 'gone') : tree;
       const stopped = background({ id: '958e4708', name: 'checkout-totals', live: false, pid: null, activity: 'stopped' });
-      const run: Runner = async (command, args, options) =>
-        command === 'git' ? (row.gitRun ?? realRun)(command, args, options) : result({ code: 1, stdout: refusal.replace(recorded, where) });
+      const transports: Array<string | undefined> = [];
+      const run: Runner = async (command, args, options) => {
+        if (command !== 'git') return result({ code: 1, stdout: refusal.replace(recorded, where) });
+        // All but safeGitEnv's read of the config: in a partial clone these could fetch, through a program the repo names.
+        if (args[0] !== '-C') transports.push(`${options.env?.GIT_NO_LAZY_FETCH}:${options.env?.GIT_ALLOW_PROTOCOL}`);
+        return (row.gitRun ?? realRun)(command, args, options);
+      };
       const outcome = await setup([stopped], [], { run }).control.remove('958e4708');
+      assert.deepEqual([...new Set(transports)], ['1:'], `${row.name}: no lazy fetch and no transport`);
 
       const commits = '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “probe”.';
       const reason = row.safe
