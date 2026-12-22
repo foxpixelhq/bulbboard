@@ -75,11 +75,16 @@ function installProbe(): void {
   });
 }
 
-/** Tells the page it is hidden (minimized, another Space, ⌘H), as WebKit and Chrome do. */
-function hide(): void {
+/**
+ * Tells the page it is hidden (minimized, another Space, ⌘H), as WebKit and Chrome do, and resolves once the page has
+ * drawn it: the lamps' one paint into their still look belongs to hiding, not to the window measured after it (on a busy
+ * Mac that frame came after the trace had started, and counted as "8 lamp paints while hidden").
+ */
+function hide(): Promise<void> {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
   document.dispatchEvent(new Event('visibilitychange'));
+  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 }
 
 interface TraceEvent {

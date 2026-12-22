@@ -9,7 +9,7 @@ import {
   assertAnimatesOnlyComposited, assertFailsLook, assertHaloIsTheCalls, assertLampsStandOff, assertLookColours, assertPaintBudget, assertShapes, assertSteadyAndPulsing, assertThreeLooksWithWords, assertWorkingColours,
   inEachTheme, lampReport, lampsDrawnAgain, markDrawnLamps, openEveryRepo, openPage, pollCount, setCalm, setFocused, setHidden, settle, traceNames, waitForTerminalTabs,
 } from './global.ts';
-import { busyDay } from './states.ts';
+import { MIN, busyDay, queued } from './states.ts';
 
 test.use({ demoState: busyDay(), viewport: { width: 1700, height: 1100 } });
 
@@ -69,13 +69,36 @@ test('tells each state of a session by its shape alone, without motion and witho
 test('keeps the lamps it drew when the next poll brings nothing new for them, asks the server less often while hidden, and at once when shown again', async ({ app, page }) => {
   // The second poll used to draw the terminal tabs and the Inbox again (their keys were taken before the first draw
   // settled the open terminal and the selected item), replacing lamps 4 s after the page opened, under a click.
+  // The page's clock stands still until the lamps are marked, so its own poll timer cannot bring the second poll
+  // early, however slow the Mac is.
+  // A start waits for room and another started from the queue a while ago: Background sessions holds their ages too.
+  const state = busyDay();
+  state.fleet = { ...state.fleet, queue: [queued('fix-checkout')], started: [{ key: 'q-1', name: 'earlier-task', kind: 'start', at: state.generatedAt - 5 * MIN, ok: true, message: '' }] };
+  app.demo.useState(state);
   await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   await openPage(app, 'repos', { poll: 'timer' }); // the page's own poll timer, not the fixture's manual polls
   await waitForTerminalTabs(app);
   expect(await markDrawnLamps(app), 'lamps to watch').toBeGreaterThanOrEqual(20);
   expect(await pollCount(app), 'only the first poll so far').toBe(1);
-  await app.demo.pollNow();
+  // The next poll comes a minute later. Every age in Background sessions keeps up in place: a tile's "started 3 min
+  // ago", a queued start's "queued 1 min ago" and "earlier-task started 5 min ago" (the minute was in the section's key,
+  // which drew all its lamps again whenever a poll came in the next minute).
+  const fleet = app.page.locator('#fleet');
+  const age = fleet.locator('.tile time').filter({ hasText: /^\d+ min ago$/ }).first();
+  const minutes = Number(/^(\d+) min ago$/.exec(await age.innerText())![1]);
+  const queuedLine = fleet.locator('.queue-list li', { hasText: 'fix-checkout' });
+  const startedLine = fleet.locator('.queue-done', { hasText: 'earlier-task' });
+  await expect(queuedLine).toContainText('queued 1 min ago');
+  await expect(startedLine).toHaveText('earlier-task started 5 min ago.');
+  await page.clock.resume();
+  await page.clock.fastForward(60_000); // fires the page's poll timer, and its tick that keeps the ages
+  await expect.poll(() => pollCount(app), 'the page’s own next poll').toBeGreaterThanOrEqual(2);
+  await settle(app);
   expect(await lampsDrawnAgain(app), 'no lamp was drawn again').toBe(0);
+  await expect(age, 'the age of a background session keeps up').toHaveText(`${minutes + 1} min ago`);
+  await expect(queuedLine, 'and of a start that waits for room').toContainText('queued 2 min ago');
+  await expect(startedLine, 'and of one the queue started').toHaveText('earlier-task started 6 min ago.');
   await settle(app);
 
   // Hidden, nine seconds of the page's own clock bring at most one poll; shown again, one comes at once.

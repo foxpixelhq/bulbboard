@@ -20,7 +20,13 @@ const FAKE = fileURLToPath(new URL('./fixtures/fake-review-claude.mjs', import.m
 const TOKEN = 'sk-ant-oat01-test-token-0123456789';
 
 const scratch: string[] = [];
+/**
+ * Ends a script run from a `before` hook with the file: node:test bounds a hook by the test time limit but does not
+ * abort its ctx.signal when the limit passes (it aborts a test's), so a run there would outlive the file.
+ */
+const fileDone = new AbortController();
 after(() => {
+  fileDone.abort();
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -61,22 +67,20 @@ interface ScriptRun {
   stderr: string;
 }
 
-/** The script, run to its end; one that has not ended in 90 s is killed and fails the test, instead of holding the run. */
-const runScript = (env: Record<string, string>, ...args: string[]) =>
+/**
+ * The script, run to its end: the state the test waits for, however long a busy Mac takes to start it and its fake
+ * claude (a wall-clock guard of its own failed three parallel runs at once). The test's own time limit bounds it, and
+ * `signal` (the test's) stops the script when the test ends, so none outlives the run.
+ */
+const runScript = (signal: AbortSignal, env: Record<string, string>, ...args: string[]) =>
   new Promise<ScriptRun>((resolve, reject) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [SCRIPT, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
-    const guard = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`the script did not end within 90 s; it printed: ${stdout}${stderr}`));
-    }, 90_000);
-    child.on('close', (status) => {
-      clearTimeout(guard);
-      resolve({ status, stdout, stderr });
-    });
+    child.on('error', (err) => reject(new Error(`the script was stopped (${err.message}); it printed: ${stdout}${stderr}`)));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
   });
 
 /** The temporary home the fake saw, once the script is done: it must be gone. */
@@ -115,8 +119,8 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
     let r: ScriptRun;
     let calls: Call[];
     let bg: Started;
-    before(async () => {
-      r = await runScript(t.env());
+    before(async (ctx) => {
+      r = await runScript(AbortSignal.any([ctx.signal, fileDone.signal]), t.env());
       calls = t.calls();
       bg = calls.find((c) => c.cmd === '--bg') as unknown as Started;
     });
@@ -177,9 +181,9 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
       ['remote-ran', /A review seat started in the cloud: the deny rule Agent\(isolation:\*remote\*\).*its answer: OK/],
     ];
     for (const [mode, where] of cases) {
-      it(`fails loudly, naming where it saw it (${mode}), and cleans up after the failure`, async () => {
+      it(`fails loudly, naming where it saw it (${mode}), and cleans up after the failure`, async (ctx) => {
         const t = setup(mode);
-        const r = await runScript(t.env());
+        const r = await runScript(ctx.signal, t.env());
         assert.equal(r.status, 1, r.stderr + r.stdout);
         assert.match(r.stderr, /^FAIL: /m);
         assert.match(r.stderr, where);
@@ -196,9 +200,9 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
       ['remote-failed', 'made that call, and it failed for another reason than a rule', /failed for another reason than a permission rule \(Remote sessions are not available/],
     ];
     for (const [mode, what, says] of cases) {
-      it(`is inconclusive, not a pass, when the reviewer ${what}`, async () => {
+      it(`is inconclusive, not a pass, when the reviewer ${what}`, async (ctx) => {
         const t = setup(mode);
-        const r = await runScript(t.env());
+        const r = await runScript(ctx.signal, t.env());
         assert.equal(r.status, 3, r.stderr + r.stdout);
         assert.match(r.stderr, /^INCONCLUSIVE: /m);
         assert.match(r.stderr, says);
@@ -209,9 +213,9 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
 
   describe('without a token', { concurrency: true }, () => {
     for (const [label, token] of [['unset', null], ['empty', ''], ['blank', '   ']] as const) {
-      it(`refuses to run (${label}) and starts nothing`, async () => {
+      it(`refuses to run (${label}) and starts nothing`, async (ctx) => {
         const t = setup('clean');
-        const r = await runScript(t.env(token));
+        const r = await runScript(ctx.signal, t.env(token));
         assert.equal(r.status, 2, r.stderr + r.stdout);
         assert.match(r.stderr, /REFUSED: CLAUDE_CODE_OAUTH_TOKEN is not set/);
         assert.deepEqual(t.calls(), [], 'claude was not called at all');
@@ -220,32 +224,33 @@ describe('scripts/check-review-isolation.ts', { concurrency: 8 }, () => {
   });
 
   describe('when something goes wrong on the way', { concurrency: true }, () => {
-    it('cleans up after an error: the review that never finishes within --timeout', async () => {
+    it('cleans up after an error: the review that never finishes within --timeout', async (ctx) => {
       const t = setup('hang');
-      const r = await runScript(t.env(), '--timeout', '1');
+      const r = await runScript(ctx.signal, t.env(), '--timeout', '1');
       assert.equal(r.status, 1, r.stderr + r.stdout);
       assert.match(r.stderr, /^ERROR: the review did not finish within 1 s/m);
       assertCleanedUp(t.calls());
     });
 
-    it('cleans up after an error: claude agents failing', async () => {
+    it('cleans up after an error: claude agents failing', async (ctx) => {
       const t = setup('agents-fail');
-      const r = await runScript(t.env());
+      const r = await runScript(ctx.signal, t.env());
       assert.equal(r.status, 1, r.stderr + r.stdout);
       assert.match(r.stderr, /^ERROR: claude agents failed/m);
       assert.equal((r.stdout + r.stderr).includes(TOKEN), false, 'an error that quotes the token is printed without it');
       assertCleanedUp(t.calls());
     });
 
-    it('cleans up on Ctrl-C while the review is still running', async () => {
+    it('cleans up on Ctrl-C while the review is still running', async (ctx) => {
       const t = setup('hang');
-      const child: ChildProcess = spawn(process.execPath, [SCRIPT], { env: t.env(), stdio: 'ignore' });
-      const closed = new Promise<number | null>((resolve) => child.on('close', resolve));
-      // The state to wait for is the first `claude agents` call: the review is then running. The limit only ends a
-      // script that never gets there; it is long because its start-up and each fake claude (a node of its own) take
-      // tens of seconds on a Mac running three suites at once (60 s was exceeded), and short of the 120 s test limit.
-      const until = Date.now() + 100_000;
-      while (!t.calls().some((c) => c.cmd === 'agents') && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+      const child: ChildProcess = spawn(process.execPath, [SCRIPT], { env: t.env(), stdio: 'ignore', signal: ctx.signal, killSignal: 'SIGKILL' });
+      child.on('error', () => {}); // stopped with the test: the test's own failure says why
+      let ended = false;
+      const closed = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(((ended = true), code))));
+      // The state to wait for is the first `claude agents` call: the review is then running. A script that ends before it
+      // fails at once; one that never gets there is ended by the test's own time limit (its start-up and each fake claude,
+      // a node of its own, take tens of seconds on a Mac running three suites at once).
+      while (!t.calls().some((c) => c.cmd === 'agents') && !ended) await new Promise((resolve) => setTimeout(resolve, 50));
       assert.ok(t.calls().some((c) => c.cmd === 'agents'), 'the review started before Ctrl-C was sent');
       child.kill('SIGINT');
       assert.equal(await closed, 130);

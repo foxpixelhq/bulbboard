@@ -388,3 +388,23 @@ test('the harness: a request held with its answer and released before Bulbboard 
   req.end(body);
   await expect.poll(() => status, 'the answer arrives').toBe(200);
 });
+
+// So that a page that never read the state says why where only its message is left (a CI run): the same wait runs out for a
+// page that asked and drew, and for one whose own thread stands still.
+test('the harness: a wait that runs out says whether the page still answers and what the server was asked', async ({ app, inServer }) => {
+  const hand = handshakeActions(app, inServer);
+  await hand.load(app.url());
+  await hand.honestly(() => hand.readState(), 'the page read the state');
+  const saw = () => hand.honestly(() => false, 'what never comes', 300).then(() => 'no error', (err: Error) => err.message);
+  const alive = await saw();
+  expect(alive).toMatch(/^what never comes: not within 300 ms\nthe page: complete, visible, its status screen says ""\nthe server: \d+ requests, \d+ not answered yet; the last ones:\n/);
+  expect(alive).toMatch(/\d+ ms ago bulbboard \/api\/state with the token/);
+  expect(alive, 'the token itself is not in it').not.toContain(inServer.token);
+  // Its thread waits for an answer the server holds, until the message is there: no time to guess.
+  const still = inServer.hold((url) => url === '/api/hello?still');
+  await app.page.evaluate(() => void setTimeout(() => { const ask = new XMLHttpRequest(); ask.open('GET', '/api/hello?still', false); ask.send(); }, 0));
+  await expect.poll(() => still.count(), 'the page waits').toBe(1);
+  const frozen = await saw();
+  still.release();
+  expect(frozen).toContain('the page: stands still: no answer to a question of ours in 2 s');
+});

@@ -6,10 +6,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SessionControl } from '../src/control.ts';
-import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
+import { ConfigWatch, MAX_FILES, MAX_PASSES, MAX_SEEN, configPassedTile, configPrint, configSeenTile, configTile, resumeHold, startHold } from '../src/configWatch.ts';
 import { outwardHookOutput } from '../src/workerSettings.ts';
 import { background, fakePtys, result, scratch } from './helpers.ts';
 
@@ -200,6 +200,13 @@ describe("the comparison of Claude Code's configuration", () => {
     const retried = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 60_000 } }, { hold: () => true });
     await retried.load();
     assert.deepEqual(await retried.check('w1', [two.repo]), [], 'the retry answered: no change, no hold');
+    // A watch that has git's answer for the config as it is: its limits are wide while the real git answers, and 1 ms
+    // once the git below that never answers is first on PATH, so a check that asks git again is held at once.
+    const limits = { first: 60_000, retry: 60_000 };
+    const cached = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: limits }, { hold: () => true });
+    await cached.load();
+    assert.deepEqual(await cached.check('w1', [two.repo]), []);
+    Object.assign(limits, { first: 1, retry: 1 });
     two.problems.splice(0);
     const silent = new ConfigWatch(two.file, { ...gitInputs, gitConfigMs: { first: 1, retry: 1 } }, { hold: () => true });
     await silent.load();
@@ -217,8 +224,51 @@ describe("the comparison of Claude Code's configuration", () => {
       assert.match(two.problems[0]!, /\.git\/config \(timeout\)/);
       await silent.acknowledge();
       assert.deepEqual(await silent.check('w2', [two.repo]), [cause], 'still held once acknowledged');
+      // A config whose bytes are as git last answered for them is not given to git again (one git per changed file, so a
+      // busy Mac is not asked for the same answer at every check); a changed one is.
+      assert.deepEqual(await cached.check('w3', [two.repo]), [], 'an unchanged git config is not asked again');
+      const configFile = path.join(two.repo, '.git', 'config');
+      const was = readFileSync(configFile, 'utf8');
+      appendFileSync(configFile, '[alias]\n\tst = status\n');
+      assert.deepEqual(await cached.check('w3', [two.repo]), [cause], 'a changed one is');
+      writeFileSync(configFile, was);
     } finally {
       process.env.PATH = path0;
+    }
+    // Only an answer of git's, of the bytes that were hashed, is kept. Each call is counted by a git first on PATH that
+    // logs it and runs the real one (or fails, or writes the file first).
+    const configFile = path.join(two.repo, '.git', 'config');
+    const was = readFileSync(configFile, 'utf8');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const counting = path.join(two.root, 'counting');
+    mkdirSync(counting);
+    const callLog = path.join(two.root, 'git-calls');
+    const asked = () => readFileSync(callLog, 'utf8').split('\n').filter(Boolean).length;
+    const fakeGit = (then: string) => writeFileSync(path.join(counting, 'git'), `#!/bin/sh\necho call >> '${callLog}'\n${then}\n`, { mode: 0o755 });
+    Object.assign(limits, { first: 60_000, retry: 60_000 });
+    process.env.PATH = `${counting}${path.delimiter}${path0}`;
+    try {
+      // A git that fails (an error of its own): the whole file counts, and the same bytes go to git again at the next check.
+      appendFileSync(configFile, '[alias]\n\tlg = log\n');
+      fakeGit('exit 1');
+      await cached.check('w4', [two.repo]);
+      fakeGit(`exec '${realGit}' "$@"`);
+      let before = asked();
+      await cached.check('w4', [two.repo]);
+      assert.equal(asked() - before, 1, 'a git that failed is asked again for the same bytes');
+      // A write between the hash and git's own read: git's answer is of other bytes, so it is not kept for the first ones.
+      const first = `${was}[alias]\n\tdf = diff\n`;
+      writeFileSync(configFile, first);
+      fakeGit(`printf '[alias]\\n\\tco = checkout\\n' >> '${configFile}'\nexec '${realGit}' "$@"`);
+      await cached.check('w5', [two.repo]);
+      writeFileSync(configFile, first);
+      fakeGit(`exec '${realGit}' "$@"`);
+      before = asked();
+      await cached.check('w5', [two.repo]);
+      assert.equal(asked() - before, 1, 'the first bytes go to git again, not to the answer of the others');
+    } finally {
+      process.env.PATH = path0;
+      writeFileSync(configFile, was);
     }
     assert.deepEqual(await here('w1', two.repo), [], 'and not for a check that gets its answer');
     const broken = path.join(two.root, 'broken');
@@ -317,15 +367,39 @@ describe("the comparison of Claude Code's configuration", () => {
   // Apart from the test above: writing and hashing 20,000 files is most of its time, and a busy Mac (three suites at
   // once) took the two together past the test time limit.
   it('shows a folder too big to compare at every check, and only to the workers it is theirs', async (t) => {
-    const { root, claude, repo, wt, home, watch } = setup(t);
+    const { root, claude, repo, wt, home, watch, problems } = setup(t);
     await watch.load();
     assert.deepEqual(await watch.check('w1', [wt]), []);
+    // A folder's hash is the one the records people keep were made with (main at 5e55a12 gives these two): one taken in
+    // another order would show every folder as changed after an update. Names out of order and in both cases, none
+    // that differ only in case (one file on a Mac's disk, two on Linux), a subfolder, a link to a file and one to a
+    // folder, and a file nobody may read (not as root, who reads it).
+    const pinned = path.join(claude, 'agents');
+    mkdirSync(path.join(pinned, 'sub'), { recursive: true });
+    for (const name of ['b.md', 'a.md', 'C.md', 'a-b.md']) writeFileSync(path.join(pinned, name), `${name}\n`);
+    writeFileSync(path.join(pinned, 'sub', 'c.md'), 'c\n');
+    symlinkSync('a.md', path.join(pinned, 'link.md'));
+    symlinkSync('sub', path.join(pinned, 'sublink'));
+    const printed = async () => (await configPrint({ home, env: { HOME: home }, managedDir: '/none', repos: () => [] })).files[`${pinned}/`];
+    assert.equal(await printed(), '7d85bdd626f22af0f34f37803bf635f5', 'the hash records were made with');
+    if (process.getuid?.() !== 0) {
+      writeFileSync(path.join(pinned, 'zero.md'), '');
+      chmodSync(path.join(pinned, 'zero.md'), 0);
+      assert.equal(await printed(), '337277d5d4fa1e33c33f2889b3def8fc', 'and with a file nobody may read');
+      chmodSync(path.join(pinned, 'zero.md'), 0o644);
+    }
+    rmSync(pinned, { recursive: true });
     // A folder too big to compare always shows, even once acknowledged: it is never taken as seen.
     const many = path.join(claude, 'commands');
     mkdirSync(many);
     for (let i = 0; i <= MAX_FILES; i += 1) writeFileSync(path.join(many, `c${i}.md`), '');
     const tooMany = `${many}/ holds more than ${MAX_FILES} files, too many to compare`;
+    // It is counted, not read: a file in it nobody may read is never looked into (ten thousand reads at every check
+    // took a busy Mac past two minutes). Root reads a file of mode 000, so there the check below proves nothing.
+    if (process.getuid?.() !== 0) chmodSync(path.join(many, 'c0.md'), 0);
     assert.ok((await watch.check('w1', [wt])).includes(tooMany));
+    if (process.getuid?.() !== 0) assert.deepEqual(problems, [], 'no file of it was read');
+    chmodSync(path.join(many, 'c0.md'), 0o644);
     await watch.acknowledge();
     assert.ok((await watch.check('w1', [wt])).includes(tooMany), 'still shows once acknowledged');
     rmSync(many, { recursive: true });
