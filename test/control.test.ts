@@ -667,8 +667,12 @@ describe('SessionControl.remove', () => {
     const recorded = '/Users/ada/code/storefront/.claude/worktrees/checkout-totals';
     const branch = 'worktree-checkout-totals';
     type Git = (...args: string[]) => Promise<void>;
-    const cases: Array<{ name: string; safe: boolean; main?: string; prepare?: (git: Git, tree: string, repo: string) => Promise<void>; gitRun?: Runner; gone?: boolean }> = [
+    const cases: Array<{ name: string; safe: boolean; main?: string; prepare?: (git: Git, tree: string, repo: string) => Promise<void>; gitRun?: Runner; gone?: boolean; line?: string }> = [
       { name: 'every commit is on main', safe: true },
+      { name: 'a commit subject says discard', safe: true, line: '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “Discard stale drafts”.' },
+      // Several commits, as seen in the Inbox (not recorded): the list is cut short, the branch is named with or without quotes.
+      { name: 'several commits', safe: true, line: '75 unpushed commits on worktree-checkout-totals: 4ee8e3f “probe” ...' },
+      { name: 'several commits, the branch in quotes', safe: true, line: '2 unpushed commits on “worktree-checkout-totals”: 4ee8e3f “probe”, 1a2b3c4 “more”.' },
       { name: 'the default branch is the one origin/HEAD names', safe: true, main: 'trunk', prepare: (git) => git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk') },
       { name: 'one commit is on no other branch', safe: false, prepare: (git, tree) => git('-C', tree, 'commit', '-q', '--allow-empty', '-m', 'only here') },
       {
@@ -735,9 +739,12 @@ describe('SessionControl.remove', () => {
 
       const where = row.gone ? path.join(root, 'gone') : tree;
       const stopped = background({ id: '958e4708', name: 'checkout-totals', live: false, pid: null, activity: 'stopped' });
+      const commits = row.line ?? '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “probe”.';
+      const loss = commits.startsWith('1 ') ? 'It exists on no remote, so deleting the worktree would lose it.' : 'They exist on no remote, so deleting the worktree would lose them.';
+      const said = refusal.replace(recorded, where).replace(/^ {2}1 unpushed commit .*$/m, `  ${commits} ${loss}`);
       const transports: Array<string | undefined> = [];
       const run: Runner = async (command, args, options) => {
-        if (command !== 'git') return result({ code: 1, stdout: refusal.replace(recorded, where) });
+        if (command !== 'git') return result({ code: 1, stdout: said });
         // All but safeGitEnv's read of the config: in a partial clone these could fetch, through a program the repo names.
         if (args[0] !== '-C') transports.push(`${options.env?.GIT_NO_LAZY_FETCH}:${options.env?.GIT_ALLOW_PROTOCOL}`);
         return (row.gitRun ?? realRun)(command, args, options);
@@ -745,11 +752,10 @@ describe('SessionControl.remove', () => {
       const outcome = await setup([stopped], [], { run }).control.remove('958e4708');
       assert.deepEqual([...new Set(transports)], ['1:'], `${row.name}: no lazy fetch and no transport`);
 
-      const commits = '1 unpushed commit on “worktree-checkout-totals”: 4ee8e3f “probe”.';
       const reason = row.safe
         ? `${commits} Every one of these commits is also on the local branch ${main}, so deleting the worktree would not lose them. ` +
           `Nothing was deleted. Claude Code keeps it while they are on no remote: push ${main}, then remove it again.`
-        : `${commits} It exists on no remote, so deleting the worktree would lose it. Nothing was deleted. Commit and push the work in ${where}, then remove it again.`;
+        : `${commits} ${loss} Nothing was deleted. Commit and push the work in ${where}, then remove it again.`;
       assert.deepEqual(outcome, { ok: false, code: 'kept', message: `Kept checkout-totals: ${reason}`, reason, ...(row.safe ? { onBranch: main } : {}) }, row.name);
     }
   });

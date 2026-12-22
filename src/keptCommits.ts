@@ -7,7 +7,8 @@ import type { Runner } from './run.ts';
 
 /** The sentence about loss that ends an unpushed-commits reason (src/parsers/remove.ts). */
 const LOSS = /\s*(?:It|They) exists? on no remote, so deleting the worktree would lose (?:it|them)\.$/;
-const COMMITS = /^\d+ unpushed commits? on [“"]([^”"]+)[”"]/;
+// A branch name holds no space and no colon; the message for several commits was seen without quotes around it.
+const COMMITS = /^\d+ unpushed commits? on [“"]?([^\s:“”"]+)[”"]?:/;
 
 /**
  * The reason without the loss, and the local default branch that holds the commits; null unless `reason` is
