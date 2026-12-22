@@ -86,6 +86,7 @@ describe('needLine', () => {
     assert.ok(!proposals.includes('`') && !proposals.includes('\n'), proposals);
     assert.equal(needLine({ kind: 'findings', count: 1 }, operator), '1 new finding in Agent notes: triage it when you are idle');
     assert.equal(needLine({ kind: 'findings', count: 3 }, operator), '3 new findings in Agent notes: triage them when you are idle');
+    assert.equal(needLine({ kind: 'archive-prune', folders: 3, bytes: 5 }, operator), "deleting old folders of the session archive waits for Ada's OK (3 folders)");
     // A finished review is no call; only one that rejects something is told, with its title fenced as data.
     assert.equal(needLine({ kind: 'review-rejected', count: 2, newest: { id: '2026-r1', title: 'branch `x`', verdict: 'changes-required', must: 1 } }, operator), "2 finished reviews reject something (changes required, blocked or a MUST), newest 2026-r1: branch 'x'");
     assert.equal(

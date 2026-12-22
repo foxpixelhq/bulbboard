@@ -3842,7 +3842,8 @@ function needParts(need) {
           title = `Remove ${plural(need.count, 'stopped session')} nobody needs?`;
           detail =
             `Stopped background sessions with ${cleanupRules(need)}. Removed as with Remove: unsaved work is never deleted, ` +
-            `tmp/ files are archived, conversations stay on disk. Afterwards up to ${need.maxPerRun} an hour go by themselves.`;
+            `tmp/ files are archived without node_modules folders and Node downloads, up to 200 MB a session, and kept within the ` +
+            `archive limits in Settings. Conversations stay on disk. Afterwards up to ${need.maxPerRun} an hour go by themselves.`;
           action = h(
             'div',
             { class: 'need-actions' },
@@ -3850,8 +3851,20 @@ function needParts(need) {
             button('Settings', () => $('open-settings').click(), { key: `${key}:settings` }),
           );
           break;
+        case 'archive-prune':
+          title = `Delete ${plural(need.folders, 'old archive folder')} (${sizeText(need.bytes)})?`;
+          detail =
+            'Files kept from removed sessions are over the archive limits in Settings. Deleted files cannot be restored. ' +
+            'After this OK the archive is kept within its limits by itself.';
+          action = h(
+            'div',
+            { class: 'need-actions' },
+            button('Delete them', () => act('cleanup.confirmArchive', {}, key), { key, pending, quiet: false }),
+            button('Settings', () => $('open-settings').click(), { key: `${key}:settings` }),
+          );
+          break;
         case 'cleanup-kept':
-          // One line with the count; each session and why removing it would lose work is behind it.
+          // One line with the count;each session and why removing it would lose work is behind it.
           title = `${plural(need.sessions.length, 'stopped session')} kept by the cleanup`;
           body = h(
             'details',
@@ -4168,7 +4181,14 @@ function renderTrust() {
   );
 }
 
-/** The cleanup's rules in words, for the sessions they remove: "no activity for more than 3 days, or …". */
+/** A size on disk, as the server writes it in its log: "1.5 GB", "230 MB". */
+function sizeText(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return bytes >= 1024 ? `${Math.round(bytes / 1024)} kB` : `${bytes} B`;
+}
+
+/** The cleanup's rules in words, for the sessions they remove:"no activity for more than 3 days, or …". */
 function cleanupRules(c) {
   const rules = [];
   if (c.afterDays) rules.push(`no activity for more than ${plural(c.afterDays, 'day')}`);

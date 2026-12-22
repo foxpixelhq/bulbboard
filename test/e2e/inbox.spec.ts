@@ -9,6 +9,7 @@ import { demoTest, expect } from './fixtures.ts';
 import { assertEmptyView, assertNoEmptyView, assertNowLamps, goTo, pollNow, sentActions } from './global.ts';
 import { HOUR, machine, onlyTheOrchestrator, quietInbox, session, weigh } from './states.ts';
 import type { Need, SessionView } from '../../src/state.ts';
+import { SESSION_KEEP_BYTES } from '../../src/sessionArchive.ts';
 
 demoTest.describe('the Inbox', () => {
   demoTest('is its empty view with nothing at all, and lists a module’s call in Needs you with its title, the module name and its link, and counts it once', async ({ app }) => {
@@ -191,7 +192,13 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
       {
         what: 'the first cleanup, and a session it kept',
         needs: [{ kind: 'cleanup', count: 38, afterDays: 3, keepPerRepo: 10, maxPerRun: 20 }, { kind: 'cleanup-kept', sessions: [{ id: 'f79205e2', name: 'checkout-copy', reason }] }],
-        says: [/Remove 38 stopped sessions nobody needs\?/, /with no activity for more than 3 days, or not among the 10 most recently active in their repo\./, /1 stopped session kept by the cleanup/],
+        says: [
+          /Remove 38 stopped sessions nobody needs\?/,
+          /with no activity for more than 3 days, or not among the 10 most recently active in their repo\./,
+          // What the archive leaves out is a promise, with the limit the server keeps.
+          new RegExp(`without node_modules folders and Node downloads, up to ${SESSION_KEEP_BYTES / 1024 ** 2} MB a session`),
+          /1 stopped session kept by the cleanup/,
+        ],
         buttons: ['Remove them', 'Settings'],
       },
     ];
@@ -227,6 +234,14 @@ demoTest.describe('Calls for you, each kind a person must act on', () => {
     app.demo.useState(onlyTheOrchestrator({}, [{ kind: 'cleanup-kept', sessions: [merged, lossy] }]));
     await inbox.reopen();
     await expect(app.page.locator('#notices-list .need[data-kind="cleanup-kept"] summary')).toHaveText('Why removing would lose work');
+
+    // Deleting from the archive is asked by itself, with how much would go, and only its own button gives the OK.
+    app.demo.useState(onlyTheOrchestrator({}, [{ kind: 'archive-prune', folders: 3, bytes: 1.5 * 1024 ** 3 }]));
+    await inbox.reopen();
+    await inbox.assertNeedsSay([/Delete 3 old archive folders \(1\.5 GB\)\?/, /cannot be restored/]);
+    await inbox.assertNeedsButtons(['Delete them', 'Settings']);
+    await inbox.pressNeed('Delete them');
+    await expect.poll(() => sentActions(app)).toEqual([{ action: 'cleanup.confirmArchive', body: {} }]);
   });
 
   demoTest('offers a reply to a session that asked a question in its reply and sends it, not to one with a dialog open, and sends nothing while the answer is empty', async ({ app }) => {

@@ -22,12 +22,21 @@ one is in [docs/release.md](docs/release.md), and how the page updates to it in 
   repo filter works in every tab.
 - Approve several guardrails at once (Select all, **Approve N**) and mark every finished review without an open MUST as read
   (**Mark N as read**), each with Undo. Only the page can do either; a session is refused.
+- The archive of removed sessions' files has limits: **Archive size limit** (2 GB, oldest go first) and **Keep archived files
+  for** (30 days) in Settings. Nothing is deleted from it until you give an OK of its own, which says how many folders and how
+  much space would go.
 
 ### Changed
 
 - Every empty view (Tasks, Roadmap, Inbox, Agent notes and the rest) now has its drawing and its line centred in the middle of
   the view, not at its left edge.
 - The current tab of Agents and Agent notes is underlined in a darker gold on the light theme, so the mark reads on paper.
+- A removed session's files are archived without `node_modules` folders and Node downloads, and at most 200 MB of them,
+  smallest first. What is left out is said on the page and in `server.log`.
+
+### Fixed
+
+- A copy to the session archive that fails partway (a full disk) no longer leaves a partial folder behind on every try.
 
 ## [1.0.9] - 2026-12-05
 

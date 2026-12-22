@@ -320,6 +320,8 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
     },
     /** The first cleanup waits for this; later ones run by themselves. */
     'cleanup.confirm': { pageOnly: 'confirm the session cleanup', run: async () => respond(await cleanup.confirm()) },
+    /** The archive's own OK, once: it deletes files for good. */
+    'cleanup.confirmArchive': { pageOnly: 'delete old folders of the session archive', run: async () => respond(await cleanup.confirmArchive()) },
     /** Types a slash command into every idle session, which sessions may not send each other. */
     'fleet.reloadPlugins': { pageOnly: 'reload plugins in every session', run: async () => respond(await control.fleet('/reload-plugins')) },
   };

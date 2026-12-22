@@ -1139,6 +1139,7 @@ const cleanup = await SessionCleanup.load({
   reviewsDir: paths.reviews,
   orchestratorDir: paths.orchestrator,
   policy: () => ({ afterDays: settings.get('removeStoppedAfterDays'), keepPerRepo: settings.get('keepStoppedPerRepo') }),
+  archiveLimits: () => ({ maxBytes: settings.get('archiveMaxGb') * 1024 ** 3, maxDays: settings.get('archiveKeepDays') }),
   listSessions: async () => {
     // Counted per repo, so the repos are scanned once first; and never on an old or failed read.
     if (!pollers.repos.snapshot.data) await pollers.repos.refresh();

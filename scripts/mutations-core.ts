@@ -53,6 +53,14 @@ export const CORE: Mutation[] = [
     ['unquote', 'curly quotes stay around the worktree path', '(quoted ? quoted[1]! : text).trim()', 'text.trim()'],
     ['unknown', 'unknown output no longer throws', 'if (REMOVED.test(output)) {', 'if (true) {'],
   ]),
+  ...forModule('src/sessionArchive.ts', ['test/sessionArchive.test.ts', 'test/cleanup.test.ts'], [
+    ['prune-order', 'the newest archive folders go first', 'at(a) - at(b) ||', 'at(b) - at(a) ||'],
+    ['root-link', 'a linked archive root is deleted from', '  if (!info.isDirectory()) throw new Error(`${root} is a link or not a folder: nothing in it is deleted`);\n', ''],
+    ['partial-copy', 'a copy that fails leaves its staging folder', '    await removeTree(staging).catch(() => {});\n', ''],
+  ]),
+  ...forModule('src/cleanup.ts', ['test/cleanup.test.ts'], [
+    ['archive-ok', 'the OK of the cleanup counts for deleting from the archive', 'if (!this.#saved.archiveConfirmed) {', 'if (!this.#saved.confirmed) {'],
+  ]),
   ...forModule('src/model.ts', ['test/model.test.ts', 'test/session-placement.test.ts', 'test/repos.test.ts'], [
     ['scan-root', 'a scan root no longer blocks the one-repo-below rule', '  if (roots.some((r) => trimSlash(r) === dir)) return null;\n', ''],
     ['one-below', 'several repos below a folder pick the first', 'unique.length === 1 ? unique[0]! : null', 'unique.length >= 1 ? unique[0]! : null'],

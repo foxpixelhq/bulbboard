@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   type CleanupCandidate,
@@ -10,8 +10,6 @@ import {
   DAY_MS,
   type ListedSession,
   SessionCleanup,
-  archiveLabel,
-  archiveTmp,
   groupFor,
   lastActivity,
   planCleanup,
@@ -19,6 +17,7 @@ import {
   reviewLookup,
 } from '../src/cleanup.ts';
 import type { ActionResult } from '../src/control.ts';
+import type { ArchiveLimits } from '../src/sessionArchive.ts';
 import { type ReviewRecord, writeRecord } from '../src/review.ts';
 import { SettingsStore, settingProblem } from '../src/settings.ts';
 import { type StateInputs, buildState } from '../src/state.ts';
@@ -141,42 +140,6 @@ describe('lastActivity', () => {
   });
 });
 
-describe('archiveTmp', () => {
-  it('copies every file of tmp/ into its own archive folder, never into an existing one', async () => {
-    const job = scratch(null, 'cleanup-archive-job');
-    mkdirSync(path.join(job, 'tmp', 'sub'), { recursive: true });
-    writeFileSync(path.join(job, 'tmp', 'notes.md'), 'kept\n');
-    writeFileSync(path.join(job, 'tmp', 'sub', 'data.json'), '{}');
-    const root = path.join(scratch(null, 'cleanup-archive-root'), 'archive', 'sessions');
-
-    const first = await archiveTmp(job, root, 'worker-abcd1234', NOW);
-    assert.deepEqual(first, { dir: path.join(root, 'worker-abcd1234'), files: 2 });
-    assert.equal(readFileSync(path.join(first!.dir, 'notes.md'), 'utf8'), 'kept\n');
-    assert.equal(readFileSync(path.join(first!.dir, 'sub', 'data.json'), 'utf8'), '{}');
-    assert.ok(existsSync(path.join(job, 'tmp', 'notes.md')), 'a copy: claude rm deletes the original');
-
-    const second = await archiveTmp(job, root, 'worker-abcd1234', NOW);
-    assert.equal(second!.dir, path.join(root, `worker-abcd1234-${NOW}`));
-    assert.deepEqual(readdirSync(first!.dir).sort(), ['notes.md', 'sub']);
-  });
-
-  it('keeps nothing when tmp/ holds no file', async () => {
-    const root = path.join(scratch(null, 'cleanup-archive-empty'), 'archive');
-    const missing = scratch(null, 'cleanup-no-tmp');
-    assert.equal(await archiveTmp(missing, root, 'x-1', NOW), null);
-    const empty = scratch(null, 'cleanup-empty-tmp');
-    mkdirSync(path.join(empty, 'tmp', 'only', 'folders'), { recursive: true });
-    assert.equal(await archiveTmp(empty, root, 'x-2', NOW), null);
-    assert.equal(existsSync(root), false, 'no archive folder for nothing');
-  });
-
-  it('names the folder after the session, kept plain', () => {
-    assert.equal(archiveLabel('fix-login', 'b7d46edc'), 'fix-login-b7d46edc');
-    assert.equal(archiveLabel('../../etc passwd', 'b7d46edc'), 'etc-passwd-b7d46edc');
-    assert.equal(archiveLabel(null, 'b7d46edc'), 'session-b7d46edc');
-  });
-});
-
 function review(id: string, session: { name: string; id: string }, seenAt: number | null): ReviewRecord {
   return {
     id,
@@ -238,6 +201,13 @@ interface Harness {
   /** What claude rm answers for an id; ok by default. */
   answer: (id: string) => ActionResult;
   policy: CleanupPolicy;
+  /** The limits of the whole archive, and of one session's part of it. */
+  limits: ArchiveLimits;
+  sessionBytes: number;
+  /** An archive folder of `size` bytes, as one an older version left: its time is not recorded. */
+  archived(name: string, size: number): void;
+  /** The names of the folders in the archive. */
+  folders(): string[];
   /** The list as it is just before each removal, when it differs from the one the run read. */
   latest: ListedSession[] | null;
   /** Makes reading the session list fail. */
@@ -269,6 +239,8 @@ async function harness(options: { confirmed?: boolean } = {}): Promise<Harness> 
     stateFile,
     answer: (id: string): ActionResult => ({ ok: true, message: `Removed ${id}.`, id }),
     policy: { ...POLICY },
+    limits: { maxBytes: 1_000_000, maxDays: 30 },
+    sessionBytes: 1_000_000,
     latest: null,
     listError: null,
     queued: () => new Set<string>(),
@@ -281,6 +253,8 @@ async function harness(options: { confirmed?: boolean } = {}): Promise<Harness> 
     reviewsDir: path.join(root, 'reviews'),
     orchestratorDir: path.join(root, 'orchestrator'),
     policy: () => h.policy,
+    archiveLimits: () => h.limits,
+    sessionKeepBytes: () => h.sessionBytes,
     listSessions: async () => {
       if (h.listError) throw new Error(h.listError);
       return h.list;
@@ -303,9 +277,17 @@ async function harness(options: { confirmed?: boolean } = {}): Promise<Harness> 
     const job = path.join(jobsDir, id);
     mkdirSync(path.join(job, 'tmp'), { recursive: true });
     writeFileSync(path.join(job, 'state.json'), JSON.stringify({ updatedAt: new Date(NOW - daysAgo * DAY_MS).toISOString() }));
-    for (const [name, text] of Object.entries(extra.files ?? {})) writeFileSync(path.join(job, 'tmp', name), text);
+    for (const [name, text] of Object.entries(extra.files ?? {})) {
+      mkdirSync(path.dirname(path.join(job, 'tmp', name)), { recursive: true });
+      writeFileSync(path.join(job, 'tmp', name), text);
+    }
     h.list.push({ sessionId: `${id}-0000-4000-8000-000000000000`, id, name: `w-${id}`, cwd: extra.cwd ?? '/code/app', kind: 'background', live: extra.live ?? false, context: null });
   };
+  h.archived = (name, size) => {
+    mkdirSync(path.join(h.archiveDir, name), { recursive: true });
+    writeFileSync(path.join(h.archiveDir, name, 'notes.md'), 'x'.repeat(size));
+  };
+  h.folders = () => readdirSync(h.archiveDir).filter((n) => !n.endsWith('.archived')).sort();
   h.load = () => SessionCleanup.load(deps);
   h.cleanup = await h.load();
   return h;
@@ -424,7 +406,7 @@ describe('SessionCleanup', () => {
       { id: 'aaaa0003', name: 'w-aaaa0003', why: 'age', archived: null },
     ]);
     assert.equal(readFileSync(path.join(h.archiveDir, 'w-aaaa0001-aaaa0001', 'notes.md'), 'utf8'), 'mine\n');
-    assert.deepEqual(readdirSync(h.archiveDir), ['w-aaaa0001-aaaa0001'], 'no copy of a kept session, none of an empty tmp/');
+    assert.deepEqual(readdirSync(h.archiveDir).sort(), ['.w-aaaa0001-aaaa0001.archived', 'w-aaaa0001-aaaa0001'], 'no copy of a kept session, nor a record of one; none of an empty tmp/');
     assert.ok(existsSync(path.join(h.jobsDir, 'aaaa0002', 'tmp', 'draft.txt')), 'the kept session keeps its tmp/');
     const reason = 'The worktree has uncommitted changes. Deleting it would lose them. Nothing was deleted. Commit and push the work, then remove it again.';
     assert.deepEqual(report.kept, [{ id: 'aaaa0002', name: 'w-aaaa0002', reason }]);
@@ -586,14 +568,138 @@ describe('SessionCleanup', () => {
     assert.ok(existsSync(path.join(h.jobsDir, 'eeee0001', 'tmp', 'a.txt')));
     assert.equal(h.cleanup.view(h.list).error, null, 'a later run that worked clears the error');
   });
+
+  it('leaves no folder behind when a copy fails partway, however often it runs, and keeps the session', async (t) => {
+    const h = await harness({ confirmed: true });
+    h.add('aaaa0001', 9, { files: { 'a.md': 'a', 'z-locked.md': 'longer' } });
+    const locked = path.join(h.jobsDir, 'aaaa0001', 'tmp', 'z-locked.md');
+    // Its size can be read, its content cannot: the copy stops with a.md already written.
+    chmodSync(locked, 0o000);
+    t.after(() => chmodSync(locked, 0o600));
+    for (let run = 1; run <= 2; run++) {
+      const report = (await h.cleanup.run())!;
+      assert.match(report.failed[0]!.reason, /could not be archived, so it was not removed/, `run ${run}`);
+      assert.deepEqual(readdirSync(h.archiveDir), [], `run ${run}: nothing partial stays`);
+    }
+    assert.deepEqual(h.removed, []);
+    assert.ok(existsSync(path.join(h.jobsDir, 'aaaa0001', 'tmp', 'a.md')));
+  });
+
+  it('removes a session whose files are partly or all left out of the archive, and says so everywhere', async () => {
+    const h = await harness();
+    h.sessionBytes = 20;
+    h.add('aaaa0001', 9, { files: { 'report.md': 'x'.repeat(5), 'big.bin': 'x'.repeat(30), 'node_modules/m.js': 'x'.repeat(7) } });
+    h.add('aaaa0002', 8, { files: { 'node_modules/m.js': 'x'.repeat(7) } });
+    h.add('aaaa0003', 7);
+    await h.cleanup.run();
+    const answer = await h.cleanup.confirm();
+    assert.deepEqual(answer, { ok: true, message: 'Removed 3 stopped sessions. Left out of the archive: 2 scratch items (14 B), 1 file over the limit per session (30 B).' });
+    assert.deepEqual(h.removed, ['aaaa0001', 'aaaa0002', 'aaaa0003'], 'a file that does not fit blocks no removal');
+    assert.deepEqual(h.folders(), ['w-aaaa0001-aaaa0001']);
+    assert.deepEqual(readdirSync(path.join(h.archiveDir, 'w-aaaa0001-aaaa0001')), ['report.md']);
+
+    const removed = [
+      { id: 'aaaa0001', name: 'w-aaaa0001', why: 'age', archived: path.join(h.archiveDir, 'w-aaaa0001-aaaa0001'), skipped: { scratch: { items: 1, bytes: 7 }, tooBig: { items: 1, bytes: 30 } } },
+      { id: 'aaaa0002', name: 'w-aaaa0002', why: 'age', archived: null, skipped: { scratch: { items: 1, bytes: 7 }, tooBig: { items: 0, bytes: 0 } } },
+      { id: 'aaaa0003', name: 'w-aaaa0003', why: 'age', archived: null },
+    ];
+    assert.deepEqual(h.cleanup.view(h.list).last!.removed, removed);
+    assert.deepEqual(JSON.parse(readFileSync(h.stateFile, 'utf8')).last.removed, removed);
+    const line = (id: string) => h.logs.find((l) => l.includes(`removed w-${id} `))!;
+    assert.match(line('aaaa0001'), /1 tmp\/ files archived to .*; left out of the archive: 1 scratch item \(7 B\), 1 file over the limit per session \(30 B\): big\.bin$/);
+    assert.match(line('aaaa0002'), /; nothing archived; left out of the archive: 1 scratch item \(7 B\)$/);
+    assert.match(line('aaaa0003'), /more than 3 days$/, 'nothing there is not said to be left out');
+  });
+
+  it('deletes nothing from the archive before its own OK, which says how much would go, also after a restart', async () => {
+    const h = await harness();
+    // An upgrade: the cleanup was confirmed when the archive had no limits, and its last report has no new fields.
+    const old = { at: NOW - DAY_MS, removed: [{ id: 'f0f0f0f0', name: 'w', why: 'age', archived: '/x' }], kept: [], failed: [], later: 0, protected: {}, recent: 0 };
+    mkdirSync(path.dirname(h.stateFile), { recursive: true });
+    writeFileSync(h.stateFile, JSON.stringify({ confirmed: true, last: old }));
+    h.limits = { maxBytes: 100, maxDays: 30 };
+    let cleanup = await h.load();
+    assert.deepEqual(cleanup.view(h.list).last, old);
+    const needs = (c: SessionCleanup) => buildState(stateWith(h, c)).needsYou.filter((n) => n.kind === 'archive-prune');
+    const asked = (): number => h.logs.filter((l) => l.includes('waiting for your OK on the page: 1 old archive folder')).length;
+
+    // Nothing is over a limit: no question, and pressing nothing gives no OK.
+    h.archived('old-a', 60);
+    await cleanup.run();
+    assert.deepEqual(needs(cleanup), []);
+    assert.deepEqual(await cleanup.confirmArchive(), { ok: true, message: 'Nothing in the archive is over its limits.' });
+
+    h.archived('old-b', 60);
+    mkdirSync(path.join(h.archiveDir, '.staging-ab12'));
+    await cleanup.run();
+    assert.deepEqual(h.folders(), ['old-a', 'old-b'], 'nothing is deleted without the OK; a half-made copy is no part of the archive');
+    const need = [{ kind: 'archive-prune', folders: 1, bytes: 60, weight: 'blocking' }];
+    assert.deepEqual(needs(cleanup), need);
+    await cleanup.run();
+    assert.equal(asked(), 1, 'said once, not every hour');
+
+    cleanup = await h.load();
+    assert.deepEqual(needs(cleanup), need, 'still asked after a restart');
+    await cleanup.run();
+    assert.deepEqual(h.folders(), ['old-a', 'old-b']);
+
+    assert.deepEqual(await cleanup.confirmArchive(), { ok: true, message: 'Deleted 1 old archive folder (60 B).' });
+    assert.deepEqual(h.folders(), ['old-b']);
+    assert.deepEqual(needs(cleanup), []);
+    assert.equal(JSON.parse(readFileSync(h.stateFile, 'utf8')).archiveConfirmed, true);
+    assert.ok(h.logs.some((l) => l.endsWith('deleted archived folder old-a (60 B): the archive is over its size limit')), h.logs.join('\n'));
+
+    // From now on it happens by itself, a restart included.
+    cleanup = await h.load();
+    h.archived('old-c', 60);
+    const report = (await cleanup.run())!;
+    assert.deepEqual(h.folders(), ['old-c']);
+    assert.deepEqual(report.pruned, { items: 1, bytes: 60 });
+    assert.deepEqual(needs(cleanup), []);
+  });
+
+  it('prunes at the start of a run also while cleanup is off or the list cannot be read, and a failed prune stops no removal', async () => {
+    const h = await harness();
+    mkdirSync(path.dirname(h.stateFile), { recursive: true });
+    writeFileSync(h.stateFile, JSON.stringify({ confirmed: true, archiveConfirmed: true }));
+    h.limits = { maxBytes: 100, maxDays: 0 };
+    const cleanup = await h.load();
+
+    h.policy = { afterDays: 0, keepPerRepo: 0 };
+    h.archived('a', 60);
+    h.archived('b', 60);
+    assert.equal(await cleanup.run(), null);
+    assert.deepEqual(h.folders(), ['b']);
+
+    h.policy = { ...POLICY };
+    h.listError = 'claude agents timed out';
+    h.archived('c', 60);
+    assert.equal(await cleanup.run(), null);
+    assert.deepEqual(h.folders(), ['c']);
+    h.listError = null;
+
+    // The archive moved away and linked: nothing in it is deleted, and the removals go on.
+    const moved = path.join(h.root, 'moved');
+    h.archived('d', 60);
+    renameSync(h.archiveDir, moved);
+    symlinkSync(moved, h.archiveDir);
+    h.add('aaaa0001', 9);
+    const report = (await cleanup.run())!;
+    assert.deepEqual(h.removed, ['aaaa0001']);
+    assert.equal(report.pruned, undefined);
+    assert.deepEqual(readdirSync(moved).sort(), ['c', 'd']);
+    assert.ok(h.logs.some((l) => /the archive was not pruned: .* is a link/.test(l)), h.logs.join('\n'));
+  });
 });
 
 describe('cleanup settings', () => {
-  it('default to 3 days and 10 per repo, take 0 as off, and refuse anything else out of range', async () => {
+  it('default to 3 days and 10 per repo, an archive of 2 GB for 30 days, take 0 as off, and refuse anything else out of range', async () => {
     const store = await SettingsStore.load(path.join(scratch(null, 'cleanup-settings'), 'settings.json'), {});
     assert.equal(store.get('removeStoppedAfterDays'), 3);
     assert.equal(store.get('keepStoppedPerRepo'), 10);
-    for (const key of ['removeStoppedAfterDays', 'keepStoppedPerRepo'] as const) {
+    assert.equal(store.get('archiveMaxGb'), 2);
+    assert.equal(store.get('archiveKeepDays'), 30);
+    for (const key of ['removeStoppedAfterDays', 'keepStoppedPerRepo', 'archiveMaxGb', 'archiveKeepDays'] as const) {
       assert.equal(settingProblem(key, 0), null);
       assert.equal(settingProblem(key, 7), null);
       for (const bad of [-1, 2.5, 1000, '3', null]) assert.ok(settingProblem(key, bad), `${key} ${String(bad)}`);
