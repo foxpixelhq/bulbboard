@@ -1,5 +1,10 @@
 [
   {
+    "name": "the server upgrades an older LaunchAgent when it starts",
+    "os": "linux",
+    "reason": "test/platform-darwin.test.ts: the server reads the LaunchAgent on macOS only"
+  },
+  {
     "name": "reads the text back whole, in UTF-8, as the script does",
     "os": "linux",
     "reason": "test/notify.test.ts: drives osascript, which exists on macOS only"

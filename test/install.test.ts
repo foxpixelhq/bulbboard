@@ -333,10 +333,36 @@ describe('setStartAtLogin', () => {
     await setStartAtLogin(ctx, false);
     assert.match((await setStartAtLogin(ctx, false)).message, /already does not start at login/);
   });
+
+  it('writes the launcher the LaunchAgent names again when it is gone or changed, from setup and from the settings', async () => {
+    const { ctx, home } = context();
+    const launcher = path.join(home, '.config', 'bulbboard', 'Bulbboard');
+    await applyAll(await planInstall(ctx, ALL));
+    const written = readFileSync(launcher, 'utf8');
+    const loginStep = async () => (await planInstall(ctx, ALL)).find((s) => s.id === 'login')!;
+    for (const damage of [() => rmSync(launcher), () => writeFileSync(launcher, '#!/bin/sh\n'), () => chmodSync(launcher, 0o600)]) {
+      damage();
+      const step = await loginStep();
+      assert.ok(step.apply, 'setup offers the step, though the plist is current');
+      await step.apply();
+      assert.equal(readFileSync(launcher, 'utf8'), written);
+      assert.ok(lstatSync(launcher).mode & 0o100, 'runnable');
+      damage();
+      assert.doesNotMatch((await setStartAtLogin(ctx, true)).message, /already/);
+      assert.equal(readFileSync(launcher, 'utf8'), written);
+    }
+    assert.equal((await loginStep()).apply, undefined);
+  });
 });
 
 
 const unescapeXml = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+/** ProgramArguments, as launchd reads them. */
+function plistArguments(plist: string): string[] {
+  const array = /<key>ProgramArguments<\/key>\s*<array>([^]*?)<\/array>/.exec(plist)![1]!;
+  return [...array.matchAll(/<string>([^]*?)<\/string>/g)].map((m) => unescapeXml(m[1]!));
+}
 
 /** The command the LaunchAgent's login shell runs, as the shell reads it. */
 function plistCommand(plist: string): string {
@@ -362,11 +388,11 @@ function clone(): string {
 
 describe('the node the server starts with', () => {
   it('is the absolute path of the node that ran setup, in the plist', () => {
-    const { ctx } = context();
+    const { ctx, home } = context();
     const plist = launchAgentPlist(ctx);
     assert.ok(plistCommand(plist).endsWith(`exec '${FAKE_NODE}' '${path.join(projectRoot, 'bin', 'bulbboard.mjs')}' serve`));
     // A login shell reads .zprofile (Homebrew's shellenv, say) but not .zshrc: claude is found on the PATH setup records, not by the shell.
-    assert.match(plist, /<string>\/bin\/zsh<\/string>\s*<string>-lc<\/string>/, 'a login shell');
+    assert.deepEqual(plistArguments(plist).slice(0, 2), [path.join(home, '.config', 'bulbboard', 'Bulbboard'), '-lc'], 'the launcher macOS names the item after, then a login shell');
     assert.ok(plistCommand(plist).startsWith(`PATH='${plistPath(plist)}'; export PATH; `), 'which then sets the recorded PATH, after its own files');
   });
 
@@ -396,11 +422,16 @@ describe('the node the server starts with', () => {
     assert.ok(!without.ok && without.problem.includes('(/usr/bin:/bin)') && /run bulbboard setup there/.test(without.problem), 'and names the PATH and the fix when it does not');
   });
 
-  it('starts that node, from the clone', () => {
+  it('starts that node, from the clone, run as launchd runs it: the login shell reads .zprofile and keeps the recorded PATH', async () => {
     const root = clone();
-    const { ctx } = context({ projectRoot: root, node: process.execPath });
-    const out = execFileSync('/bin/sh', ['-c', plistCommand(launchAgentPlist(ctx))], { encoding: 'utf8' });
-    assert.match(out.trim(), /^server started from .* serve$/, 'serve, by the script path it was given');
+    writeFileSync(path.join(root, 'bin', 'bulbboard.mjs'), "console.log(process.argv[2], process.env.FROM_PROFILE, process.env.PATH);\n");
+    const { ctx, home } = context({ projectRoot: root, node: process.execPath });
+    writeFileSync(path.join(home, '.zprofile'), 'export FROM_PROFILE=read PATH=/from/zprofile\n');
+    await setStartAtLogin(ctx, true);
+    const plist = readFileSync(path.join(home, 'Library', 'LaunchAgents', 'com.bulbboard.server.plist'), 'utf8');
+    const [program, ...args] = plistArguments(plist);
+    const out = execFileSync(program!, args, { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(out.trim(), `serve read ${plistPath(plist)}`);
   });
 
   /** Runs the plist's command in a shell: exit status and what it said on stderr. */

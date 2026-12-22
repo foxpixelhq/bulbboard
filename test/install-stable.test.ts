@@ -120,6 +120,8 @@ describe('planInstall writes the stable pair for every install kind', () => {
       assert.equal(JSON.parse(files['settings.json']!).statusLine.command, `'${node}' '${root}/bin/statusline.mjs'`);
       assert.ok(files['CLAUDE.md']!.includes(`record it once: '${node}' '${script}' guardrail "<what went wrong>"`));
       const plist = files['com.bulbboard.server.plist']!;
+      // The program macOS names the login item after: in the data folder, so no upgrade or uninstall of the package takes it.
+      assert.ok(plist.includes(`<array>\n    <string>${home}/.config/bulbboard/Bulbboard</string>\n    <string>-lc</string>`), plist);
       assert.ok(plist.includes(`exec '${node}' '${script}' serve`), plist);
       assert.ok(plist.includes(`[ -x '${node}' ] &amp;&amp; [ -f '${script}' ]`), 'checked before it runs');
       assert.ok(plist.includes(`<key>PATH</key>\n    <string>${serverPath}</string>`) && plist.includes(`PATH='${serverPath}'; export PATH; [ -x`), 'the server PATH, for launchd and set in the command');
