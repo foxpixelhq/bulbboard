@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import {
   type ArchiveEntry,
@@ -105,6 +107,21 @@ describe('archiveTmp', () => {
     mkdirSync(path.join(empty, 'tmp', 'node_modules'));
     assert.equal(await archiveTmp(empty, to, 'x-2', NOW), null);
     assert.equal(existsSync(to), false, 'no archive folder for nothing');
+  });
+
+  it('throws, so the session stays, when a file goes while tmp/ is read: only a missing tmp/ means nothing', async (t) => {
+    const dir = job({ 'a.md': 1, 'gone.md': 1 });
+    const real = fsPromises.lstat;
+    t.mock.method(fsPromises, 'lstat', async (file: string) => {
+      if (file.endsWith('gone.md')) rmSync(file);
+      return real(file);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    await assert.rejects(archiveTmp(dir, root(), 'w-5', NOW), { code: 'ENOENT' });
   });
 
   it('leaves out what a scratch marker names, counts only what it keeps, and follows no link', async () => {

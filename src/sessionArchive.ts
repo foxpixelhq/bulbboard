@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { access, chmod, cp, lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { access, chmod, cp, lstat, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { writeAtomically } from './store.ts';
 
@@ -160,14 +160,14 @@ export async function archiveTmp(
   { maxBytes = SESSION_KEEP_BYTES }: { maxBytes?: number } = {},
 ): Promise<ArchiveResult | null> {
   const tmp = path.join(jobDir, 'tmp');
-  let chosen;
+  // Only a missing tmp/ means there is nothing. A file that goes while it is read throws, so the session stays.
   try {
-    chosen = await choose(tmp, maxBytes);
+    await stat(tmp);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
-  const { left, files, scratch, tooBig } = chosen;
+  const { left, files, scratch, tooBig } = await choose(tmp, maxBytes);
   if (files === 0) return scratch.items || tooBig.items ? { dir: null, files, scratch, tooBig } : null;
 
   await mkdir(archiveRoot, { recursive: true, mode: 0o700 });
