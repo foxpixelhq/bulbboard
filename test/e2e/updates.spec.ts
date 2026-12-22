@@ -320,7 +320,7 @@ test('follows an update through the restart, polling every second: its steps, Re
   const first = await app.demo.polls();
   for (const more of [1, 2]) {
     await app.page.clock.runFor(1100);
-    await expect.poll(() => app.demo.polls(), 'one poll a second while an update runs').toBeGreaterThanOrEqual(first + more);
+    await expect.poll(() => app.demo.polls(), { timeout: 3_000, message: 'one poll a second while an update runs' }).toBeGreaterThanOrEqual(first + more);
   }
   await app.page.clock.resume();
 
