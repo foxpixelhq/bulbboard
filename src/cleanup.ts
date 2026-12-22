@@ -1,23 +1,36 @@
-import { access, cp, mkdir, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { access, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionResult } from './control.ts';
 import type { Session } from './parsers/agents.ts';
 import { isRecord, num } from './parsers/errors.ts';
 import { readReviews } from './review.ts';
 import { serial } from './serial.ts';
+import {
+  type Amount,
+  type ArchiveLimits,
+  type ArchiveResult,
+  archiveLabel,
+  archiveTmp,
+  clearStaging,
+  deleteArchives,
+  planArchivePrune,
+  readArchive,
+  removeArchive,
+} from './sessionArchive.ts';
 import { type Write, writeAtomically } from './store.ts';
 
 /**
  * Removing stopped background sessions nobody needs any more, the same way the Remove button does
  * (`claude rm` through SessionControl.remove). Which ones is decided by planCleanup, a pure function;
- * SessionCleanup reads what it needs, archives a session's tmp/ files, removes, and remembers the last
- * run. `claude rm` runs no model (it works with the network cut off), so the usage pause does not apply.
+ * SessionCleanup reads what it needs, archives a session's tmp/ files (src/sessionArchive.ts), removes, and
+ * remembers the last run. It also keeps that archive within its limits, after an OK of its own. `claude rm`
+ * runs no model (it works with the network cut off), so the usage pause does not apply.
  */
 
 export const DAY_MS = 86_400_000;
 /** At most this many `claude rm` per run, so one run never empties a long list at once. */
 export const MAX_PER_RUN = 20;
-/** Runs once when the server has its first session list, then this long after each run ends. */
+/** Runs once when the server starts, then this long after each run ends. */
 export const RUN_EVERY_MS = 3_600_000;
 /** Review folders kept in any case: the newest this many, and every one younger than REVIEW_KEEP_DAYS. */
 export const REVIEW_KEEP = 30;
@@ -188,35 +201,6 @@ export function planReviewRetention(
 
 const exists = (file: string) => access(file).then(() => true, () => false);
 
-/** A folder name for the archive: the session's name kept plain. */
-export function archiveLabel(name: string | null, id: string): string {
-  const plain = (name ?? '').replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '').slice(0, 48);
-  return `${plain || 'session'}-${id}`;
-}
-
-/**
- * Copies a session's tmp/ folder into `archiveRoot/<label>` when it holds any file, before `claude rm`
- * deletes it with the session's folder. Returns where it went, or null when there was nothing to keep.
- * An archive folder of the same name is never written into: the copy gets a new name instead.
- */
-export async function archiveTmp(jobDir: string, archiveRoot: string, label: string, now: number): Promise<{ dir: string; files: number } | null> {
-  const tmp = path.join(jobDir, 'tmp');
-  let entries;
-  try {
-    entries = await readdir(tmp, { recursive: true, withFileTypes: true });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
-  const files = entries.filter((e) => !e.isDirectory()).length;
-  if (files === 0) return null;
-  await mkdir(archiveRoot, { recursive: true, mode: 0o700 });
-  let dir = path.join(archiveRoot, label);
-  for (let n = 1; await exists(dir); n++) dir = path.join(archiveRoot, `${label}-${now}${n > 1 ? `-${n}` : ''}`);
-  await cp(tmp, dir, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true, verbatimSymlinks: true });
-  return { dir, files };
-}
-
 // ---------- runs ----------
 
 /** What claude agents lists, plus the transcript's latest reply where the server read it. */
@@ -230,9 +214,18 @@ export interface CleanupEntry {
   onBranch?: string;
 }
 
+/** What of one session's tmp/ was not archived. */
+export interface LeftOut {
+  scratch: Amount;
+  tooBig: Amount;
+}
+
 export interface CleanupReport {
   at: number;
-  removed: Array<{ id: string; name: string; why: 'age' | 'count'; archived: string | null }>;
+  /** `archived` is null when nothing was kept: `skipped` tells "all left out" from "nothing there". */
+  removed: Array<{ id: string; name: string; why: 'age' | 'count'; archived: string | null; skipped?: LeftOut }>;
+  /** Archive folders this run deleted. */
+  pruned?: Amount;
   /** `claude rm` refused: removing them would lose work, except those with `onBranch`. */
   kept: CleanupEntry[];
   failed: CleanupEntry[];
@@ -257,6 +250,16 @@ export interface CleanupView {
   /** Sessions `claude rm` kept, still listed: they stay until their work is committed and pushed. */
   kept: CleanupEntry[];
   error: string | null;
+  /**
+   * `pending`: before the archive's own OK, what is over its limits and would be deleted. `failed`: the latest
+   * prune could not run or could not delete something (server.log says why).
+   */
+  archive: { pending: ArchivePending | null; failed: boolean };
+}
+
+export interface ArchivePending {
+  folders: number;
+  bytes: number;
 }
 
 interface Saved {
@@ -264,6 +267,9 @@ interface Saved {
   pending: { at: number; ids: string[] } | null;
   last: CleanupReport | null;
   kept: CleanupEntry[];
+  /** The one-time OK to delete from the archive; `confirmed` does not count for it. */
+  archiveConfirmed: boolean;
+  archivePending: ArchivePending | null;
 }
 
 export interface CleanupDeps {
@@ -276,6 +282,10 @@ export interface CleanupDeps {
   reviewsDir: string;
   orchestratorDir: string;
   policy: () => CleanupPolicy;
+  /** The limits of the whole archive. */
+  archiveLimits: () => ArchiveLimits;
+  /** At most this much of one session's tmp/ is archived; left out: SESSION_KEEP_BYTES. */
+  sessionKeepBytes?: () => number;
   /** A fresh session list; throws when it cannot be read, so nothing is removed on old data. */
   listSessions: () => Promise<ListedSession[]>;
   /** The latest list without reading it again, checked before each removal. */
@@ -296,7 +306,7 @@ export interface CleanupDeps {
   write?: Write;
 }
 
-const none = (): Saved => ({ confirmed: false, pending: null, last: null, kept: [] });
+const none = (): Saved => ({ confirmed: false, pending: null, last: null, kept: [], archiveConfirmed: false, archivePending: null });
 const enabled = (p: CleanupPolicy) => p.afterDays > 0 || p.keepPerRepo > 0;
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -311,7 +321,11 @@ function toSaved(raw: unknown): Saved {
   const report = isRecord(raw.last) ? raw.last : null;
   const readable = report && typeof report.at === 'number' && ['removed', 'kept', 'failed'].every((k) => Array.isArray(report[k])) && isRecord(report.protected);
   const last = readable ? (report as unknown as CleanupReport) : null;
-  return { confirmed: raw.confirmed === true, pending, last, kept: entries(raw.kept) };
+  const waiting = isRecord(raw.archivePending) ? raw.archivePending : null;
+  const folders = num(waiting?.folders);
+  const bytes = num(waiting?.bytes);
+  const archivePending = folders !== null && bytes !== null ? { folders, bytes } : null;
+  return { confirmed: raw.confirmed === true, pending, last, kept: entries(raw.kept), archiveConfirmed: raw.archiveConfirmed === true, archivePending };
 }
 
 /** Removes stopped sessions by the rules in Settings: on start, then at most once an hour. */
@@ -325,6 +339,10 @@ export class SessionCleanup {
   #timer: NodeJS.Timeout | null = null;
   #started = false;
   #error: string | null = null;
+  /** The latest prune could not run or could not delete something; the next good one clears it. */
+  #archiveFailed = false;
+  /** The start run found no session list: it runs again on the first one. */
+  #missedList = false;
   /** The review folders the log last said would go, before the first OK: said again only when they change. */
   #reviewsWaiting = '';
 
@@ -369,11 +387,18 @@ export class SessionCleanup {
   start(): void {
     if (this.#started) return;
     this.#started = true;
-    const tick = async () => {
-      await this.run();
+    const tick = async (atStart = false) => {
+      await this.run(atStart);
       if (this.#started) this.#timer = setTimeout(() => void tick(), this.#deps.everyMs ?? RUN_EVERY_MS);
     };
-    void tick();
+    void tick(true);
+  }
+
+  /** The session list was read: the run that missed it at the start goes now, not an hour later. */
+  listRead(): void {
+    if (!this.#missedList || !this.#started) return;
+    this.#missedList = false;
+    void this.run();
   }
 
   stop(): void {
@@ -383,15 +408,106 @@ export class SessionCleanup {
   }
 
   /** One run, after any run in progress. Before the first confirmation it only counts what is due. */
-  run(): Promise<CleanupReport | null> {
-    this.#queued++;
-    const next = this.#chain.then(() => this.#runOnce()).catch((err: unknown) => {
+  run(atStart = false): Promise<CleanupReport | null> {
+    return this.#enqueue(() => this.#runOnce(atStart)).catch((err: unknown) => {
       this.#error = message(err);
       this.#log(`run failed: ${this.#error}`);
       return null;
     });
-    this.#chain = next.finally(() => this.#queued--);
+  }
+
+  /** One at a time: a copy in progress is never taken for one that was left half made. */
+  #enqueue<T>(job: () => Promise<T>): Promise<T> {
+    this.#queued++;
+    const next = this.#chain.then(job);
+    this.#chain = next.catch(() => {}).finally(() => this.#queued--);
     return next;
+  }
+
+  /** The archive's OK still to be given, and only while a limit is on. */
+  #archivePending(): ArchivePending | null {
+    const limits = this.#deps.archiveLimits();
+    return limits.maxBytes > 0 || limits.maxDays > 0 ? this.#saved.archivePending : null;
+  }
+
+  /**
+   * Your OK on the page for the archive, for at most what its card showed (`shown`): planned again in the
+   * queue, so nothing changes between the comparison and the deletion. From then on by itself.
+   */
+  confirmArchive(shown: ArchivePending): Promise<ActionResult> {
+    return this.#enqueue(async (): Promise<ActionResult> => {
+      // Without the question there was nothing to agree to.
+      if (!this.#saved.archivePending) return { ok: true, message: 'Nothing in the archive is over its limits.' };
+      const pruned = await this.#pruneArchive(shown);
+      if (!pruned) return { ok: false, code: 'failed', message: 'The archive could not be checked, so nothing was deleted (see server.log).' };
+      if (!this.#saved.archiveConfirmed) {
+        const now = this.#saved.archivePending;
+        if (!now) return { ok: true, message: 'Nothing in the archive is over its limits any more, so nothing was deleted.' };
+        return { ok: false, code: 'blocked', message: `More would go now than the card showed: ${count(now.folders, 'old archive folder')} (${size(now.bytes)}). Nothing was deleted; look again.` };
+      }
+      const failed = pruned.failed ? ` ${pruned.failed} could not be deleted (see server.log).` : '';
+      return { ok: true, message: `Deleted ${count(pruned.items, 'old archive folder')} (${size(pruned.bytes)}).${failed}` };
+    });
+  }
+
+  /**
+   * One prune pass: clears half-made copies, plans, and deletes once the archive had its own OK; before that it
+   * only notes how much would go. `shown` is a press of that OK: it counts only when something is due and no
+   * more than the card showed. null when the archive could not be pruned: that stops nothing else.
+   */
+  async #pruneArchive(shown?: ArchivePending): Promise<(Amount & { failed: number }) | null> {
+    const root = this.#deps.archiveDir;
+    try {
+      // What this pass could not clear or measure: a problem, but it stops no pruning of the rest.
+      let trouble = 0;
+      await clearStaging(root).catch((err: unknown) => {
+        trouble++;
+        this.#log(`a half-made copy could not be removed: ${message(err)}`);
+      });
+      const limits = this.#deps.archiveLimits();
+      const on = limits.maxBytes > 0 || limits.maxDays > 0;
+      const unreadable = (name: string, reason: string) => {
+        trouble++;
+        this.#log(`could not read archived folder ${name}: ${reason}`);
+      };
+      const due = on ? planArchivePrune(await readArchive(root, unreadable), limits, this.#now()) : [];
+      const amount = due.length ? { folders: due.length, bytes: due.reduce((total, d) => total + d.bytes, 0) } : null;
+      const done = { items: 0, bytes: 0, failed: 0 };
+      if (!this.#saved.archiveConfirmed) {
+        if (shown && amount && amount.folders <= shown.folders && amount.bytes <= shown.bytes) {
+          this.#saved.archiveConfirmed = true;
+          this.#saved.archivePending = null;
+          await this.#save();
+          this.#log('confirmed on the page; from now on the archive is kept within its limits');
+        } else {
+          const before = this.#saved.archivePending;
+          if (amount?.folders !== before?.folders || amount?.bytes !== before?.bytes) {
+            this.#saved.archivePending = amount;
+            if (amount && amount.folders !== before?.folders) {
+              this.#log(`waiting for your OK on the page: ${count(amount.folders, 'old archive folder')} (${size(amount.bytes)}) would be deleted`);
+            }
+            await this.#save();
+          }
+          this.#archiveFailed = trouble > 0;
+          return done;
+        }
+      }
+      const { deleted, failed } = await deleteArchives(root, due.map((d) => d.name));
+      for (const d of due.filter((d) => deleted.includes(d.name))) {
+        done.items++;
+        done.bytes += d.bytes;
+        const why = d.why === 'age' ? `archived more than ${count(limits.maxDays, 'day')} ago` : 'the archive is over its size limit';
+        this.#log(`deleted archived folder ${d.name} (${size(d.bytes)}): ${why}`);
+      }
+      for (const f of failed) this.#log(`could not delete archived folder ${f.name}: ${f.reason}`);
+      done.failed = failed.length;
+      this.#archiveFailed = failed.length > 0 || trouble > 0;
+      return done;
+    } catch (err) {
+      this.#archiveFailed = true;
+      this.#log(`the archive was not pruned: ${message(err)}`);
+      return null;
+    }
   }
 
   /** Your OK on the page: removes what is due now, at most the per-run limit, and from then on by itself. */
@@ -405,6 +521,10 @@ export class SessionCleanup {
     const report = await this.run();
     if (!report) return this.#error ? { ok: false, code: 'failed', message: `Confirmed, but the cleanup did not run: ${this.#error}` } : { ok: true, message: 'Confirmed. Nothing is due right now.' };
     const parts = [`Removed ${count(report.removed.length, 'stopped session')}.`];
+    const total = (of: keyof LeftOut): Amount =>
+      report.removed.reduce((sum, r) => ({ items: sum.items + (r.skipped?.[of].items ?? 0), bytes: sum.bytes + (r.skipped?.[of].bytes ?? 0) }), { items: 0, bytes: 0 });
+    const left = leftOut({ scratch: total('scratch'), tooBig: total('tooBig') });
+    if (left) parts.push(`Left out of the archive: ${left}.`);
     const merged = report.kept.filter((k) => k.onBranch).length;
     const lossy = report.kept.length - merged;
     if (lossy) parts.push(`Kept ${lossy}: removing would lose work (see Calls for you).`);
@@ -430,6 +550,7 @@ export class SessionCleanup {
       last: this.#saved.last,
       kept: this.#saved.kept.filter((k) => listed(k.id)),
       error: this.#error,
+      archive: { pending: this.#archivePending(), failed: this.#archiveFailed },
     };
   }
 
@@ -471,7 +592,9 @@ export class SessionCleanup {
     }
   }
 
-  async #runOnce(): Promise<CleanupReport | null> {
+  async #runOnce(atStart: boolean): Promise<CleanupReport | null> {
+    // First, whatever the settings say and whether or not the sessions can be read.
+    const pruned = await this.#pruneArchive();
     const policy = this.#deps.policy();
     if (!enabled(policy)) {
       await this.#pruneReviews(null, this.#now());
@@ -483,7 +606,17 @@ export class SessionCleanup {
       return null;
     }
     const now = this.#now();
-    const list = await this.#deps.listSessions();
+    let list: ListedSession[];
+    try {
+      list = await this.#deps.listSessions();
+    } catch (err) {
+      // At the start the list may simply not be there yet: no failed cleanup, listRead() runs it again.
+      if (!atStart) throw err;
+      this.#missedList = true;
+      this.#log(`${message(err)}; it runs again once the sessions are read`);
+      return null;
+    }
+    this.#missedList = false;
     await this.#pruneReviews(list, now);
     const reviewOf = await reviewLookup(this.#deps.reviewsDir);
     const repos = this.#deps.repoPaths();
@@ -532,6 +665,7 @@ export class SessionCleanup {
       protected: { orchestrator: 0, review: 0, continued: 0, 'unknown-age': 0, queued: 0 },
       recent: plan.recent,
     };
+    if (pruned?.items) report.pruned = { items: pruned.items, bytes: pruned.bytes };
     for (const p of plan.protected) report.protected[p.why]++;
 
     for (const { session, why } of take) {
@@ -544,9 +678,9 @@ export class SessionCleanup {
         continue;
       }
       const jobDir = path.join(this.#deps.jobsDir, id);
-      let archived: { dir: string; files: number } | null;
+      let archived: ArchiveResult | null;
       try {
-        archived = await archiveTmp(jobDir, this.#deps.archiveDir, archiveLabel(session.name, id), now);
+        archived = await archiveTmp(jobDir, this.#deps.archiveDir, archiveLabel(session.name, id), now, { maxBytes: this.#deps.sessionKeepBytes?.() });
       } catch (err) {
         report.failed.push({ id, name, reason: `Its tmp/ files could not be archived, so it was not removed: ${message(err)}` });
         this.#log(`not removed ${name} (${id}): could not archive tmp/: ${message(err)}`);
@@ -555,12 +689,19 @@ export class SessionCleanup {
       const result = await this.#deps.remove(id);
       const gone = !(await exists(jobDir));
       // Its tmp/ is still in place: the copy would only be a second one.
-      if (archived && !gone) await rm(archived.dir, { recursive: true, force: true }).catch(() => {});
-      const kept = archived && gone ? archived.dir : null;
+      if (archived?.dir && !gone) await removeArchive(archived.dir).catch(() => {});
+      const copy = gone ? archived : null;
+      if (copy?.dir && copy.undated) this.#log(`could not record when ${copy.dir} was copied, so age never deletes it: ${copy.undated}`);
       if (result.ok) {
-        report.removed.push({ id, name, why, archived: kept });
+        const skipped: LeftOut | null =
+          copy && (copy.scratch.items || copy.tooBig.items) ? { scratch: copy.scratch, tooBig: { items: copy.tooBig.items, bytes: copy.tooBig.bytes } } : null;
+        report.removed.push({ id, name, why, archived: copy?.dir ?? null, ...(skipped && { skipped }) });
         const rule = why === 'age' ? `no activity for more than ${count(policy.afterDays, 'day')}` : `beyond the ${policy.keepPerRepo} newest stopped in ${session.group}`;
-        this.#log(`removed ${name} (${id}): ${rule}${kept ? `; ${archived!.files} tmp/ files archived to ${kept}` : ''}`);
+        const line = [`removed ${name} (${id}): ${rule}`];
+        if (copy?.dir) line.push(`${copy.files} tmp/ files archived to ${copy.dir}`);
+        else if (skipped) line.push('nothing archived');
+        if (skipped) line.push(`left out of the archive: ${leftOut(skipped)}${named(copy!.tooBig.names)}`);
+        this.#log(line.join('; '));
       } else if (result.code === 'kept') {
         report.kept.push({ id, name, reason: result.reason, ...(result.onBranch ? { onBranch: result.onBranch } : {}) });
         this.#log(`kept ${name} (${id}): ${result.reason}`);
@@ -574,6 +715,8 @@ export class SessionCleanup {
     const stillListed = new Set(list.filter((s) => !s.live && s.id).map((s) => s.id));
     this.#saved.kept = [...report.kept, ...this.#saved.kept.filter((k) => !attempted.has(k.id) && stillListed.has(k.id))];
     this.#saved.pending = null;
+    // What was archived can put the archive over its limits: the question shows the amount as it is now.
+    if (!this.#saved.archiveConfirmed && report.removed.some((r) => r.archived)) await this.#pruneArchive();
     this.#saved.last = report;
     await this.#save();
     if (take.length) {
@@ -587,4 +730,25 @@ export class SessionCleanup {
 
 function count(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? '' : 's'}`;
+}
+
+function size(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return bytes >= 1024 ? `${Math.round(bytes / 1024)} kB` : `${bytes} B`;
+}
+
+/** "2 scratch items (14 B), 1 file over the limit per session (30 B)", or '' when nothing was left out. */
+function leftOut({ scratch, tooBig }: LeftOut): string {
+  const parts = [];
+  if (scratch.items) parts.push(`${count(scratch.items, 'scratch item')} (${size(scratch.bytes)})`);
+  if (tooBig.items) parts.push(`${count(tooBig.items, 'file')} over the limit per session (${size(tooBig.bytes)})`);
+  return parts.join(', ');
+}
+
+/** The first few names, after a colon, for a log line: a file name never breaks it. */
+function named(names: string[]): string {
+  if (!names.length) return '';
+  const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+  return `: ${names.slice(0, 5).join(', ').replace(/[\x00-\x1f\x7f]/g, '?')}${more}`;
 }

@@ -444,7 +444,7 @@ export function busy(): Fixture {
       sessions: snapOf({ sessions, skipped: 0 }),
       pause: { paused: true, window: 'fiveHour', usedPercent: 92, resetsAt: NOW + 2 * HOUR, resumed: false },
       limits: { ...inputs.limits, fiveHour: { usedPercent: 92, resetsAt: NOW + 2 * HOUR } },
-      cleanup: { ...inputs.cleanup!, confirmed: false, pending: 4, kept: [{ id: 'c0c0c0c0', name: 'old-spike', reason: 'Uncommitted changes' }] },
+      cleanup: { ...inputs.cleanup!, confirmed: false, pending: 4, kept: [{ id: 'c0c0c0c0', name: 'old-spike', reason: 'Uncommitted changes' }], archive: { pending: { folders: 3, bytes: 1.5 * 1024 ** 3 }, failed: false } },
       access: {
         refused: [{ id: 'e0e0e0e0', name: 'notes-sync', cwd: `${DEMO_HOME}/Documents/notes`, sessionId: null, detail: 'EPERM: operation not permitted', at: NOW - MIN }],
         probe: null,
@@ -723,7 +723,7 @@ export function stress(): Fixture {
       pause: { paused: true, window: 'fiveHour', usedPercent: 100, resetsAt: NOW + 4 * HOUR + 59 * MIN, resumed: false },
       settings,
       checkup: { ...checkup, checks: checkup.checks.map((c, i) => (i % 2 ? { ...c, ok: false, detail: `Changed: ${UNBROKEN} ${c.detail}` } : c)) },
-      cleanup: { ...inputs.cleanup!, confirmed: false, pending: 12_345, kept, error: `claude rm failed: ${UNBROKEN}` },
+      cleanup: { ...inputs.cleanup!, confirmed: false, pending: 12_345, kept, error: `claude rm failed: ${UNBROKEN}`, archive: { pending: { folders: 12_345, bytes: 12_345 * 1024 ** 3 }, failed: true } },
       access: {
         refused: Array.from({ length: 6 }, (_, i) => ({ id: (0xd0000000 + i).toString(16), name: `${LONG_REPO}-${i}`, cwd: `${DEMO_HOME}/Documents/${LONG_REPO}-${i}`, sessionId: null, detail: `EPERM: operation not permitted, ${UNBROKEN}`, at: NOW - MIN })),
         probe: { version: '2.1.315', folder: `${DEMO_HOME}/Documents`, at: NOW - MIN, ok: false, detail: `Operation not permitted: ${UNBROKEN}` },

@@ -34,6 +34,8 @@ environment is shown locked.
 | Continue after the limit resets (`continueAfterLimit`) | on; or off | | now |
 | Remove stopped after (`removeStoppedAfterDays`) | 3 days (0 = never by age) | | now |
 | Stopped sessions kept per repo (`keepStoppedPerRepo`) | 10 (0 = any number) | | now |
+| Archive size limit (`archiveMaxGb`) | 2 GB (0 = no size limit) | | now |
+| Keep archived files for (`archiveKeepDays`) | 30 days (0 = never deleted by age) | | now |
 | Independent review: reviewers, preset, depth, reviewer model, merge model, context | 1, auto, medium, Sonnet, same as the reviewers, none | | now |
 | Keep awake (`keepAwake`) | off; or while sessions work, and 2 minutes after; or always. Changed with the Awake button in the toolbar (and the ⌘K palette), not in Settings: see [one place for each setting](#one-place-for-each-setting) | | now |
 | Findings folder | `~/.claude/findings` | `BULBBOARD_FINDINGS_DIR` | now |
@@ -192,19 +194,32 @@ the ones nobody needs by the two settings above, the same way the Remove button 
   report being opened; a session in the reviews folder that no review started stays too), a stopped
   entry whose conversation goes on in a live session under another id, and a session whose last
   activity is unknown.
-- Before a session goes, any files in its `tmp/` folder (which `claude rm` deletes with
-  `~/.claude/jobs/<id>`) are copied to `~/.config/bulbboard/archive/sessions/<name>-<id>/`; if they
-  cannot be, the session stays. The conversation stays on disk, as with Remove.
+- Before a session goes, the files in its `tmp/` folder (which `claude rm` deletes with
+  `~/.claude/jobs/<id>`) are copied to `~/.config/bulbboard/archive/sessions/<name>-<id>/`; if the copy
+  fails, nothing of it stays and neither does the session go. The conversation stays on disk, as with Remove.
+- Not copied: folders named `node_modules`; Node downloads named as on nodejs.org (such as
+  `node-v24.3.0-darwin-arm64.tar.gz`); and an unpacked Node folder, only when it is named `node-v<x.y.z>`
+  (with or without `-<os>-<arch>`) and holds `include/node/node_version.h`. One session keeps at most
+  200 MB, smallest files first. The session is removed all the same, and `server.log` says what was left out.
+- The archive keeps at most **Archive size limit** (oldest folders go first), each for **Keep archived files
+  for** counted from when it was copied; a folder copied by an older version has no recorded time and goes
+  only by size. The check runs at the start of each hourly run, also while the cleanup is off, so the archive
+  can be over its size limit until the next one. **Deleting from the archive asks for an OK of its own**,
+  once, in Calls for you, saying how many folders and how much space would go; the OK for the first cleanup
+  does not count. It deletes at most what it showed: if more would go by then, nothing is deleted and it shows
+  the new amount. What is deleted cannot be restored. A check that fails, or a folder it cannot read or
+  delete, is a problem in Health until the next good check; `server.log` names it and says why.
 - `claude rm` keeps a session whose worktree has uncommitted or unpushed work (when every unpushed commit is on the
   repo's local default branch, the reason says so instead of warning of loss, except in a worktree with a
   submodule). Those stay, and one entry
   in Calls for you says which and why; once the work is committed and pushed, a later run removes them.
-- It runs when the server has its first session list and then once an hour, at most 20 removals a run,
+- It runs when the server starts and then once an hour, at most 20 removals a run,
   and writes each removal to `server.log`. Health shows the last run: what it removed, what it kept and
   why. `claude rm` runs no model (it works with the network cut off), so the usage pause does not stop it.
 - The first cleanup removes nothing by itself: Calls for you shows how many sessions it would remove, with a
-  button to go ahead. From then on it runs on its own. The OK and the last run are kept in
-  `~/.config/bulbboard/cleanup.json`; set both settings to 0 to turn the cleanup off.
+  button to go ahead. From then on it runs on its own. The OKs and the last run are kept in
+  `~/.config/bulbboard/cleanup.json`; set **Remove stopped after** and **Stopped sessions kept per repo**
+  to 0 to turn the cleanup off.
 - Review folders (`~/.config/bulbboard/reviews/<id>/`) go on the same hourly run once you gave the
   first cleanup its OK, whatever the two settings say: a folder whose review started more than 30 days
   ago and is not among the 30 newest is removed, never one whose session runs and never one without a
@@ -531,6 +546,16 @@ A stopped background session with no activity for longer than this is removed as
 
 Only this many of the most recently active stopped background sessions stay in each repo, the older ones are
 removed the same way; 0 keeps any number ([cleaning up](#cleaning-up-stopped-sessions)).
+
+### Archive size limit
+
+The most the archive of removed sessions' files may take; past it the oldest folders are deleted. 0 sets no
+limit ([cleaning up](#cleaning-up-stopped-sessions)).
+
+### Keep archived files for
+
+A folder of the archive is deleted this many days after its files were copied into it; 0 never deletes by age
+([cleaning up](#cleaning-up-stopped-sessions)).
 
 ### Findings folder
 

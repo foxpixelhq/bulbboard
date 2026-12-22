@@ -13,6 +13,7 @@ import { expandHome } from '../paths.ts';
 import { lockOpenFlags } from '../platform/fileLock.ts';
 import { SETTINGS } from '../settings.ts';
 import { fableCreditsNote } from '../fableCredits.ts';
+import { num } from '../parsers/errors.ts';
 import type { ActionResult } from '../control.ts';
 import { type ActionContext, helpers, queuedBy, text } from './context.ts';
 import { refuse, respond } from './respond.ts';
@@ -320,6 +321,17 @@ export function sessionActions(ctx: ActionContext): Record<string, Action> {
     },
     /** The first cleanup waits for this; later ones run by themselves. */
     'cleanup.confirm': { pageOnly: 'confirm the session cleanup', run: async () => respond(await cleanup.confirm()) },
+    /** The archive's own OK, once: it deletes files for good. */
+    'cleanup.confirmArchive': {
+      pageOnly: 'delete old folders of the session archive',
+      run: async (body) => {
+        // What the card showed: the OK counts for at most that.
+        const folders = num(body.folders);
+        const bytes = num(body.bytes);
+        if (folders === null || bytes === null) return refuse('invalid', 'Reload the page and press again.');
+        return respond(await cleanup.confirmArchive({ folders, bytes }));
+      },
+    },
     /** Types a slash command into every idle session, which sessions may not send each other. */
     'fleet.reloadPlugins': { pageOnly: 'reload plugins in every session', run: async () => respond(await control.fleet('/reload-plugins')) },
   };

@@ -88,6 +88,8 @@ export function needLine(n: Need, operator: string): string | null {
       return `MCP server ${untrusted(n.name)} is ${untrusted(n.health)}`;
     case 'cleanup':
       return `the first session cleanup waits for ${operator}'s OK (${n.count} sessions)`;
+    case 'archive-prune':
+      return `deleting old folders of the session archive waits for ${operator}'s OK (${n.folders} folder${n.folders === 1 ? '' : 's'})`;
     default:
       return n.kind;
   }

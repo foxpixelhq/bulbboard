@@ -378,15 +378,17 @@ test.describe('the cleanup and the leftovers', () => {
     app.demo.useState(onlyTheOrchestrator());
     await health.open();
     await health.assertNoSection(/Stopped sessions|Leftover processes|Where the data comes from/);
-    await health.assertNoTile(/Removing stopped sessions failed|Ending leftover processes failed/);
+    await health.assertNoTile(/Removing stopped sessions failed|Ending leftover processes failed|Pruning the session archive failed/);
 
     const failed = onlyTheOrchestrator();
-    failed.cleanup = { ...failed.cleanup!, error: 'archive: disk full' };
+    failed.cleanup = { ...failed.cleanup!, error: 'archive: disk full', archive: { pending: null, failed: true } };
     failed.leftovers = { ...failed.leftovers!, error: 'ps failed' };
     app.demo.useState(failed);
     await health.reopen();
     await health.assertTile('Removing stopped sessions failed', [/^Removing stopped sessions failed\s+failed\s+The latest cleanup run failed\./], 'bad');
     await health.assertTile('Ending leftover processes failed', [/The latest clean-up run failed\./], 'bad');
+    await health.assertTile('Pruning the session archive failed', [/It can grow past its limits; server\.log says why\./], 'bad');
+    await health.assertTileLink('Pruning the session archive failed', 'stopped-sessions');
     await health.assertTileTip('Removing stopped sessions failed', 'archive: disk full');
     await health.assertTileTip('Ending leftover processes failed', 'ps failed');
     await health.assertTileLink('Removing stopped sessions failed', 'stopped-sessions');

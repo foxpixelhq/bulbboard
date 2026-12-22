@@ -434,6 +434,7 @@ export function healthTiles(state, { setup, untrusted }) {
     }
   }
   if (state.cleanup?.error) tiles.push({ tone: 'bad', title: 'Removing stopped sessions failed', text: 'The latest cleanup run failed.', docs: 'stopped-sessions', tip: state.cleanup.error });
+  if (state.cleanup?.archive?.failed) tiles.push({ tone: 'bad', title: 'Pruning the session archive failed', text: 'It can grow past its limits; server.log says why.', docs: 'stopped-sessions' });
   if (state.leftovers?.error) tiles.push({ tone: 'bad', title: 'Ending leftover processes failed', text: 'The latest clean-up run failed.', docs: 'leftover-processes', tip: state.leftovers.error });
   if (state.settings.restartNeeded.length) tiles.push({ tone: 'warn', title: 'Restart Bulbboard', text: 'A setting applies after a restart.' });
   // Law research: the server words it (src/healthTile.ts lawSandboxTile).
