@@ -3856,7 +3856,7 @@ function needParts(need) {
           body = h(
             'details',
             { class: 'need-why' },
-            h('summary', {}, 'Why removing would lose work'),
+            h('summary', {}, need.sessions.some((s) => s.onBranch) ? 'Why they were kept' : 'Why removing would lose work'),
             h('ul', { class: 'need-list', 'aria-label': 'Sessions kept by the cleanup' }, need.sessions.map((s) => h('li', {}, `${s.name}: ${s.reason}`))),
           );
           break;
