@@ -232,7 +232,8 @@ describe('the archive on disk', () => {
 
     const entries = await readArchive(to);
     assert.deepEqual(entries.map((e) => e.name).sort(), ['one', 'two']);
-    assert.ok(entries.find((e) => e.name === 'one')!.bytes < 100, 'a link counts as itself, not as what it points to');
+    const link = lstatSync(path.join(to, 'one', 'inner')).size;
+    assert.equal(entries.find((e) => e.name === 'one')!.bytes, 4 + 4 + link, 'a link counts as itself, not as what it points to');
 
     const done = await deleteArchives(to, ['one', 'two', 'linked', 'stray.txt', '.mine', '..', 'gone']);
     assert.deepEqual(done.deleted, ['one', 'two']);

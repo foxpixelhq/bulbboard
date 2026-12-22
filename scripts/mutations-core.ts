@@ -60,6 +60,8 @@ export const CORE: Mutation[] = [
   ]),
   ...forModule('src/cleanup.ts', ['test/cleanup.test.ts'], [
     ['archive-ok', 'the OK of the cleanup counts for deleting from the archive', 'if (!this.#saved.archiveConfirmed) {', 'if (!this.#saved.confirmed) {'],
+    ['archive-off', 'the archive is pruned only while the cleanup removes by age', 'const pruned = await this.#pruneArchive();', 'const pruned = this.#deps.policy().afterDays ? await this.#pruneArchive() : null;'],
+    ['archive-question', 'the archive takes an OK that was never asked for', "    if (!this.#archivePending()) return { ok: true, message: 'Nothing in the archive is over its limits.' };\n", ''],
   ]),
   ...forModule('src/model.ts', ['test/model.test.ts', 'test/session-placement.test.ts', 'test/repos.test.ts'], [
     ['scan-root', 'a scan root no longer blocks the one-repo-below rule', '  if (roots.some((r) => trimSlash(r) === dir)) return null;\n', ''],
