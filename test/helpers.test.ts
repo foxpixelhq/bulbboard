@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
-import { freePort, scratch, startBulbboard } from './helpers.ts';
+import { freePort, scratch, sessionsRead, startBulbboard } from './helpers.ts';
 
 const HELPERS = path.join(import.meta.dirname, 'helpers.ts');
 
@@ -41,6 +41,26 @@ describe('scratch', () => {
     const dirs = JSON.parse(out) as string[];
     assert.equal(dirs.length, 2);
     for (const dir of dirs) assert.ok(!existsSync(dir), `${dir} is gone after the process ended`);
+  });
+});
+
+describe('sessionsRead', () => {
+  it('waits through failed reads, as the poller tries again, and says each new error once', async () => {
+    const reads = [
+      { updatedAt: null, error: null },
+      { updatedAt: null, error: 'claude did not answer' },
+      { updatedAt: null, error: 'claude did not answer' },
+      { updatedAt: null, error: 'claude is not on PATH' },
+      { updatedAt: 1, error: null },
+    ];
+    let asked = 0;
+    const said: string[] = [];
+    await sessionsRead(async () => ({ sources: { sessions: reads[Math.min(asked++, reads.length - 1)] } }), (line) => void said.push(line));
+    assert.equal(asked, reads.length, 'read until the list was read');
+    assert.deepEqual(said, [
+      'the server could not read the sessions yet, and tries again: claude did not answer',
+      'the server could not read the sessions yet, and tries again: claude is not on PATH',
+    ]);
   });
 });
 

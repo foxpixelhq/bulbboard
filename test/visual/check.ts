@@ -290,6 +290,8 @@ async function checkEmptyView(page: Page, state: DashboardState, view: View, age
   const empty = region.locator(`.empty-view[data-empty="${expected.name}"]`);
   expect.soft(await empty.count(), `${view}: the empty view, ${expected.empty ? 'the fixture leaves it empty' : 'the fixture fills it'}`).toBe(expected.empty ? 1 : 0);
   if (!expected.empty) return;
+  // Its block is one the page names as a holder (styles.css, Empty view: the rule that stretches it names no other).
+  expect.soft(await empty.evaluate((ev) => getComputedStyle(ev.parentElement!).display), `${view}: the empty view's block is a holder, a flex column`).toBe('flex');
   const art = empty.locator('.empty-art');
   expect.soft(await art.getAttribute('aria-hidden'), `${view}: the drawing is hidden from assistive technology`).toBe('true');
   expect.soft(await art.locator('svg').count(), `${view}: the drawing`).toBe(1);

@@ -40,18 +40,22 @@ function world(withSwiftc = true) {
   /** The recorder stands in for the build: it holds until `release()`, then succeeds or fails. */
   let release: () => void = () => {};
   let outcome: 'ok' | 'fail' = 'ok';
+  let ran: () => void = () => {};
+  /** The build has started: it starts after an async look at the script, which a busy machine answers any number of turns later. */
+  const started = new Promise<void>((resolve) => (ran = resolve));
   const run: Runner = async (command, args) => {
     calls.push([command, ...args].join(' '));
+    ran();
     await new Promise<void>((resolve) => (release = resolve));
     return outcome === 'ok' ? result({}) : result({ code: 1, stderr: 'error: cannot find the Swift SDK\nline two' });
   };
-  return { root, home, env, calls, stamp, run, release: () => release(), fail: () => void (outcome = 'fail') };
+  return { root, home, env, calls, stamp, run, started, release: () => release(), fail: () => void (outcome = 'fail') };
 }
 
-/** Waits (a few turns of the event loop, never a fixed time) until `done`: the build starts after an async look at the script. */
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !done(); i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(done(), 'it happened');
+/** Waits for the build to start, or for the watch to give up on it before it started (then the calls say nothing ran). */
+async function buildStarted(w: ReturnType<typeof world>, watch: AppWatch): Promise<void> {
+  await Promise.race([w.started, watch.settled()]);
+  assert.equal(w.calls.length, 1, 'the build started');
 }
 
 /** An Updater with nothing but what the view needs; `app` is what src/main.ts passes it on a Mac. */
@@ -127,7 +131,7 @@ describe('Rebuild the app: the build the page asks for', () => {
     assert.equal(again.ok, false, 'one build at a time');
     if (!again.ok) assert.equal(again.code, 'busy');
 
-    await until(() => w.calls.length > 0);
+    await buildStarted(w, watch);
     assert.deepEqual(w.calls, [`/bin/sh ${path.join(w.root, 'mac', 'build-app.sh')} --out ${path.join(w.home, 'Applications')} --root ${w.root}`]);
     // The build writes the stamp of the source it compiled; the recorder does it by hand.
     w.stamp((await sourceHash(w.root))!);
@@ -146,7 +150,7 @@ describe('Rebuild the app: the build the page asks for', () => {
     await watch.start();
     const updater = bareUpdater(w.root, appOf(watch));
     updater.rebuildApp();
-    await until(() => w.calls.length > 0);
+    await buildStarted(w, watch);
     w.release();
     await watch.settled();
     const view = updater.view();

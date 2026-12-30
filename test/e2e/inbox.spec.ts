@@ -41,8 +41,9 @@ demoTest.describe('the Inbox', () => {
     const state = machine([session('asks-you', { activity: 'waiting' }), session('fresh-start', { activity: 'waiting', fresh: true })]);
     const waiting = (s: SessionView, fresh: boolean) => ({ kind: 'waiting', sessionId: s.sessionId, id: s.id, name: s.name, where: 'storefront', fresh, asked: !fresh });
     const [asks, fresh] = state.repos[0]!.sessions as [SessionView, SessionView];
-    // It has waited five minutes: the row says since when.
-    Object.assign(asks, { context: { ...(asks.context ?? { tokens: 1000 }), at: Date.now() - 5 * 60_000 } });
+    // It has waited five minutes before the state's own time: the row says since when. (The page moves every time by
+    // its clock minus generatedAt, so a later Date.now() would come out a few ms short, "waiting 4 min", on a busy Mac.)
+    Object.assign(asks, { context: { ...(asks.context ?? { tokens: 1000 }), at: state.generatedAt - 5 * 60_000 } });
     // The state also holds a need for the new findings, one for the guardrails to approve and one for a failed MCP server:
     // the findings and the MCP server have their own place (Agent notes, Health), so the Inbox draws no card for them; the guardrail is one quiet line.
     state.needsYou = weigh([waiting(asks, false), waiting(fresh, true), { kind: 'findings', count: 3 }, { kind: 'guardrails', count: 1 }, { kind: 'mcp', name: 'notes', health: 'failed' }] as unknown as Need[]);
