@@ -3841,12 +3841,22 @@ function needParts(need) {
         case 'cleanup':
           title = `Remove ${plural(need.count, 'stopped session')} nobody needs?`;
           detail =
-            `Stopped background sessions with ${cleanupRules(need)}. Removed as with Remove: unsaved work is never deleted, ` +
-            `tmp/ files are archived, conversations stay on disk. Afterwards up to ${need.maxPerRun} an hour go by themselves.`;
+            `Removed by themselves, up to ${need.maxPerRun} an hour: stopped sessions with ${cleanupRules(need)}. ` +
+            `Conversations and unsaved work stay; files are kept only within the archive limits.`;
           action = h(
             'div',
             { class: 'need-actions' },
             button('Remove them', () => act('cleanup.confirm', {}, key), { key, pending, quiet: false }),
+            button('Settings', () => $('open-settings').click(), { key: `${key}:settings` }),
+          );
+          break;
+        case 'archive-prune':
+          title = `Delete ${plural(need.folders, 'old archive folder')} (${sizeText(need.bytes)})?`;
+          detail = 'Over the archive limits in Settings. Deleted files cannot be restored; from then on this happens by itself.';
+          action = h(
+            'div',
+            { class: 'need-actions' },
+            button('Delete them', () => act('cleanup.confirmArchive', { folders: need.folders, bytes: need.bytes }, key), { key, pending, quiet: false }),
             button('Settings', () => $('open-settings').click(), { key: `${key}:settings` }),
           );
           break;
@@ -4166,6 +4176,13 @@ function renderTrust() {
     flashLine('trust:grant'),
     h('a', { class: 'quiet-button', href: healthDocs('folder-trust'), target: '_blank', rel: 'noreferrer' }, 'How trust works'),
   );
+}
+
+/** A size on disk, as the server writes it in its log: "1.5 GB", "230 MB". */
+function sizeText(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return bytes >= 1024 ? `${Math.round(bytes / 1024)} kB` : `${bytes} B`;
 }
 
 /** The cleanup's rules in words, for the sessions they remove: "no activity for more than 3 days, or …". */

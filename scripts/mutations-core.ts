@@ -53,6 +53,17 @@ export const CORE: Mutation[] = [
     ['unquote', 'curly quotes stay around the worktree path', '(quoted ? quoted[1]! : text).trim()', 'text.trim()'],
     ['unknown', 'unknown output no longer throws', 'if (REMOVED.test(output)) {', 'if (true) {'],
   ]),
+  ...forModule('src/sessionArchive.ts', ['test/sessionArchive.test.ts', 'test/cleanup.test.ts'], [
+    ['prune-order', 'the newest archive folders go first', 'at(a) - at(b) ||', 'at(b) - at(a) ||'],
+    ['root-link', 'a linked archive root is deleted from', '  if (!info.isDirectory()) throw new Error(`${root} is a link or not a folder: nothing in it is deleted`);\n', ''],
+    ['partial-copy', 'a copy that fails leaves its staging folder', '    await removeTree(staging).catch(() => {});\n', ''],
+  ]),
+  ...forModule('src/cleanup.ts', ['test/cleanup.test.ts'], [
+    ['archive-ok', 'the OK of the cleanup counts for deleting from the archive', 'if (!this.#saved.archiveConfirmed) {\n        if (shown', 'if (!this.#saved.confirmed) {\n        if (shown'],
+    ['archive-shown', 'a press deletes more than its card showed', 'amount.folders <= shown.folders && amount.bytes <= shown.bytes', 'true'],
+    ['archive-off', 'the archive is pruned only while the cleanup removes by age', 'const pruned = await this.#pruneArchive();', 'const pruned = this.#deps.policy().afterDays ? await this.#pruneArchive() : null;'],
+    ['archive-question', 'the archive takes an OK that was never asked for', "      if (!this.#saved.archivePending) return { ok: true, message: 'Nothing in the archive is over its limits.' };\n", ''],
+  ]),
   ...forModule('src/model.ts', ['test/model.test.ts', 'test/session-placement.test.ts', 'test/repos.test.ts'], [
     ['scan-root', 'a scan root no longer blocks the one-repo-below rule', '  if (roots.some((r) => trimSlash(r) === dir)) return null;\n', ''],
     ['one-below', 'several repos below a folder pick the first', 'unique.length === 1 ? unique[0]! : null', 'unique.length >= 1 ? unique[0]! : null'],

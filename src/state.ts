@@ -450,6 +450,8 @@ export type Need =
   | { kind: 'cleanup'; count: number; afterDays: number; keepPerRepo: number; maxPerRun: number }
   /** Stopped sessions the cleanup left because `claude rm` would lose work in them. */
   | { kind: 'cleanup-kept'; sessions: CleanupEntry[] }
+  /** The session archive is over its limits: deleting from it waits for its own OK. */
+  | { kind: 'archive-prune'; folders: number; bytes: number }
   /**
    * macOS refused Claude Code a folder (Privacy & Security, Files and Folders): background starts that
    * failed with EPERM, sessions whose tools hit "Operation not permitted" in a protected folder, or the
@@ -849,6 +851,7 @@ export function buildState(inputs: StateInputs): DashboardState {
     needsYou.push({ kind: 'cleanup', count: cleanup.pending, afterDays, keepPerRepo, maxPerRun });
   }
   if (cleanup?.enabled && cleanup.kept.length) needsYou.push({ kind: 'cleanup-kept', sessions: cleanup.kept });
+  if (cleanup?.archive?.pending) needsYou.push({ kind: 'archive-prune', ...cleanup.archive.pending });
   const failed = inputs.checkup?.checks.filter((c) => c.ok === false && c.surface !== OWN_FILES && c.surface !== ANCHOR_HOOK && c.surface !== ANCHOR_TIME && c.surface !== OUTWARD_TIME && c.surface !== CLAUDE_VERSION_CHECK && c.surface !== AGENT_VIEW_CHECK && c.surface !== OUTLIVED_CHECK).map((c) => c.surface) ?? [];
   if (failed.length) needsYou.push({ kind: 'checkup', version: inputs.checkup!.version, failed });
   if (inputs.checkup?.checks.some((c) => c.ok === false && c.surface === CLAUDE_VERSION_CHECK)) {

@@ -30,6 +30,21 @@ describe('actionTable', () => {
     // A module's own verbs (<id>.<verb>) are not in this table: the server asks src/hooks.ts after it (test/module-hooks.test.ts).
   });
 
+  it('gives each of the cleanup’s two OKs only its own, the archive’s with what its card showed', async () => {
+    const reached: unknown[] = [];
+    const cleanup = {
+      confirm: async () => (reached.push('sessions'), { ok: true, message: 'ok' }),
+      confirmArchive: async (shown: unknown) => (reached.push(shown), { ok: true, message: 'ok' }),
+    };
+    const table = actionTable({ cleanup } as unknown as ActionContext);
+    const press = (name: string, body: Record<string, unknown>) => table[name]!.run(body, { kind: 'page' } as never);
+    await press('cleanup.confirm', {});
+    await press('cleanup.confirmArchive', { folders: 3, bytes: 5 });
+    // A page from before the card sent its amounts gives no OK.
+    await press('cleanup.confirmArchive', {});
+    assert.deepEqual(reached, ['sessions', { folders: 3, bytes: 5 }]);
+  });
+
   it('lists every group in src/actions/ in the table, so a new group cannot be left out', async () => {
     const dir = new URL('../src/actions/', import.meta.url);
     const listed = new Set<unknown>(GROUPS);

@@ -149,6 +149,7 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
       ['a surface Claude Code changed', (s) => (s.checkup.checks[1].ok = false), 'Flags'],
       ['a source that could not be read', (s) => (s.sources.mcp.error = 'boom'), 'Mcp could not be read'],
       ['the session cleanup failed', (s) => (s.cleanup.error = 'disk full'), 'Removing stopped sessions failed'],
+      ['the archive prune failed', (s) => (s.cleanup.archive.failed = true), 'Pruning the session archive failed'],
       ['the leftover clean-up failed', (s) => (s.leftovers.error = 'ps failed'), 'Ending leftover processes failed'],
       ['no status line', (s) => (s.setup.statusLine = 'none'), 'Plan usage'],
       ['Claude Code does not answer', (s) => (s.setup.claudeVersion = null), 'Claude Code'],
@@ -260,6 +261,7 @@ test.describe('a lamp lights only when its view shows what it counts', () => {
       ['macOS blocked a folder', [{ kind: 'folder-access', folders: ['/Users/ada/Documents/app'], sessions: [], probe: null, version: '2.1.400' }], 'macOS blocked Claude Code from', 1],
       ['a module has an item', [{ kind: 'module', module: 'probe', moduleName: 'Probe', key: 'k1', title: 'Probe module item', detail: null, link: null }], 'Probe module item', 1],
       ['a cleanup waits for the first OK', [{ kind: 'cleanup', count: 3, afterDays: 3, keepPerRepo: 10, maxPerRun: 20 }], 'Remove 3 stopped sessions', 1],
+      ['old archive folders wait for their OK', [{ kind: 'archive-prune', folders: 3, bytes: 1024 }], 'Delete 3 old archive folders', 1],
     ];
     for (const [what, needs, shown, n] of inputs) {
       await app.demo.tweakState((s, add) => s.needsYou.push(...add), needs.map((need) => ({ weight: 'blocking', ...need })));

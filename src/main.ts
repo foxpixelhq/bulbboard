@@ -13,6 +13,7 @@ import { installInfo, sessionPair } from './installKind.ts';
 import { literalCli } from './workerBrief.ts';
 import { type CheckupReport, runCheckup } from './checkup.ts';
 import { SessionCleanup } from './cleanup.ts';
+import { limitsOf } from './sessionArchive.ts';
 import { LeftoverReaper, readEnvs } from './leftovers.ts';
 import { type ActionResult, SessionControl } from './control.ts';
 import { FindingsReader } from './findings.ts';
@@ -485,9 +486,9 @@ const pollers = {
       if (!checkupStarted) {
         checkupStarted = true;
         pollers.checkup.start();
-        cleanup.start();
         leftovers.start();
       }
+      cleanup.listRead();
     },
   }),
   mcp: new Poller('mcp', () => fetchMcp(run, TIMING.timeout.mcpMs), { intervalMs: TIMING.poll.mcpMs }),
@@ -1139,6 +1140,7 @@ const cleanup = await SessionCleanup.load({
   reviewsDir: paths.reviews,
   orchestratorDir: paths.orchestrator,
   policy: () => ({ afterDays: settings.get('removeStoppedAfterDays'), keepPerRepo: settings.get('keepStoppedPerRepo') }),
+  archiveLimits: () => limitsOf(settings.get('archiveMaxGb'), settings.get('archiveKeepDays')),
   listSessions: async () => {
     // Counted per repo, so the repos are scanned once first; and never on an old or failed read.
     if (!pollers.repos.snapshot.data) await pollers.repos.refresh();
@@ -1517,6 +1519,8 @@ server.listen(port, '127.0.0.1', () => {
   void warnIfClaudeOld(run);
   // The checkup starts after the first session list (see the sessions poller).
   for (const poller of Object.values(pollers)) if (poller !== pollers.checkup) poller.start();
+  // Not after the first session list: the archive is kept within its limits also when the list cannot be read.
+  cleanup.start();
   appNotificationsPoller?.start();
   ghPoller.start();
   hooks.start();

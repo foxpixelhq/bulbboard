@@ -98,10 +98,12 @@ setting).
 
 Bulbboard removes stopped background sessions by itself, with the rules of the cleanup settings (no activity for more
 than N days, or not among the M most recently active in their repo), up to a number an hour, the way Remove does.
-Files in their `tmp/` folders go to `~/.config/bulbboard/archive/sessions` first; conversations stay on disk. The first
-cleanup asks in Calls for you before it removes anything. Never removed: the orchestrator, a review session whose
+Files in their `tmp/` folders go to `~/.config/bulbboard/archive/sessions` first, within limits
+([what is kept](settings.md#cleaning-up-stopped-sessions)); conversations stay on disk. The first
+cleanup asks in Calls for you before it removes anything, and so does the first deletion from the archive. Never removed: the orchestrator, a review session whose
 review is not marked as read, a session whose conversation goes on under another id, one whose last activity is
-unknown, one waiting in the start queue. Health shows a problem only when a run failed.
+unknown, one waiting in the start queue. Health shows a problem only when a run or the pruning of the archive
+failed.
 
 ## Leftover processes
 

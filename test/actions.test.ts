@@ -25,6 +25,7 @@ const PAGE_ONLY = [
   'agents.turnOn',
   'agents.unhide',
   'cleanup.confirm',
+  'cleanup.confirmArchive',
   'decisions.clear',
   'decisions.confirm',
   'decisions.confirmAll',

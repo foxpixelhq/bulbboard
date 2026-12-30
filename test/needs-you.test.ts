@@ -207,6 +207,10 @@ describe('the other things that need you', () => {
     const kept = [{ id: 'dddddddd', name: 'old', reason: 'unpushed work' }];
     assert.deepEqual(kinds(buildState(inputs({ cleanup: { ...cleanup, enabled: false, kept } as never }))), []);
     assert.deepEqual(kinds(buildState(inputs({ cleanup: { ...cleanup, confirmed: true, kept } as never }))), ['cleanup-kept']);
+    // The archive's OK is its own question: asked also while the cleanup is off.
+    const archive = { pending: { folders: 2, bytes: 5 } };
+    assert.deepEqual(kinds(buildState(inputs({ cleanup: { ...cleanup, enabled: false, archive } as never }))), ['archive-prune']);
+    assert.deepEqual(kinds(buildState(inputs({ cleanup: { ...cleanup, confirmed: true, archive: { pending: null } } as never }))), []);
   });
 });
 
@@ -233,6 +237,7 @@ describe('the weight of a need', () => {
     'review-rejected': [{ kind: 'review-rejected', count: 1, newest: { id: 'r', title: 't', verdict: 'changes-required', must: 0 } }, 'informational'],
     cleanup: [{ kind: 'cleanup', count: 1, afterDays: 3, keepPerRepo: 10, maxPerRun: 5 }, 'blocking'],
     'cleanup-kept': [{ kind: 'cleanup-kept', sessions: [] }, 'informational'],
+    'archive-prune': [{ kind: 'archive-prune', folders: 1, bytes: 1 }, 'blocking'],
     'folder-access': [{ kind: 'folder-access', folders: [], sessions: [], probe: null, version: null }, 'blocking'],
   };
 
