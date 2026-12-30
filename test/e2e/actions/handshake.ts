@@ -19,6 +19,16 @@ const UNPROVEN = ['Bulbboard did not prove it is yours', 'Bulbboard is older tha
 export const handshakeActions = (app: App, server: InServer) => {
   const page = app.page;
   const title = page.locator('#status-screen[open] #status-title');
+  /**
+   * What the page and the server saw, for a wait that ran out: a page that stands still (it answers nothing), one that
+   * asks and gets no answer, and one that never asked fail alike otherwise.
+   */
+  const witness = async (): Promise<string> => {
+    const says = page.evaluate(() => `${document.readyState}, ${document.visibilityState}, its status screen says "${document.querySelector('#status-screen[open] #status-title')?.textContent ?? ''}"`);
+    const still = new Promise<string>((resolve) => setTimeout(() => resolve('stands still: no answer to a question of ours in 2 s'), 2_000));
+    const last = server.asked.slice(-8).map((r) => `  ${Date.now() - r.at} ms ago ${r.by} ${r.url.split('?')[0]}${r.auth ? ' with the token' : ''}`);
+    return [`the page: ${await Promise.race([says.catch((err: unknown) => String(err)), still])}`, `the server: ${server.asked.length} requests, ${server.unanswered()} not answered yet; the last ones:`, ...last].join('\n');
+  };
   return {
     // -------------------------------------------------------------------------------------------------------
     // Actions
@@ -47,7 +57,10 @@ export const handshakeActions = (app: App, server: InServer) => {
           },
           { message: what, timeout },
         )
-        .not.toBe('waiting');
+        .not.toBe('waiting')
+        .catch(async (err: unknown) => {
+          throw new Error(`${what}: not within ${timeout} ms\n${await witness()}`, { cause: err });
+        });
       expect(seen, what).toBe('done');
     },
 

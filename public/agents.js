@@ -332,7 +332,7 @@ export function agentsSection(options = {}) {
     const refresh = h('button', { type: 'button', class: 'quiet-button', onclick: () => void load() }, 'Refresh');
     const status = h('p', { class: 'matrix-status', role: 'status' });
     const origins = h('div', { class: 'origin-filter', role: 'group', 'aria-label': 'Show by origin' });
-    const panel = h('div', { id: 'agents-panel', role: 'tabpanel', class: 'agent-panel', tabindex: '-1' });
+    const panel = h('div', { id: 'agents-panel', role: 'tabpanel', class: 'agent-panel empty-holder', tabindex: '-1' });
     parts = { tabs, panel, scope, note, query, origins, asof, refresh, status };
     fill(
       el,

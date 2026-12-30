@@ -300,6 +300,7 @@ test('after a Homebrew or npm update: an "Updated to" toast whose What changed o
 test('follows an update through the restart, polling every second: its steps, Reconnecting without the offline alarm, Restoring tabs, then reloads itself', async ({ app }) => {
   const updates = updatesActions(app);
   app.demo.useState(withUpdate());
+  await app.page.clock.install(); // runs as the real clock until the test stops it to count the polls
   await openPage(app, 'repos', { poll: 'auto' });
   await updates.markDocument();
   await app.demo.reply('updates.apply', UPDATING);
@@ -312,9 +313,16 @@ test('follows an update through the restart, polling every second: its steps, Re
   await updates.assertStep('Saving tabs', 'done');
   await updates.assertStep('Installing dependencies', 'next'); // npm ci is listed: the lock file changes
   await updates.assertSays('window', [/Moving main to v9\.1\.0\./]);
-  // At one poll a second (not the page's own 4 s), two more come within three seconds.
+  // At one poll a second (not the page's own 4 s), each of two seconds of the page's clock brings one: the clock stands
+  // still between them, so a slow Mac cannot stretch the seconds the polls are counted in.
+  // The page's clock runs as the real one: a second from now is ahead of it however slow the page is.
+  await app.page.clock.pauseAt(Date.now() + 1000);
   const first = await app.demo.polls();
-  await expect.poll(() => app.demo.polls(), { timeout: 3_000, message: 'one poll a second while an update runs' }).toBeGreaterThanOrEqual(first + 2);
+  for (const more of [1, 2]) {
+    await app.page.clock.runFor(1100);
+    await expect.poll(() => app.demo.polls(), { timeout: 3_000, message: 'one poll a second while an update runs' }).toBeGreaterThanOrEqual(first + more);
+  }
+  await app.page.clock.resume();
 
   await app.demo.untweak();
   await app.demo.tweakState((state: any) => void (state.updates.progress = { phase: 'restarting', from: '0.2.0', to: '9.1.0', message: 'Moving main to v9.1.0.', undo: '', at: 1 }));

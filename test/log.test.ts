@@ -78,30 +78,26 @@ describe('keepLogTrimmed', () => {
     const file = path.join(dir, 'server.log');
     writeFileSync(file, 'a'.repeat(5));
     const trimmed: number[] = [];
-    let trimmedOnce: () => void = () => {};
-    const next = () => new Promise<void>((resolve) => void (trimmedOnce = resolve));
-    const stop = keepLogTrimmed(file, 1000, (size) => {
-      trimmed.push(size);
-      trimmedOnce();
-    }, 10);
+    // Each look is waited for itself (settled): a look is a few file-system calls, which a busy Mac answers turns later.
+    const trims = keepLogTrimmed(file, 1000, (size) => trimmed.push(size), 10);
 
     t.mock.timers.tick(1000);
-    await new Promise((resolve) => setImmediate(resolve));
+    await trims.settled();
     assert.deepEqual(trimmed, [], 'under the cap: nothing to say');
 
     appendFileSync(file, 'b'.repeat(10));
-    const done = next();
     t.mock.timers.tick(1000);
-    await done;
+    await trims.settled();
     assert.deepEqual(trimmed, [15]);
     assert.equal(statSync(file).size, 0);
     assert.equal(readFileSync(`${file}.1`, 'utf8'), 'a'.repeat(5) + 'b'.repeat(10));
 
-    stop();
+    trims.stop();
     appendFileSync(file, 'c'.repeat(30));
     t.mock.timers.tick(5000);
-    await new Promise((resolve) => setImmediate(resolve));
+    await trims.settled();
     assert.equal(statSync(file).size, 30, 'stopped: left alone');
+    assert.deepEqual(trimmed, [15], 'stopped: nothing more to say');
   });
 });
 

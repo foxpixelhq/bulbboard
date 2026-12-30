@@ -102,7 +102,9 @@ describe('mac app: the notice channel', { skip }, () => {
           }
         }
       });
-      child.on('exit', () => resolve('EXIT'));
+      // Once its output is all read ('close'), not when it exits: on a busy Mac 'exit' came before the line an app says
+      // as it leaves ("PROBLEM … is not ours"), and the test read EXIT.
+      child.on('close', () => resolve('EXIT'));
     });
     /** Resolves once a line matching `match` has been printed (by a request answered meanwhile, or earlier). No sleeping. */
     const seen = (match: string | RegExp, ms = 10_000) =>
